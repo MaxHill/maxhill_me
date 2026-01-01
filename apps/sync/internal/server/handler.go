@@ -1,13 +1,10 @@
-package main
+package server
 
 import (
 	"encoding/json"
 	"io"
-	"log"
 	"net/http"
-	"sync/internal/repository"
 	"sync/internal/sync_engine"
-	"sync/internal/utils"
 
 	// TODO: remove dependency
 	"github.com/google/uuid"
@@ -21,14 +18,14 @@ type Server struct {
 	SyncService sync_engine.SyncServiceInterface
 }
 
-func NewServer(queries repository.Queries, syncService sync_engine.SyncServiceInterface) *http.ServeMux {
+func NewServer(syncService sync_engine.SyncServiceInterface, maxConcurrentConnections int) *http.ServeMux {
 	server := Server{
 		SyncService: syncService,
 	}
 
 	mux := http.NewServeMux()
 
-	mux.HandleFunc("POST /sync", limitConcurrency(server.handleSync))
+	mux.HandleFunc("POST /sync", limitConcurrency(server.HandleSync, maxConcurrentConnections))
 
 	return mux
 }
@@ -36,7 +33,9 @@ func NewServer(queries repository.Queries, syncService sync_engine.SyncServiceIn
 // ------------------------------------------------------------------------
 // Routes
 // ------------------------------------------------------------------------
-func (server Server) handleSync(writer http.ResponseWriter, request *http.Request) {
+
+// HandleSync handles sync requests from clients
+func (server Server) HandleSync(writer http.ResponseWriter, request *http.Request) {
 	// We're setting content type at the top so the error
 	// responses get the correct content type.
 	writer.Header().Set("Content-Type", "application/json")
@@ -57,17 +56,18 @@ func (server Server) handleSync(writer http.ResponseWriter, request *http.Reques
 	}
 	// TODO: maybe this should not be assertions but handled with returned error
 	err = uuid.Validate(syncReq.ClientID)
+
 	if err != nil {
 		writer.WriteHeader(http.StatusBadRequest)
 		writer.Write([]byte(`{"error": "ClientID must be a valid uuid"}`))
 		return
 	}
-	if syncReq.ClientLastSeenVersion < 0 {
+	if syncReq.ClientLastSeenVersion < -1 {
 		writer.WriteHeader(http.StatusBadRequest)
-		writer.Write([]byte(`{"error": "ClientLastSeenVersion cannot be negative"}`))
+		writer.Write([]byte(`{"error": "ClientLastSeenVersion cannot be less than -1"}`))
 		return
 	}
-	if syncReq.Entries != nil {
+	if syncReq.Entries == nil {
 		writer.WriteHeader(http.StatusBadRequest)
 		writer.Write([]byte(`{"error": "Entries cannot be omitted"}`))
 		return
@@ -75,6 +75,11 @@ func (server Server) handleSync(writer http.ResponseWriter, request *http.Reques
 
 	syncResp, err := server.SyncService.Sync(request.Context(), syncReq)
 	if err != nil {
+		writer.WriteHeader(http.StatusInternalServerError)
+		writer.Write([]byte(`{"error": "Error when syncing request"}`))
+		return
+	}
+	if syncResp == nil {
 		writer.WriteHeader(http.StatusInternalServerError)
 		writer.Write([]byte(`{"error": "Error when syncing request"}`))
 		return
@@ -94,10 +99,11 @@ func (server Server) handleSync(writer http.ResponseWriter, request *http.Reques
 // ------------------------------------------------------------------------
 // Middleware
 // ------------------------------------------------------------------------
-var semaphore = make(chan struct{}, maxConcurrentConnections)
 
-// Global middleware - limits all requests across all routes
-func limitConcurrency(next http.HandlerFunc) http.HandlerFunc {
+// limitConcurrency limits all requests across all routes
+func limitConcurrency(next http.HandlerFunc, maxConcurrentConnections int) http.HandlerFunc {
+	semaphore := make(chan struct{}, maxConcurrentConnections)
+
 	return func(w http.ResponseWriter, r *http.Request) {
 		select {
 		case semaphore <- struct{}{}:
