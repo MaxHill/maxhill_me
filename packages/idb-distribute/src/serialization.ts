@@ -1,50 +1,10 @@
-//  ------------------------------------------------------------------------
-//  Send Sync request
+import type { WALEntry } from "./types.ts";
 
-import { WAL, WALEntry } from "./wal.ts";
-
-//  ------------------------------------------------------------------------
-export interface SyncRequest {
-  clientId: string;
-  entries: WALEntry[];
-  clientLastSeenVersion: number;
-}
-
-interface SyncResponse {
-  entries: WALEntry[];
-}
-
-type SyncServerRequest = (wal: WAL, db: IDBPDatabase) => Promise<void>;
-
-export const defaultSendSyncRequest: SyncServerRequest = async (wal, db) => {
-  const req = await wal.getEntriesToSync(db);
-  const body = { ...req, entries: req.entries.map(encodeWALEntry) };
-  try {
-    const response = await fetch("http://localhost:9900/api/sync", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(body),
-    });
-
-    if (!response.ok) {
-      throw new Error(`HTTP error! status: ${response.status}`);
-    }
-
-    let syncResponse: SyncResponse = await response.json();
-    syncResponse = { ...syncResponse, entries: syncResponse.entries.map(decodeWALEntry) };
-
-    await wal.receiveExternalWALEntries(db, req, syncResponse);
-    return;
-  } catch (error) {
-    console.error("Sync request failed:", error);
-    throw error;
-  }
-};
-
-// Encode key for sending to backend
-function encodeKey(key: IDBValidKey): string {
+/**
+ * Encode an IndexedDB key for transmission over the network.
+ * Adds type prefix to ensure correct deserialization.
+ */
+export function encodeKey(key: IDBValidKey): string {
   if (typeof key === "string") {
     return `string:${key}`;
   } else if (typeof key === "number") {
@@ -66,8 +26,10 @@ function encodeKey(key: IDBValidKey): string {
   }
 }
 
-// Decode key received from backend
-function decodeKey(encoded: string): IDBValidKey {
+/**
+ * Decode a key received from the network back to its original type.
+ */
+export function decodeKey(encoded: string): IDBValidKey {
   const colonIndex = encoded.indexOf(":");
   if (colonIndex === -1) {
     return encoded; // fallback for unprefixed values
@@ -100,7 +62,10 @@ function decodeKey(encoded: string): IDBValidKey {
   }
 }
 
-// Updated prepare function
+/**
+ * Encode a WAL entry for transmission to the server.
+ * Converts complex keys to strings that can be safely serialized to JSON.
+ */
 export function encodeWALEntry(entry: WALEntry): WALEntry {
   return {
     ...entry,
@@ -109,7 +74,10 @@ export function encodeWALEntry(entry: WALEntry): WALEntry {
   };
 }
 
-// Updated reconstruct function
+/**
+ * Decode a WAL entry received from the server.
+ * Restores keys to their original types.
+ */
 export function decodeWALEntry(entry: WALEntry): WALEntry {
   return {
     ...entry,
