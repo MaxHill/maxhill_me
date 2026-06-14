@@ -4,7 +4,7 @@ type t = { mutable a : int; mutable b : int; frng : FRNG.t }
 
 let init frng = Ok { a = 5; b = 5; frng }
 
-let check_invariants w =
+let check_properties w =
   assert (w.a + w.b = 10);
   assert (w.a >= 0);
   assert (w.b >= 0)
@@ -32,7 +32,7 @@ let step w =
         Ok ()
     | `Inquiry -> Ok ()
   in
-  check_invariants w;
+  check_properties w;
   Ok ()
 
 let run w =
