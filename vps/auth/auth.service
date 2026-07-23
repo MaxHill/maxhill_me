@@ -9,7 +9,7 @@ ProtectSystem=strict
 PrivateTmp=yes
 StateDirectory=auth
 LoadCredential=config:/etc/auth/auth.prod.json
-ExecStart=/opt/auth/current/auth-exe ${CREDENTIALS_DIRECTORY}/config
+ExecStart=/opt/auth/current/auth-exe run ${CREDENTIALS_DIRECTORY}/config
 Restart=on-failure
 MemoryMax=512M
 
