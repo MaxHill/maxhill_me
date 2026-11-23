@@ -6,11 +6,11 @@
 
 [tasks.run]
 description = "Run the Zig compaction app locally."
-run = "zig build run"
+run = "mise exec -- zig build run"
 
 [tasks.test]
 description = "Run Zig tests."
-run = "zig build test"
+run = "mise exec -- zig build test"
 
 [tasks.fuzz]
 description = "Unbounded checks (none defined)."
