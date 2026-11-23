@@ -42,6 +42,10 @@ run = "pnpm exec tsx vps/bootstrap.ts"
 description = "Run plop code-gen (templates in ./plop)."
 run = "pnpm exec plop"
 
+[tasks.integrate]
+description = "Validate the current branch, then merge it into main."
+run = "pnpm exec tsx scripts/integrate.ts"
+
 [tasks.setup]
 description = "One-time local dev setup after clone (Playwright browsers, etc)."
 dir = "packages/web-component-utils"
