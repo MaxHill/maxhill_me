@@ -332,6 +332,13 @@ let assert_typed_requests_reject_invalid_counters () =
     [(0L, 0L); (-1L, 0L); (1L, -1L); (9007199254740992L, 0L)];
   assert (Sync.Repository.count_operations conn ~tenant_id:"user-1" ~db_name:"main" = Ok 0)
 
+let assert_rejects_non_json_extensions () =
+  List.iter
+    (fun value ->
+      assert (Sync.Sync_engine_hash.validate_strict_json value = Error "non-JSON value");
+      assert (Sync.Sync_engine_hash.to_typed_string value = Error "non-JSON value"))
+    [ `Tuple [ `Int 1 ]; `Variant ("tag", None) ]
+
 let assert_request_hash_errors_preserve_decode_vs_integrity () =
   with_connection @@ fun conn ->
   assert (Sync.Repository.init_schema conn = Ok ());
@@ -365,6 +372,7 @@ let assert_request_hash_errors_preserve_decode_vs_integrity () =
 
 let () =
   assert_typed_requests_reject_invalid_counters ();
+  assert_rejects_non_json_extensions ();
   assert_request_hash_errors_preserve_decode_vs_integrity ();
   assert_empty_and_own_only_pull_behavior ();
   assert_dense_ids_allow_lamport_gaps ();
