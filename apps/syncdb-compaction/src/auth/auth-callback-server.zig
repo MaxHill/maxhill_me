@@ -121,31 +121,59 @@ test "Parse errors" {
 
     try std.testing.expectError(
         error.CodeParameterNotFound,
+        parse_authorization_callback("/callback?param1=123&state=abc123"),
+    );
+
+    try std.testing.expectError(
+        error.CodeParameterHasNoValue,
+        parse_authorization_callback("/callback?code&state=abc123"),
+    );
+
+    try std.testing.expectError(
+        error.CodeParameterHasNoValue,
+        parse_authorization_callback("/callback?code=&state=abc123"),
+    );
+    try std.testing.expectError(
+        error.CodeParameterHasNoValue,
+        parse_authorization_callback("/callback?code=&other_query_param&state=abc123"),
+    );
+
+    try std.testing.expectError(
+        error.StateParameterNotFound,
+        parse_authorization_callback("/callback?code=abc123&other_query_param"),
+    );
+    try std.testing.expectError(
+        error.StateParameterNotFound,
         parse_authorization_callback("/callback?param1=123"),
     );
-
     try std.testing.expectError(
-        error.CodeParameterHasNoValue,
-        parse_authorization_callback("/callback?code"),
-    );
-
-    try std.testing.expectError(
-        error.CodeParameterHasNoValue,
-        parse_authorization_callback("/callback?code="),
+        error.StateParameterHasNoValue,
+        parse_authorization_callback("/callback?code=abc123&state"),
     );
     try std.testing.expectError(
-        error.CodeParameterHasNoValue,
-        parse_authorization_callback("/callback?code=&other_query_param"),
+        error.StateParameterHasNoValue,
+        parse_authorization_callback("/callback?code=abc123&state="),
+    );
+    try std.testing.expectError(
+        error.DuplicateCode,
+        parse_authorization_callback("/callback?code=abc123&code=def456&state=abc123"),
+    );
+    try std.testing.expectError(
+        error.DuplicateState,
+        parse_authorization_callback("/callback?code=abc123&state=abc123&state=def456"),
     );
 }
 
 test "Parse code successfully" {
-    var code = try parse_authorization_callback("/callback?code=value&param=value");
-    assert(std.mem.eql(u8, "value", code));
+    var code, var state = try parse_authorization_callback("/callback?code=value&param=value&state=abc123");
+    try std.testing.expectEqualStrings("value", code);
+    try std.testing.expectEqualStrings("abc123", state);
 
-    code = try parse_authorization_callback("/callback?code=value");
-    assert(std.mem.eql(u8, "value", code));
+    code, state = try parse_authorization_callback("/callback?code=value&state=abc123");
+    try std.testing.expectEqualStrings("value", code);
+    try std.testing.expectEqualStrings("abc123", state);
 
-    code = try parse_authorization_callback("/callback?some_other_param&code=value");
-    assert(std.mem.eql(u8, "value", code));
+    code, state = try parse_authorization_callback("/callback?some_other_param&code=value&state=abc123");
+    try std.testing.expectEqualStrings("value", code);
+    try std.testing.expectEqualStrings("abc123", state);
 }
