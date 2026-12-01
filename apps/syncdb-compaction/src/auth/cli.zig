@@ -336,9 +336,17 @@ pub fn main(init: AuthInit) !void {
     //   TODO(max): We should pass a separate scratch/result approach: parse within
     //   operation-local storage, copy only retained credential fields into
     //   the caller’s result arena, then discard all operation storage.
+    //
+    // The below makes the reslut be backed by json_buffer.
+    // const raw_json = "...";
+    // var json_buffer: [1 * KiB]u8 = undefined;
+    // var fba = std.heap.FixedBufferAllocator.init(&json_buffer);
+    // const Resp = struct {};
+    // const result = try std.json.parseFromSlice(Resp, fba.allocator(), raw_json, .{});
+
     const token_response = try client.exchangeAuthorizationCode(code, &pkce, init.io);
     defer token_response.deinit(); // TODO(max): fix this lifetime
-    //
+
     // TODO(max); Remove allocation here by having a better lifetime management
     // for access_token and token_type
     const token = try OAuth2Token.init(
