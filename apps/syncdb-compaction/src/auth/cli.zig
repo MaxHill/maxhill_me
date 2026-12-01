@@ -69,17 +69,17 @@ pub const OAuth2Client = struct {
 
         if (self.config.redirect_uri) |ru| {
             try writer.writeAll("&redirect_uri=");
-            try writeUrlEncoded(writer, ru);
+            try write_url_encoded(writer, ru);
         }
 
         if (self.config.scope) |scope| {
             try writer.writeAll("&scope=");
-            try writeUrlEncoded(writer, scope);
+            try write_url_encoded(writer, scope);
         }
 
         if (state) |s| {
             try writer.writeAll("&state=");
-            try writeUrlEncoded(writer, s);
+            try write_url_encoded(writer, s);
         }
 
         if (pkce) |p| {
@@ -91,7 +91,7 @@ pub const OAuth2Client = struct {
         return;
     }
 
-    fn writeUrlEncoded(
+    fn write_url_encoded(
         writer: *std.Io.Writer,
         str: []const u8,
     ) !void {
@@ -122,12 +122,12 @@ pub const OAuth2Client = struct {
 
         if (self.config.redirect_uri) |uri| {
             try writer.writeAll("&redirect_uri=");
-            try writeUrlEncoded(writer, uri);
+            try write_url_encoded(writer, uri);
         }
 
         if (pkce) |p| {
             try writer.writeAll("&code_verifier=");
-            try writeUrlEncoded(writer, &p.code_verifier);
+            try write_url_encoded(writer, &p.code_verifier);
         }
     }
 
@@ -139,7 +139,7 @@ pub const OAuth2Client = struct {
         scope: ?[]const u8 = null,
     };
 
-    pub fn exchangeAuthorizationCode(self: *const OAuth2Client, code: []const u8, pkce: ?*const PKCE, io: std.Io) !std.json.Parsed(TokenResponse) {
+    pub fn exchange_authorization_code(self: *const OAuth2Client, code: []const u8, pkce: ?*const PKCE, io: std.Io) !std.json.Parsed(TokenResponse) {
         var client = std.http.Client{ .allocator = self.allocator, .io = io };
         defer client.deinit();
 
@@ -260,7 +260,7 @@ pub const OAuth2Token = struct {
         if (self.scope) |value| self.allocator.free(value);
     }
 
-    pub fn isExpired(self: *const OAuth2Token) bool {
+    pub fn is_expired(self: *const OAuth2Token) bool {
         if (self.expires_in) |expires| {
             const now = std.time.timestamp();
             const elapsed = now - self.issued_at;
@@ -269,7 +269,7 @@ pub const OAuth2Token = struct {
         return false;
     }
 
-    pub fn getAuthorizationHeader(self: *const OAuth2Token) ![]const u8 {
+    pub fn get_authorization_header(self: *const OAuth2Token) ![]const u8 {
         var buffer: std.ArrayList(u8) = .empty;
         defer buffer.deinit(self.allocator);
 
@@ -318,6 +318,7 @@ pub fn main(init: AuthInit) !void {
     // Print the authorization URL to stdout so it appears in the debugger's
     // program-output stream rather than only in LLDB diagnostics.
     var stdout_buffer: [1 * KiB]u8 = undefined;
+
     var stdout_file_writer: std.Io.File.Writer = .init(.stdout(), init.io, &stdout_buffer);
     const stdout_writer = &stdout_file_writer.interface;
     try stdout_writer.print("{s}\n", .{auth_url});
@@ -336,14 +337,6 @@ pub fn main(init: AuthInit) !void {
     //   TODO(max): We should pass a separate scratch/result approach: parse within
     //   operation-local storage, copy only retained credential fields into
     //   the caller’s result arena, then discard all operation storage.
-    //
-    // The below makes the reslut be backed by json_buffer.
-    // const raw_json = "...";
-    // var json_buffer: [1 * KiB]u8 = undefined;
-    // var fba = std.heap.FixedBufferAllocator.init(&json_buffer);
-    // const Resp = struct {};
-    // const result = try std.json.parseFromSlice(Resp, fba.allocator(), raw_json, .{});
-
     const token_response = try client.exchangeAuthorizationCode(code, &pkce, init.io);
     defer token_response.deinit(); // TODO(max): fix this lifetime
 
@@ -362,7 +355,7 @@ pub fn main(init: AuthInit) !void {
     //
 
     // Step 4: Use token for API requests
-    const auth_header = try token.getAuthorizationHeader();
+    const auth_header = try token.get_authorization_header();
     std.debug.print("Auth Header:{s}\n", .{auth_header});
     // defer allocator.free(auth_header);
     // // Authorization: Bearer access_token_12345
