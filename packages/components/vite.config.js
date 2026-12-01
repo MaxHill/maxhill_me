@@ -20,6 +20,7 @@ export default defineConfig({
             formats: ['es']
         },
         outDir: 'dist',
+        sourcemap: true,
         emptyOutDir: !isWatchMode,
         rollupOptions: {
             output: {
