@@ -30,12 +30,6 @@ export default defineConfig({
       rules: { 'maxhill/assertions-per-function': 'off' },
     },
     {
-      // Fixtures and subprocess adapters do not own domain assertions;
-      // the test cases assert observable CLI arguments, effects, and exit statuses.
-      files: ['scripts/fuzz-browser.test.mjs'],
-      rules: { 'maxhill/assertions-per-function': 'off' },
-    },
-    {
       // Geometry boundaries have explicit assertions. Regex callbacks, color
       // predicates, formatting, and CLI I/O do not each own two invariants.
       files: ['scripts/dither-svg/index.ts'],

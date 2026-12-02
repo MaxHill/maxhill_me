@@ -1,10 +1,11 @@
-import { always } from "@antithesishq/bombadil";
-import { extract } from "@antithesishq/bombadil/browser";
+import { defaultActions } from "@antithesishq/bombadil/browser/defaults";
 
-export * from "@antithesishq/bombadil/browser/defaults";
+export * from "@antithesishq/bombadil/browser/defaults/properties";
 
-// Dev servers can return HTTP 200 while an error overlay hides the broken app.
-const errorOverlay = extract(({ document }) =>
-  document.querySelector("vite-error-overlay") !== null
+// Skip sign-in until development login is available.
+export const actions = defaultActions.filter((action) =>
+  typeof action !== "object" ||
+  !("Click" in action) ||
+  (action.Click.fingerprint.accessibleName !== "Sign in" &&
+    action.Click.fingerprint.textContent !== "Sign in")
 );
-export const noDevServerErrorOverlay = always(() => !errorOverlay.current);

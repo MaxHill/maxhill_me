@@ -5,9 +5,8 @@
 #   deploy — publish
 
 [tasks.run]
-depends = ["//packages/components:deploy"]
-description = "Run the Astro dev server (SITE_PORT defaults to 4321)."
-run = 'pnpm exec astro dev --host 127.0.0.1 --port "${SITE_PORT:-4321}"'
+description = "Run the Astro dev server."
+run = "pnpm exec astro dev --host"
 
 [tasks.test]
 description = "Oxlint + Astro check."
@@ -15,7 +14,7 @@ run = "pnpm exec oxlint . && pnpm exec astro check"
 
 [tasks.fuzz]
 description = "Explore the running Astro site with Bombadil."
-run = "sh ../../scripts/fuzz-browser.sh site"
+run = 'pnpm exec bombadil browser test --headless "${BOMBADIL_URL:-http://localhost:4321/}"'
 
 [tasks.deploy]
 depends = ["//packages/components:deploy"]

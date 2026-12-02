@@ -5,9 +5,8 @@
 #   deploy — publish
 
 [tasks.run]
-depends = ["//packages/components:deploy", "//packages/syncdb:deploy", "//packages/ts-stdx:deploy"]
-description = "Run the Vite dev server (GOLF_PORT defaults to 8080)."
-run = 'pnpm exec vite --host 127.0.0.1 --port "${GOLF_PORT:-8080}" --strictPort'
+description = "Run the Vite dev server."
+run = "pnpm exec vite"
 
 [tasks.test]
 description = "Oxlint, type-checks, unit tests, and browser suites."
@@ -20,8 +19,8 @@ pnpm exec web-test-runner
 """
 
 [tasks.fuzz]
-description = "Explore the running Golf app with Bombadil."
-run = "sh ../../scripts/fuzz-browser.sh golf"
+description = "Explore the running Golf app with Bombadil (excluding sign-in)."
+run = 'pnpm exec bombadil browser test --headless "${BOMBADIL_URL:-http://localhost:8080/}" bombadil.ts'
 
 [tasks.deploy]
 depends = ["//packages/components:deploy"]
