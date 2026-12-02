@@ -1,324 +1,341 @@
 const std = @import("std");
+const stdx = @import("stdx");
 const assert = std.debug.assert;
 const http = std.http;
 const auth_callback_server = @import("./auth-callback-server.zig");
 
-// TODO: rename AuthInit to something more fitting
-const AuthInit = struct { arena: std.mem.Allocator, io: std.Io };
-
-const AuthApiClient = struct {
-    issuer_url: []const u8,
-    jwk_url: []u8,
-    jwk_uri: std.Uri,
-    client: http.Client,
-    arena: std.mem.Allocator,
-
-    pub fn init(config: AuthInit, issuer_url: []const u8) !@This() {
-        const jwk_url = try std.fmt.allocPrint(config.arena, "{s}{s}", .{ issuer_url, "/.well-known/jwks.json" });
-        errdefer config.arena.free(jwk_url);
-        const jwk_uri = try std.Uri.parse(jwk_url);
-
-        return .{
-            .issuer_url = issuer_url,
-            .jwk_url = jwk_url,
-            .jwk_uri = jwk_uri,
-            .client = .{ .allocator = config.arena, .io = config.io },
-            .arena = config.arena,
-        };
-    }
-
-    pub fn deinit(self: *@This()) void {
-        defer self.client.deinit();
-        defer self.arena.free(self.jwk_url);
-    }
-
-    pub fn fetch_jwks(self: *@This()) ![]u8 {
-        var req = try self.client.request(.GET, self.jwk_uri, .{
-            .extra_headers = &.{.{ .name = "Custom-header", .value = "Custom Value" }},
-        });
-        defer req.deinit();
-
-        std.debug.print("Sending request\n", .{});
-        try req.sendBodiless();
-
-        var redirect_buffer: [1024]u8 = undefined;
-        var response = try req.receiveHead(&redirect_buffer);
-        var iter = response.head.iterateHeaders();
-        while (iter.next()) |header| {
-            std.debug.print("Name:{s}, Value:{s}\n", .{ header.name, header.value });
-        }
-
-        if (response.head.status != .ok) {
-            return error.StatusNotOk;
-        }
-        const body = try response.reader(&.{}).allocRemaining(self.arena, .unlimited);
-
-        return body;
-    }
-};
+const KiB = stdx.KiB;
 
 pub const PKCE = struct {
-    code_verifier: []const u8,
-    code_challenge: []const u8,
-    arena: std.mem.Allocator,
+    code_verifier: [128]u8,
+    code_challenge: [43]u8,
 
-    pub fn init(config: AuthInit) !PKCE {
+    pub fn init(io: std.Io) PKCE {
+        var self: PKCE = undefined;
+
         // Generate 128-character code verifier (64 random bytes, hex-encoded)
         // RFC 7636 requires 43-128 characters
-        const rng_impl: std.Random.IoSource = .{ .io = config.io };
-        const secureRand = rng_impl.interface();
+        const rng_impl: std.Random.IoSource = .{ .io = io };
+        const secure_rand = rng_impl.interface();
 
-        var verifier_buf: [64]u8 = undefined;
-        secureRand.bytes(&verifier_buf);
+        var random_bytes: [64]u8 = undefined;
+        secure_rand.bytes(&random_bytes);
 
-        var encoded_buf: [128]u8 = undefined;
-        const verifier = std.fmt.bytesToHex(verifier_buf, .lower);
-        @memcpy(encoded_buf[0..verifier.len], &verifier);
+        self.code_verifier = std.fmt.bytesToHex(random_bytes, .lower);
 
-        const owned_verifier = try config.arena.dupe(u8, encoded_buf[0..verifier.len]);
-        errdefer config.arena.free(owned_verifier);
-
-        // Generate code challenge (SHA256 hash of verifier, base64url encoded per RFC 7636)
         var hash: [32]u8 = undefined;
-        std.crypto.hash.sha2.Sha256.hash(owned_verifier, &hash, .{});
+        std.crypto.hash.sha2.Sha256.hash(&self.code_verifier, &hash, .{});
 
-        // Base64url encode the hash (no padding) per RFC 7636
         const encoder = std.base64.url_safe_no_pad.Encoder;
-        var challenge_buf: [64]u8 = undefined;
-        const challenge = encoder.encode(&challenge_buf, &hash);
-        const owned_challenge = try config.arena.dupe(u8, challenge);
+        _ = encoder.encode(&self.code_challenge, &hash);
 
-        return .{
-            .code_verifier = owned_verifier,
-            .code_challenge = owned_challenge,
-            .arena = config.arena,
-        };
-    }
-
-    pub fn deinit(self: @This()) void {
-        self.arena.free(self.code_challenge);
-        self.arena.free(self.code_verifier);
+        return self;
     }
 };
 
 pub const OAuth2Config = struct {
-    client_id: []const u8,
-    client_secret: ?[]const u8,
     authorization_endpoint: []const u8,
     token_endpoint: []const u8,
+    client_id: []const u8,
     redirect_uri: ?[]const u8,
     scope: ?[]const u8,
-    allocator: std.mem.Allocator,
-
-    pub fn init(
-        allocator: std.mem.Allocator,
-        client_id: []const u8,
-        authorization_endpoint: []const u8,
-        token_endpoint: []const u8,
-    ) !@This() {
-        const owned_client_id = try allocator.dupe(u8, client_id);
-        errdefer allocator.free(owned_client_id);
-        const owned_authorization_endpoint = try allocator.dupe(u8, authorization_endpoint);
-        errdefer allocator.free(owned_authorization_endpoint);
-        const owned_token_endpoint = try allocator.dupe(u8, token_endpoint);
-
-        return .{
-            .allocator = allocator,
-            .client_id = owned_client_id,
-            .authorization_endpoint = owned_authorization_endpoint,
-            .token_endpoint = owned_token_endpoint,
-            .redirect_uri = null,
-            .scope = null,
-            .client_secret = null,
-        };
-    }
-
-    pub fn deinit(self: *OAuth2Config) void {
-        self.allocator.free(self.client_id);
-        self.allocator.free(self.authorization_endpoint);
-        self.allocator.free(self.token_endpoint);
-
-        if (self.client_secret) |cs| {
-            // Zero sensitive data before freeing
-            @memset(@constCast(cs), 0);
-            self.allocator.free(cs);
-        }
-
-        if (self.redirect_uri) |uri| self.allocator.free(uri);
-        if (self.scope) |scope| self.allocator.free(scope);
-    }
-
-    pub fn set_client_secret(self: *OAuth2Config, client_secret: []const u8) !void {
-        const owned = try self.allocator.dupe(u8, client_secret);
-        if (self.client_secret) |old_cs| {
-            // Zero sensitive data before freeing
-            @memset(@constCast(old_cs), 0);
-            self.allocator.free(old_cs);
-        }
-        self.client_secret = owned;
-    }
-
-    pub fn set_redirect_uri(self: *OAuth2Config, redirect_uri: []const u8) !void {
-        const owned = try self.allocator.dupe(u8, redirect_uri);
-        if (self.redirect_uri) |old_redirect_uri| {
-            // Zero sensitive data before freeing
-            @memset(@constCast(old_redirect_uri), 0);
-            self.allocator.free(old_redirect_uri);
-        }
-        self.redirect_uri = owned;
-    }
-
-    pub fn set_scope(self: *OAuth2Config, scope: []const u8) !void {
-        const owned = try self.allocator.dupe(u8, scope);
-        if (self.scope) |old_scope| {
-            // Zero sensitive data before freeing
-            @memset(@constCast(old_scope), 0);
-            self.allocator.free(old_scope);
-        }
-        self.scope = owned;
-    }
+    // "client_secret" is not used in the "Authorization Code with PKCE" flow.
+    // But we'll keep it if we need to implement the "client credentials grant"
+    // flow for a server usage in the future
+    client_secret: ?[]const u8,
 };
 
-pub const OAuth2Client = struct {
+pub fn write_authorization_url(
     config: OAuth2Config,
-    allocator: std.mem.Allocator,
+    writer: *std.Io.Writer,
+    state: ?[]const u8,
+    pkce: ?*const PKCE,
+) !void {
+    try writer.writeAll(config.authorization_endpoint);
+    try writer.writeAll("?response_type=code");
+    try writer.writeAll("&client_id=");
+    try writer.writeAll(config.client_id);
 
-    pub fn init(allocator: std.mem.Allocator, config: OAuth2Config) @This() {
-        return .{ .allocator = allocator, .config = config };
+    if (config.redirect_uri) |ru| {
+        try writer.writeAll("&redirect_uri=");
+        try write_url_encoded(writer, ru);
     }
 
-    pub fn buildAuthorizationUrl(
-        self: *const OAuth2Client,
-        state: ?[]const u8,
-        pkce: ?*const PKCE,
-    ) ![]const u8 {
-        var buffer: std.ArrayList(u8) = .empty;
-        defer buffer.deinit(self.allocator);
-
-        try buffer.appendSlice(self.allocator, self.config.authorization_endpoint);
-        try buffer.appendSlice(self.allocator, "?response_type=code");
-        try buffer.appendSlice(self.allocator, "&client_id=");
-        try buffer.appendSlice(self.allocator, self.config.client_id);
-
-        if (self.config.redirect_uri) |ru| {
-            try buffer.appendSlice(self.allocator, "&redirect_uri=");
-            try self.appendUrlEncoded(&buffer, ru);
-        }
-
-        if (self.config.scope) |scope| {
-            try buffer.appendSlice(self.allocator, "&scope=");
-            try self.appendUrlEncoded(&buffer, scope);
-        }
-
-        if (state) |s| {
-            try buffer.appendSlice(self.allocator, "&state=");
-            try self.appendUrlEncoded(&buffer, s);
-        }
-
-        if (pkce) |p| {
-            try buffer.appendSlice(self.allocator, "&code_challenge=");
-            try buffer.appendSlice(self.allocator, p.code_challenge);
-            try buffer.appendSlice(self.allocator, "&code_challenge_method=S256");
-        }
-
-        return buffer.toOwnedSlice(self.allocator);
+    if (config.scope) |scope| {
+        try writer.writeAll("&scope=");
+        try write_url_encoded(writer, scope);
     }
 
-    fn appendUrlEncoded(
-        self: *const OAuth2Client,
-        buffer: *std.ArrayList(u8),
-        str: []const u8,
+    if (state) |s| {
+        try writer.writeAll("&state=");
+        try write_url_encoded(writer, s);
+    }
+
+    if (pkce) |p| {
+        try writer.writeAll("&code_challenge=");
+        try writer.writeAll(&p.code_challenge);
+        try writer.writeAll("&code_challenge_method=S256");
+    }
+
+    return;
+}
+
+fn write_url_encoded(
+    writer: *std.Io.Writer,
+    str: []const u8,
+) !void {
+    for (str) |c| {
+        switch (c) {
+            'A'...'Z', 'a'...'z', '0'...'9', '-', '_', '.', '~' => {
+                try writer.writeByte(c);
+            },
+            ' ' => {
+                try writer.writeByte('+');
+            },
+            else => {
+                try writer.writeAll("%");
+                var hex_buf: [2]u8 = undefined;
+                _ = try std.fmt.bufPrint(&hex_buf, "{X:0>2}", .{c});
+                try writer.writeAll(&hex_buf);
+            },
+        }
+    }
+}
+
+pub fn write_token_exchange_body(
+    config: OAuth2Config,
+    writer: *std.Io.Writer,
+    code: []const u8,
+    pkce: ?*const PKCE,
+) !void {
+    try writer.writeAll("grant_type=authorization_code");
+    try writer.writeAll("&code=");
+    try writer.writeAll(code);
+    try writer.writeAll("&client_id=");
+    try writer.writeAll(config.client_id);
+
+    if (config.redirect_uri) |uri| {
+        try writer.writeAll("&redirect_uri=");
+        try write_url_encoded(writer, uri);
+    }
+
+    if (pkce) |p| {
+        try writer.writeAll("&code_verifier=");
+        try write_url_encoded(writer, &p.code_verifier);
+    }
+}
+
+pub fn exchange_authorization_code(
+    config: OAuth2Config,
+    code: []const u8,
+    pkce: ?*const PKCE,
+    io: std.Io,
+    token_allocator: std.mem.Allocator,
+) !OAuth2Token {
+    var scratch_buffer: [16 * KiB]u8 = undefined;
+    var scratch_allocator = std.heap.FixedBufferAllocator.init(&scratch_buffer);
+
+    var client = std.http.Client{ .allocator = scratch_allocator.allocator(), .io = io };
+    defer client.deinit();
+
+    // Build request body
+    var body_buffer: [1 * KiB]u8 = undefined;
+    var body_writer: std.Io.Writer = .fixed(&body_buffer);
+    try write_token_exchange_body(config, &body_writer, code, pkce);
+    const body = body_writer.buffered();
+
+    // Make POST request to token endpoint
+    const token_endpoint = try std.Uri.parse(config.token_endpoint);
+    var req = try client.request(.POST, token_endpoint, .{
+        .extra_headers = &.{
+            .{ .name = "Content-Type", .value = "application/x-www-form-urlencoded" },
+        },
+    });
+    defer req.deinit();
+
+    req.transfer_encoding = .{ .content_length = body.len };
+    try req.sendBodyComplete(body);
+
+    var redirect_buffer: [1 * KiB]u8 = undefined;
+    var response = try req.receiveHead(&redirect_buffer);
+
+    const received_body = try response.reader(&.{}).allocRemaining(
+        scratch_allocator.allocator(),
+        .limited(16 * KiB),
+    );
+
+    if (response.head.status != .ok) {
+        std.debug.print("Token exchange failed: {d}\n{s}\n", .{
+            @backingInt(response.head.status),
+            received_body,
+        });
+        return error.StatusNotOk;
+    }
+
+    var token = try std.json.parseFromSliceLeaky(
+        OAuth2Token,
+        token_allocator,
+        received_body,
+        .{
+            .allocate = .alloc_always,
+            .ignore_unknown_fields = true,
+        },
+    );
+    token.issued_at = std.Io.Timestamp.now(io, .real);
+
+    assert(!std.meta.eql(token.issued_at, std.Io.Timestamp.zero));
+    return token;
+}
+
+test "authorization_url writer" {
+    const io = std.testing.io;
+
+    const config = OAuth2Config{
+        .client_id = "my_client_id",
+        .authorization_endpoint = "http://localhost:3002/authorize",
+        .token_endpoint = "http://localhost:3002/token",
+        .redirect_uri = "http://localhost:9999/callback",
+        .scope = null,
+        .client_secret = null,
+    };
+    const pkce = PKCE.init(io);
+
+    var url_buffer: [4 * KiB]u8 = undefined;
+    var url_writer: std.Io.Writer = .fixed(&url_buffer);
+    try write_authorization_url(
+        &url_writer,
+        "random_state_123",
+        &pkce,
+    );
+    const auth_url: []const u8 = url_writer.buffered();
+
+    var expected_url_buf: [4096]u8 = undefined;
+    const expected_url = try std.mem.print(
+        &expected_url_buf,
+        "http://localhost:3002/authorize?response_type=code&client_id={s}&redirect_uri=http%3A%2F%2Flocalhost%3A9999%2Fcallback&state={s}&code_challenge={s}&code_challenge_method=S256",
+        .{
+            config.client_id,
+            "random_state_123",
+            &pkce.code_challenge,
+        },
+    );
+
+    try std.testing.expectEqualStrings(expected_url, auth_url);
+}
+
+pub const OAuth2Token = struct {
+    access_token: []const u8,
+    token_type: []const u8 = "Bearer",
+    expires_in: ?i64 = null,
+    refresh_token: ?[]const u8 = null,
+    scope: ?[]const u8 = null,
+
+    // Not part of token response
+    issued_at: std.Io.Timestamp = .zero,
+
+    pub fn is_expired(self: *const OAuth2Token) bool {
+        if (self.expires_in) |expires| {
+            // TODO(max): this is not how you get the time
+            const now = std.time.timestamp();
+            const elapsed = now - self.issued_at;
+            return elapsed >= expires;
+        }
+        return false;
+    }
+
+    pub fn write_authorization_header(
+        self: *const OAuth2Token,
+        writer: *std.Io.Writer,
     ) !void {
-        for (str) |c| {
-            switch (c) {
-                'A'...'Z', 'a'...'z', '0'...'9', '-', '_', '.', '~' => {
-                    try buffer.append(self.allocator, c);
-                },
-                ' ' => {
-                    try buffer.append(self.allocator, '+');
-                },
-                else => {
-                    try buffer.appendSlice(self.allocator, "%");
-                    var hex_buf: [2]u8 = undefined;
-                    _ = try std.fmt.bufPrint(&hex_buf, "{X:0>2}", .{c});
-                    try buffer.appendSlice(self.allocator, &hex_buf);
-                },
-            }
-        }
+        try writer.writeAll(self.token_type);
+        try writer.writeAll(" ");
+        try writer.writeAll(self.access_token);
     }
 };
-
-test "config owns its strings and setters accept their current values" {
-    var config = try OAuth2Config.init(std.testing.allocator, "client", "https://example.com/authorize", "https://example.com/token");
-    defer config.deinit();
-
-    try config.set_client_secret("secret");
-    try config.set_client_secret(config.client_secret.?);
-    try config.set_redirect_uri("https://localhost/callback");
-    try config.set_redirect_uri(config.redirect_uri.?);
-    try config.set_scope("read write");
-    try config.set_scope(config.scope.?);
-    try std.testing.expectEqualStrings("secret", config.client_secret.?);
-    try std.testing.expectEqualStrings("https://localhost/callback", config.redirect_uri.?);
-    try std.testing.expectEqualStrings("read write", config.scope.?);
-}
-
-test "authorization URL encodes optional parameters" {
-    var config = try OAuth2Config.init(std.testing.allocator, "client", "https://example.com/authorize", "https://example.com/token");
-    defer config.deinit();
-    try config.set_redirect_uri("https://localhost/callback");
-    try config.set_scope("read write");
-    const client = OAuth2Client.init(std.testing.allocator, config);
-    const url = try client.buildAuthorizationUrl("a&b", null);
-    defer std.testing.allocator.free(url);
-    try std.testing.expectEqualStrings("https://example.com/authorize?response_type=code&client_id=client&redirect_uri=https%3A%2F%2Flocalhost%2Fcallback&scope=read+write&state=a%26b", url);
-}
 
 // https://whit3rabbit.github.io/zig-bbq-cookbook/04-specialized/11-network-web/12-oauth2-authentication.html
-pub fn main(init: AuthInit) !void {
-    var api_client = try AuthApiClient.init(init, "http://localhost:3002");
-    defer api_client.deinit();
+pub fn main(io: std.Io) !void {
+    // var api_client = try AuthApiClient.init(init, "http://localhost:3002");
+    // defer api_client.deinit();
+    //
+    // const response = try api_client.fetch_jwks();
+    // defer init.arena.free(response);
+    // std.debug.print("Body:\n{s}\n", .{response});
 
-    var config = try OAuth2Config.init(
-        init.arena,
-        "my_client_id",
-        "http://localhost:3002/authorize",
-        "http://localhost:3002/token",
-    );
-    defer config.deinit();
-
-    try config.set_redirect_uri("http://localhost:4200/callback");
-    // try config.setScope("read write");
-
-    const pkce = try PKCE.init(init);
-    defer pkce.deinit();
-    std.debug.print(
-        "PKCE:\nverifier: {s}\nchallenge: {s}\n",
-        .{ pkce.code_verifier, pkce.code_challenge },
-    );
-
-    var client = OAuth2Client.init(init.arena, config);
+    const config = OAuth2Config{
+        .client_id = "my_client_id",
+        .authorization_endpoint = "http://localhost:3002/authorize",
+        .token_endpoint = "http://localhost:3002/token",
+        .redirect_uri = "http://localhost:9999/callback",
+        .scope = null,
+        .client_secret = null,
+    };
+    const pkce = PKCE.init(io);
 
     // Step 1: Build authorization URL
-    const auth_url = try client.buildAuthorizationUrl("random_state_123", &pkce);
-    defer init.arena.free(auth_url);
+    // 1.1: Generate state
+    const rng_impl: std.Random.IoSource = .{ .io = io };
+    const secure_rand = rng_impl.interface();
+    var state_buf: [32]u8 = undefined;
+    secure_rand.bytes(&state_buf);
+    const state = std.fmt.bytesToHex(state_buf, .lower);
 
-    std.debug.print("{s}\n", .{auth_url});
+    // 1.2:  build authorization URL
+    var url_buffer: [4 * KiB]u8 = undefined;
+    var url_writer: std.Io.Writer = .fixed(&url_buffer);
+    try write_authorization_url(config, &url_writer, &state, &pkce);
+    const auth_url: []const u8 = url_writer.buffered();
 
-    try auth_callback_server.listen(init.io, 9999);
-    //     // Step 2: After callback, exchange code for token
-    // var token = try client.exchangeAuthorizationCode("received_code", &pkce);
-    // defer token.deinit();
+    // Print the authorization URL to stdout so it appears in the debugger's
+    // program-output stream rather than only in LLDB diagnostics.
+    var stdout_buffer: [1 * KiB]u8 = undefined;
+
+    var stdout_file_writer: std.Io.File.Writer = .init(.stdout(), io, &stdout_buffer);
+    const stdout_writer = &stdout_file_writer.interface;
+    try stdout_writer.print("{s}\n", .{auth_url});
+    try stdout_writer.flush();
+
+    // Step2: Wait for callback
+    // The actual code returned is 35bytes, however there is no rule in the
+    // OAuth2 specification about the length. Therefore we have overcapacity
+    // here.
+    var code_buffer: [1 * KiB]u8 = undefined;
+    var code: []u8 = &code_buffer;
+    try auth_callback_server.listen(io, 9999, &code, &state);
+    std.debug.print("code returned={s}\n", .{code});
+
+    // Step 3: After callback, exchange code for token
+    //   TODO(max): We should pass a separate scratch/result approach: parse within
+    //   operation-local storage, copy only retained credential fields into
+    //   the caller’s result arena, then discard all operation storage.
     //
-    //
-    // // Step 3: Use token for API requests
-    // const auth_header = try token.getAuthorizationHeader();
-    // defer allocator.free(auth_header);
+    // The below makes the reslut be backed by json_buffer.
+    // const raw_json = "...";
+    // var json_buffer: [1 * KiB]u8 = undefined;
+    // var fba = std.heap.FixedBufferAllocator.init(&json_buffer);
+    // const Resp = struct {};
+    // const result = try std.json.parseFromSlice(Resp, fba.allocator(), raw_json, .{});
+    var token_buffer: [1 * KiB]u8 = undefined;
+    var token_allocator = std.heap.FixedBufferAllocator.init(&token_buffer);
+    const token = try exchange_authorization_code(
+        config,
+        code,
+        &pkce,
+        io,
+        token_allocator.allocator(),
+    );
+
+    // TODO(max); Remove allocation here by having a better lifetime management
+    // for access_token and token_type
+
+    // Step 4: Store the refresh tokens in the database
+    // TODO(max): implement this
+
+    // Step 4: Use token for API requests
+    var auth_header_buffer: [4 * KiB]u8 = undefined;
+    var auth_header_writer: std.Io.Writer = .fixed(&auth_header_buffer);
+    try token.write_authorization_header(&auth_header_writer);
+    const auth_header: []const u8 = auth_header_writer.buffered();
+    std.debug.print("Auth Header:{s}\n", .{auth_header});
     // // Authorization: Bearer access_token_12345
-
-    const response = try api_client.fetch_jwks();
-    defer init.arena.free(response);
-    std.debug.print("Body:\n{s}\n", .{response});
-
-    // Generate
 }
