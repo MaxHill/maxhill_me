@@ -89,7 +89,7 @@ pub fn main(init: std.process.Init) !void {
     // In order to do I/O operations need an `Io` instance.
     const io = init.io;
 
-    try syncdb_compaction.cli_auth.main(.{ .arena = arena, .io = io });
+    try syncdb_compaction.cli_auth.main(io);
 
     // Stdout is for the actual output of your application, for example if you
     // are implementing gzip, then only the compressed bytes should be sent to
