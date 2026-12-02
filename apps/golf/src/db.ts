@@ -241,8 +241,8 @@ export async function get_DB(): Promise<DBInterface> {
   return lifecycleActor.ensureDB();
 }
 
-export async function __resetDbLifecycleForTests(): Promise<void> {
-  await lifecycleActor.resetForTests();
+export function __resetDbLifecycleForTests(): Promise<void> {
+  return lifecycleActor.resetForTests();
 }
 
 async function withOwnershipEnforcement(db: DBInterface): Promise<DBInterface> {
