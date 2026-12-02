@@ -8,6 +8,7 @@ import {
   baseLayout,
   baseLayoutStyleSheet,
 } from "../shared/templates/base-layout";
+import { notifyAuthCallbackHandled } from "../../db";
 
 type RouteResult = TemplateResult;
 
@@ -22,6 +23,7 @@ const routes = [
     action: async () => {
       try {
         await authClient.handleCallback();
+        notifyAuthCallbackHandled();
       } catch (error) {
         console.error("Auth callback failed:", error);
       }

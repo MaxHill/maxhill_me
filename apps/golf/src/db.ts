@@ -4,7 +4,6 @@ import { authClient } from "./features/auth/auth-client";
 import { UserSettingsService } from "./features/user-settings/user-settings-service";
 import { reconcileDatabaseOwnership } from "./db-ownership";
 import {
-  createRequestSync,
   onLocalWrite,
   onSchedule,
   onUpstreamChange,
@@ -18,6 +17,10 @@ const SYNC_INTERVAL_MS = 120_000;
 const LOCAL_SYNC_DEBOUNCE_MS = 1_000;
 const DB_NAME = "golf";
 const LOCAL_DB_NAME = "golf-v3";
+
+type AuthStatus = "unknown" | "guest" | "authenticated";
+type DbStatus = "idle" | "opening" | "ready" | "closing" | "failed";
+type SyncStatus = "idle" | "in-flight" | "ok" | "failed" | "skipped";
 
 export type DBInterface = CRDTDatabase<{
   shot_types: {};
@@ -48,17 +51,101 @@ type Deferred<T> = {
 };
 
 type LifecycleEvent =
+  | { type: "app-start" }
+  | { type: "auth-bootstrap" }
+  | { type: "auth-callback-complete" }
+  | { type: "sign-in-requested" }
+  | { type: "sign-out-requested" }
   | { type: "ensure-db"; deferred: Deferred<DBInterface> }
-  | { type: "auth-changed"; authenticated: boolean };
+  | { type: "auth-changed"; authenticated: boolean }
+  | { type: "request-sync"; reason: string; deferred?: Deferred<void> };
+
+type SyncSnapshot = {
+  status: SyncStatus;
+  inFlight: boolean;
+  pending: boolean;
+  running: boolean;
+  reason: string | null;
+  error: string | null;
+};
+
+export type LifecycleSnapshot = {
+  auth: {
+    status: AuthStatus;
+    userID: string | null;
+    epoch: number;
+  };
+  db: {
+    status: DbStatus;
+    error: string | null;
+  };
+  hasDb: boolean;
+  sync: SyncSnapshot;
+};
+
+export type AuthLifecycleSnapshot = {
+  status: AuthStatus;
+  userID: string | null;
+  authenticated: boolean;
+};
+
+type LifecycleListener = (snapshot: LifecycleSnapshot) => void;
 
 class DatabaseLifecycleActor {
   private queue: LifecycleEvent[] = [];
   private processing = false;
+  private bootstrapped = false;
+
   private db: DBInterface | undefined;
+  private dbStatus: DbStatus = "idle";
+  private dbError: string | null = null;
+
   private syncStops: StopHandle[] | undefined;
-  private syncReset: (() => void) | undefined;
   private authEpoch = 0;
   private authHookRegistered = false;
+  private authHookUnsubscribe: (() => void) | undefined;
+
+  private authStatus: AuthStatus = "unknown";
+  private currentUserID: string | null = null;
+
+  private syncInFlight = false;
+  private syncPending = false;
+  private pendingSyncReason: string | null = null;
+  private syncRunning = false;
+  private syncStatus: SyncStatus = "idle";
+  private syncReason: string | null = null;
+  private syncError: string | null = null;
+  private syncWaiters: Deferred<void>[] = [];
+
+  private listeners: Set<LifecycleListener> = new Set();
+
+  bootstrap(): void {
+    if (this.bootstrapped) {
+      return;
+    }
+
+    this.bootstrapped = true;
+    this.ensureAuthHookRegistered();
+    this.enqueue({ type: "app-start" });
+  }
+
+  subscribe(listener: LifecycleListener): () => void {
+    this.listeners.add(listener);
+    listener(this.snapshot());
+    return () => this.listeners.delete(listener);
+  }
+
+  onAuthCallbackComplete(): void {
+    this.enqueue({ type: "auth-callback-complete" });
+  }
+
+  requestSignIn(): void {
+    this.enqueue({ type: "sign-in-requested" });
+  }
+
+  requestSignOut(): void {
+    this.enqueue({ type: "sign-out-requested" });
+  }
 
   ensureAuthHookRegistered(): void {
     if (this.authHookRegistered) {
@@ -66,8 +153,7 @@ class DatabaseLifecycleActor {
     }
 
     this.authHookRegistered = true;
-    authClient.onAuthChange((authenticated) => {
-      this.authEpoch += 1;
+    this.authHookUnsubscribe = authClient.onAuthChange((authenticated) => {
       this.enqueue({ type: "auth-changed", authenticated });
     });
   }
@@ -85,10 +171,64 @@ class DatabaseLifecycleActor {
     return deferred.promise;
   }
 
+  requestSync(reason: string): Promise<void> {
+    const deferred = createDeferred<void>();
+    this.enqueue({ type: "request-sync", reason, deferred });
+    return deferred.promise;
+  }
+
+  snapshot(): LifecycleSnapshot {
+    return {
+      auth: {
+        status: this.authStatus,
+        userID: this.currentUserID,
+        epoch: this.authEpoch,
+      },
+      db: {
+        status: this.dbStatus,
+        error: this.dbError,
+      },
+      hasDb: Boolean(this.db),
+      sync: {
+        status: this.syncStatus,
+        inFlight: this.syncInFlight,
+        pending: this.syncPending,
+        running: this.syncRunning,
+        reason: this.syncReason,
+        error: this.syncError,
+      },
+    };
+  }
+
+  authSnapshot(): AuthLifecycleSnapshot {
+    return {
+      status: this.authStatus,
+      userID: this.currentUserID,
+      authenticated: this.authStatus === "authenticated",
+    };
+  }
+
   async resetForTests(): Promise<void> {
     this.queue = [];
+    this.resolveSyncWaiters();
     await this.resetResources();
+    this.syncInFlight = false;
+    this.syncPending = false;
+    this.pendingSyncReason = null;
+    this.syncStatus = "idle";
+    this.syncReason = null;
+    this.syncError = null;
+    this.syncRunning = false;
+    this.dbStatus = "idle";
+    this.dbError = null;
+    this.authStatus = "unknown";
+    this.currentUserID = null;
+    this.authHookUnsubscribe?.();
+    this.authHookUnsubscribe = undefined;
+    this.authHookRegistered = false;
     this.authEpoch += 1;
+    this.bootstrapped = false;
+    this.emitSnapshot();
   }
 
   private enqueue(event: LifecycleEvent): void {
@@ -107,22 +247,59 @@ class DatabaseLifecycleActor {
           continue;
         }
 
-        if (event.type === "ensure-db") {
-          await this.handleEnsureDb(event.deferred);
-          continue;
+        switch (event.type) {
+          case "app-start":
+            this.enqueue({ type: "auth-bootstrap" });
+            break;
+          case "auth-bootstrap":
+            await this.refreshAuthFromAdapter("bootstrap");
+            break;
+          case "auth-callback-complete":
+            await this.refreshAuthFromAdapter("callback");
+            break;
+          case "sign-in-requested":
+            await authClient.authorize();
+            break;
+          case "sign-out-requested":
+            await authClient.logout();
+            break;
+          case "ensure-db":
+            await this.handleEnsureDb(event.deferred);
+            break;
+          case "auth-changed":
+            await this.handleAuthChanged(event.authenticated);
+            break;
+          case "request-sync":
+            this.handleSyncRequested(event.reason, event.deferred);
+            break;
         }
-
-        await this.handleAuthChanged(event.authenticated);
       }
     } finally {
       this.processing = false;
     }
   }
 
+  private emitSnapshot(): void {
+    const snapshot = this.snapshot();
+    for (const listener of this.listeners) {
+      listener(snapshot);
+    }
+  }
+
+  private setDbStatus(status: DbStatus, error: string | null = null): void {
+    this.dbStatus = status;
+    this.dbError = error;
+    this.emitSnapshot();
+  }
+
   private async handleEnsureDb(deferred: Deferred<DBInterface>): Promise<void> {
     try {
       deferred.resolve(await this.ensureDbInstance());
     } catch (error) {
+      this.setDbStatus(
+        "failed",
+        error instanceof Error ? error.message : String(error),
+      );
       delete window.__appDBPromise;
       deferred.reject(error);
     }
@@ -133,11 +310,19 @@ class DatabaseLifecycleActor {
       return this.db;
     }
 
-    const db = await this.openUntilStableAuthEpoch();
-    this.db = db;
-    window.__appDB = db;
-    this.startSyncStrategies(db);
-    return db;
+    this.setDbStatus("opening");
+    try {
+      const db = await this.openUntilStableAuthEpoch();
+      this.db = db;
+      window.__appDB = db;
+      this.startSyncStrategies(db);
+      this.setDbStatus("ready");
+      return db;
+    } catch (error) {
+      this.db = undefined;
+      delete window.__appDB;
+      throw error;
+    }
   }
 
   private async openUntilStableAuthEpoch(): Promise<DBInterface> {
@@ -158,27 +343,54 @@ class DatabaseLifecycleActor {
   }
 
   private async handleAuthChanged(authenticated: boolean): Promise<void> {
-    await this.resetResources();
-
     if (!authenticated) {
+      this.authStatus = "guest";
+      this.currentUserID = null;
+      this.authEpoch += 1;
+      this.emitSnapshot();
+      await this.resetResources();
       return;
     }
 
-    try {
-      await this.ensureDbInstance();
-    } catch (error) {
-      console.warn("Failed to reset DB singleton after auth change", error);
+    await this.refreshAuthFromAdapter("auth-change");
+  }
+
+  private async refreshAuthFromAdapter(
+    source: "bootstrap" | "callback" | "auth-change",
+  ): Promise<void> {
+    const subjects = await authClient.getUserSubjects();
+    const nextUserID = subjects?.userID ?? null;
+    const nextStatus: AuthStatus = nextUserID ? "authenticated" : "guest";
+
+    const identityChanged =
+      this.authStatus !== nextStatus || this.currentUserID !== nextUserID;
+
+    this.authStatus = nextStatus;
+    this.currentUserID = nextUserID;
+    this.emitSnapshot();
+
+    if (identityChanged) {
+      this.authEpoch += 1;
+      await this.resetResources();
+    }
+
+    if (nextStatus !== "authenticated") {
+      return;
+    }
+
+    if (identityChanged || source !== "bootstrap") {
+      try {
+        await this.ensureDbInstance();
+      } catch (error) {
+        console.warn("Failed to open DB after auth update", error);
+      }
     }
   }
 
   private startSyncStrategies(db: DBInterface): void {
     this.stopSyncStrategies();
 
-    const { requestSync, reset } = createRequestSync({
-      db,
-      getToken: () => authClient.getToken(),
-    });
-    this.syncReset = reset;
+    const requestSync = (reason: string): Promise<void> => this.requestSync(reason);
 
     this.syncStops = [
       onSchedule({ requestSync, intervalMs: SYNC_INTERVAL_MS }),
@@ -200,8 +412,10 @@ class DatabaseLifecycleActor {
       }),
     ];
 
+    this.syncRunning = true;
+    this.emitSnapshot();
     window.__appDBSyncStops = this.syncStops;
-    window.__appDBSyncReset = this.syncReset;
+    window.__appDBSyncReset = () => this.resetSyncCycle();
   }
 
   private stopSyncStrategies(): void {
@@ -213,10 +427,106 @@ class DatabaseLifecycleActor {
       delete window.__appDBSyncStops;
     }
 
-    if (this.syncReset) {
-      this.syncReset();
-      this.syncReset = undefined;
-      delete window.__appDBSyncReset;
+    this.syncRunning = false;
+    this.resetSyncCycle();
+    delete window.__appDBSyncReset;
+  }
+
+  private resetSyncCycle(): void {
+    this.syncPending = false;
+    this.pendingSyncReason = null;
+    this.syncStatus = this.syncInFlight ? "in-flight" : "idle";
+    this.syncReason = null;
+    this.syncError = null;
+    this.resolveSyncWaiters();
+    this.emitSnapshot();
+  }
+
+  private handleSyncRequested(reason: string, deferred?: Deferred<void>): void {
+    if (deferred) {
+      this.syncWaiters.push(deferred);
+    }
+
+    if (!this.db) {
+      this.syncStatus = "skipped";
+      this.syncReason = reason;
+      this.syncError = "no-db";
+      this.resolveSyncWaiters();
+      this.emitSnapshot();
+      return;
+    }
+
+    if (this.syncInFlight) {
+      this.syncPending = true;
+      this.pendingSyncReason = reason;
+      this.emitSnapshot();
+      return;
+    }
+
+    this.syncInFlight = true;
+    this.syncStatus = "in-flight";
+    this.syncReason = reason;
+    this.syncError = null;
+    this.emitSnapshot();
+
+    void this.runSyncLoop(reason);
+  }
+
+  private async runSyncLoop(initialReason: string): Promise<void> {
+    let reason: string | null = initialReason;
+
+    try {
+      while (reason) {
+        const db = this.db;
+        if (!db) {
+          this.syncStatus = "skipped";
+          this.syncReason = reason;
+          this.syncError = "no-db";
+          break;
+        }
+
+        const token = await authClient.getToken();
+        if (!token) {
+          this.syncStatus = "skipped";
+          this.syncReason = reason;
+          this.syncError = "no-token";
+        } else {
+          try {
+            await db.sync();
+            this.syncStatus = "ok";
+            this.syncReason = reason;
+            this.syncError = null;
+          } catch (error) {
+            this.syncStatus = "failed";
+            this.syncReason = reason;
+            this.syncError = error instanceof Error ? error.message : String(error);
+            console.warn(`Sync failed (${reason})`, error);
+          }
+        }
+
+        this.emitSnapshot();
+
+        if (!this.syncPending) {
+          reason = null;
+          continue;
+        }
+
+        reason = this.pendingSyncReason ?? `${reason}-retry`;
+        this.syncPending = false;
+        this.pendingSyncReason = null;
+      }
+    } finally {
+      this.syncInFlight = false;
+      this.resolveSyncWaiters();
+      this.emitSnapshot();
+    }
+  }
+
+  private resolveSyncWaiters(): void {
+    const waiters = this.syncWaiters;
+    this.syncWaiters = [];
+    for (const waiter of waiters) {
+      waiter.resolve();
     }
   }
 
@@ -224,6 +534,7 @@ class DatabaseLifecycleActor {
     this.stopSyncStrategies();
 
     if (this.db) {
+      this.setDbStatus("closing");
       await this.db.close().catch((error) => {
         console.warn("Failed to close DB instance during auth invalidation", error);
       });
@@ -232,13 +543,58 @@ class DatabaseLifecycleActor {
     this.db = undefined;
     delete window.__appDB;
     delete window.__appDBPromise;
+    this.setDbStatus("idle");
   }
 }
 
 const lifecycleActor = new DatabaseLifecycleActor();
 
+export function bootstrapApplicationLifecycle(): void {
+  lifecycleActor.bootstrap();
+}
+
+export function notifyAuthCallbackHandled(): void {
+  lifecycleActor.onAuthCallbackComplete();
+}
+
+export function startAuthLogin(): void {
+  lifecycleActor.requestSignIn();
+}
+
+export function startAuthLogout(): void {
+  lifecycleActor.requestSignOut();
+}
+
 export async function get_DB(): Promise<DBInterface> {
   return lifecycleActor.ensureDB();
+}
+
+export function requestLifecycleSync(reason: string): Promise<void> {
+  return lifecycleActor.requestSync(reason);
+}
+
+export function getLifecycleAuthSnapshot(): AuthLifecycleSnapshot {
+  return lifecycleActor.authSnapshot();
+}
+
+export function onLifecycleSnapshot(listener: LifecycleListener): () => void {
+  return lifecycleActor.subscribe(listener);
+}
+
+export function onLifecycleAuthSnapshot(
+  listener: (auth: AuthLifecycleSnapshot) => void,
+): () => void {
+  return lifecycleActor.subscribe((snapshot) => {
+    listener({
+      status: snapshot.auth.status,
+      userID: snapshot.auth.userID,
+      authenticated: snapshot.auth.status === "authenticated",
+    });
+  });
+}
+
+export function __getDbLifecycleSnapshotForTests(): LifecycleSnapshot {
+  return lifecycleActor.snapshot();
 }
 
 export function __resetDbLifecycleForTests(): Promise<void> {
