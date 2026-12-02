@@ -1,12 +1,13 @@
 # Canonical verbs (O(1) build interface):
 #   run    — start the local built-from-source copy
 #   test   — bounded automated checks (web-test-runner)
-#   fuzz   — unbounded checks (none)
+#   fuzz   — Bombadil against the running app
 #   deploy — publish
 
 [tasks.run]
-description = "Run the Vite dev server."
-run = "pnpm exec vite"
+depends = ["//packages/components:deploy", "//packages/syncdb:deploy", "//packages/ts-stdx:deploy"]
+description = "Run the Vite dev server (GOLF_PORT defaults to 8080)."
+run = 'pnpm exec vite --host 127.0.0.1 --port "${GOLF_PORT:-8080}" --strictPort'
 
 [tasks.test]
 description = "Oxlint, type-checks, unit tests, and browser suites."
@@ -19,8 +20,8 @@ pnpm exec web-test-runner
 """
 
 [tasks.fuzz]
-description = "Unbounded checks (none defined)."
-run = 'echo "no-op" && exit 0'
+description = "Explore the running Golf app with Bombadil."
+run = "sh ../../scripts/fuzz-browser.sh golf"
 
 [tasks.deploy]
 depends = ["//packages/components:deploy"]

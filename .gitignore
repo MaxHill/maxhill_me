@@ -21,8 +21,9 @@ mprocs.log
 PLAN.md
 plans/
 
-# playwright mcp artifacts
+# Browser test artifacts
 .playwright-mcp/
+.bombadil/
 
 # environment variables
 .env

@@ -10,6 +10,7 @@ export default defineConfig({
   },
   vite: {
     server: {
+      strictPort: true,
       watch: {
         ignored: ['!**/node_modules/@maxhill/**']
       }

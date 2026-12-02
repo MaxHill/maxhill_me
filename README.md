@@ -44,6 +44,18 @@ cd apps/site && mise run run     # Astro dev server
 cd apps/auth && mise run run     # Bun --watch
 ```
 
+### Browser Fuzzing
+
+Site and Golf use Bombadil against an app started with `mise run run` in another terminal:
+
+```sh
+cd apps/site                 # or apps/golf
+mise run fuzz --time-limit 30s
+```
+
+See [Browser fuzzing](docs/testing/browser-fuzzing.md) for worktree ports,
+trace inspection, replay, and data-safety requirements.
+
 ## Roadmap (Current Priority Order)
 
 1. Implement and use Server-Sent Events (SSE) for updates in

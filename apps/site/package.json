@@ -12,6 +12,7 @@
     "marked": "^16.4.1"
   },
   "devDependencies": {
+    "@antithesishq/bombadil": "^0.8.0",
     "@astrojs/check": "^0.9.4",
     "@wc-toolkit/cem-utilities": "^1.5.1",
     "prettier": "^3.6.2",

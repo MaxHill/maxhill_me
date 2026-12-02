@@ -1,20 +1,21 @@
 # Canonical verbs (O(1) build interface):
 #   run    — start the local built-from-source copy
 #   test   — bounded automated checks
-#   fuzz   — unbounded checks (none)
+#   fuzz   — Bombadil against the running app
 #   deploy — publish
 
 [tasks.run]
-description = "Run the Astro dev server."
-run = "pnpm exec astro dev --host"
+depends = ["//packages/components:deploy"]
+description = "Run the Astro dev server (SITE_PORT defaults to 4321)."
+run = 'pnpm exec astro dev --host 127.0.0.1 --port "${SITE_PORT:-4321}"'
 
 [tasks.test]
 description = "Oxlint + Astro check."
 run = "pnpm exec oxlint . && pnpm exec astro check"
 
 [tasks.fuzz]
-description = "Unbounded checks (none defined)."
-run = 'echo "no-op" && exit 0'
+description = "Explore the running Astro site with Bombadil."
+run = "sh ../../scripts/fuzz-browser.sh site"
 
 [tasks.deploy]
 depends = ["//packages/components:deploy"]
