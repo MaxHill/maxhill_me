@@ -116,6 +116,9 @@ class DatabaseLifecycleActor {
   private syncReason: string | null = null;
   private syncError: string | null = null;
   private syncWaiters: Deferred<void>[] = [];
+  private activeSyncRunToken = 0;
+  private activeSyncRunPromise: Promise<void> | null = null;
+  private teardownPromise: Promise<void> = Promise.resolve();
 
   private listeners: Set<LifecycleListener> = new Set();
 
@@ -212,6 +215,7 @@ class DatabaseLifecycleActor {
     this.queue = [];
     this.resolveSyncWaiters();
     await this.resetResources();
+    await this.teardownPromise;
     this.syncInFlight = false;
     this.syncPending = false;
     this.pendingSyncReason = null;
@@ -309,6 +313,8 @@ class DatabaseLifecycleActor {
     if (this.db) {
       return this.db;
     }
+
+    await this.teardownPromise;
 
     this.setDbStatus("opening");
     try {
@@ -418,7 +424,7 @@ class DatabaseLifecycleActor {
     window.__appDBSyncReset = () => this.resetSyncCycle();
   }
 
-  private stopSyncStrategies(): void {
+  private stopSyncStrategies(): Promise<void> | null {
     if (this.syncStops) {
       for (const handle of this.syncStops) {
         handle.stop();
@@ -428,18 +434,24 @@ class DatabaseLifecycleActor {
     }
 
     this.syncRunning = false;
-    this.resetSyncCycle();
+    const inFlight = this.resetSyncCycle();
     delete window.__appDBSyncReset;
+    return inFlight;
   }
 
-  private resetSyncCycle(): void {
+  private resetSyncCycle(): Promise<void> | null {
+    const inFlight = this.activeSyncRunPromise;
+    this.activeSyncRunToken += 1;
+    this.activeSyncRunPromise = null;
+    this.syncInFlight = false;
     this.syncPending = false;
     this.pendingSyncReason = null;
-    this.syncStatus = this.syncInFlight ? "in-flight" : "idle";
+    this.syncStatus = "idle";
     this.syncReason = null;
     this.syncError = null;
     this.resolveSyncWaiters();
     this.emitSnapshot();
+    return inFlight;
   }
 
   private handleSyncRequested(reason: string, deferred?: Deferred<void>): void {
@@ -469,14 +481,22 @@ class DatabaseLifecycleActor {
     this.syncError = null;
     this.emitSnapshot();
 
-    void this.runSyncLoop(reason);
+    const runToken = this.activeSyncRunToken + 1;
+    this.activeSyncRunToken = runToken;
+    const runPromise = this.runSyncLoop(reason, runToken);
+    this.activeSyncRunPromise = runPromise;
+    void runPromise;
   }
 
-  private async runSyncLoop(initialReason: string): Promise<void> {
+  private async runSyncLoop(initialReason: string, runToken: number): Promise<void> {
     let reason: string | null = initialReason;
 
     try {
       while (reason) {
+        if (this.activeSyncRunToken !== runToken) {
+          break;
+        }
+
         const db = this.db;
         if (!db) {
           this.syncStatus = "skipped";
@@ -486,6 +506,10 @@ class DatabaseLifecycleActor {
         }
 
         const token = await authClient.getToken();
+        if (this.activeSyncRunToken !== runToken) {
+          break;
+        }
+
         if (!token) {
           this.syncStatus = "skipped";
           this.syncReason = reason;
@@ -493,10 +517,16 @@ class DatabaseLifecycleActor {
         } else {
           try {
             await db.sync();
+            if (this.activeSyncRunToken !== runToken) {
+              break;
+            }
             this.syncStatus = "ok";
             this.syncReason = reason;
             this.syncError = null;
           } catch (error) {
+            if (this.activeSyncRunToken !== runToken) {
+              break;
+            }
             this.syncStatus = "failed";
             this.syncReason = reason;
             this.syncError = error instanceof Error ? error.message : String(error);
@@ -516,9 +546,12 @@ class DatabaseLifecycleActor {
         this.pendingSyncReason = null;
       }
     } finally {
-      this.syncInFlight = false;
-      this.resolveSyncWaiters();
-      this.emitSnapshot();
+      if (this.activeSyncRunToken === runToken) {
+        this.syncInFlight = false;
+        this.activeSyncRunPromise = null;
+        this.resolveSyncWaiters();
+        this.emitSnapshot();
+      }
     }
   }
 
@@ -531,19 +564,37 @@ class DatabaseLifecycleActor {
   }
 
   private async resetResources(): Promise<void> {
-    this.stopSyncStrategies();
-
-    if (this.db) {
-      this.setDbStatus("closing");
-      await this.db.close().catch((error) => {
-        console.warn("Failed to close DB instance during auth invalidation", error);
-      });
-    }
+    const inFlightSync = this.stopSyncStrategies();
+    const dbToClose = this.db;
 
     this.db = undefined;
     delete window.__appDB;
     delete window.__appDBPromise;
-    this.setDbStatus("idle");
+
+    if (!dbToClose) {
+      this.setDbStatus("idle");
+      return;
+    }
+
+    this.setDbStatus("closing");
+
+    this.teardownPromise = this.teardownPromise
+      .catch(() => undefined)
+      .then(async () => {
+        await inFlightSync?.catch((error) => {
+          console.warn("Failed waiting for in-flight sync during auth invalidation", error);
+        });
+        await dbToClose.close().catch((error) => {
+          console.warn("Failed to close DB instance during auth invalidation", error);
+        });
+      })
+      .finally(() => {
+        if (!this.db) {
+          this.setDbStatus("idle");
+        }
+      });
+
+    await Promise.resolve();
   }
 }
 

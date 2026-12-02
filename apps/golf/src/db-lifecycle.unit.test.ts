@@ -121,10 +121,57 @@ describe("database lifecycle actor", () => {
     const snapshot = __getDbLifecycleSnapshotForTests();
     expect(snapshot.auth.status).to.equal("guest");
     expect(snapshot.hasDb).to.equal(false);
-    expect(snapshot.db.status).to.equal("idle");
+    expect(["closing", "idle"]).to.include(snapshot.db.status);
     expect(snapshot.sync.running).to.equal(false);
     expect(window.__appDB).to.equal(undefined);
     expect(window.__appDBSyncStops).to.equal(undefined);
+  });
+
+  it("cancels lifecycle sync result on logout while sync is in-flight", async () => {
+    authenticated = true;
+    userID = "user-a";
+
+    bootstrapApplicationLifecycle();
+    const db = await get_DB();
+
+    let releaseSync!: () => void;
+    const syncGate = new Promise<void>((resolve) => {
+      releaseSync = resolve;
+    });
+
+    let closeCalled = false;
+    const originalClose = db.close.bind(db);
+    db.sync = (async () => {
+      await syncGate;
+    }) as typeof db.sync;
+    db.close = (async () => {
+      closeCalled = true;
+      await originalClose();
+    }) as typeof db.close;
+
+    const syncRequest = requestLifecycleSync("manual-logout-race");
+    await flush();
+
+    authenticated = false;
+    userID = null;
+    authListener?.(false);
+    await flush();
+
+    let snapshot = __getDbLifecycleSnapshotForTests();
+    expect(snapshot.auth.status).to.equal("guest");
+    expect(snapshot.hasDb).to.equal(false);
+    expect(snapshot.sync.status).to.equal("idle");
+    expect(closeCalled).to.equal(false);
+
+    releaseSync();
+    await syncRequest;
+    await flush();
+
+    snapshot = __getDbLifecycleSnapshotForTests();
+    expect(closeCalled).to.equal(true);
+    expect(snapshot.sync.status).to.equal("idle");
+    expect(snapshot.sync.reason).to.equal(null);
+    expect(snapshot.hasDb).to.equal(false);
   });
 
   it("resets local DB ownership when authenticated identity changes", async () => {
@@ -149,6 +196,47 @@ describe("database lifecycle actor", () => {
     expect(snapshot.auth.userID).to.equal("user-b");
     expect(snapshot.db.status).to.equal("ready");
     expect(snapshot.sync.running).to.equal(true);
+  });
+
+  it("keeps lifecycle stable across auth + db + sync transitions", async () => {
+    authenticated = true;
+    userID = "user-a";
+
+    bootstrapApplicationLifecycle();
+    const firstDb = await get_DB();
+    firstDb.sync = (async () => undefined) as typeof firstDb.sync;
+    await requestLifecycleSync("transition-authenticated");
+
+    let snapshot = __getDbLifecycleSnapshotForTests();
+    expect(snapshot.auth.status).to.equal("authenticated");
+    expect(snapshot.db.status).to.equal("ready");
+    expect(snapshot.sync.status).to.equal("ok");
+
+    authenticated = false;
+    userID = null;
+    authListener?.(false);
+    await flush();
+
+    snapshot = __getDbLifecycleSnapshotForTests();
+    expect(snapshot.auth.status).to.equal("guest");
+    expect(snapshot.hasDb).to.equal(false);
+    expect(snapshot.sync.running).to.equal(false);
+
+    authenticated = true;
+    userID = "user-c";
+    authListener?.(true);
+    await flush();
+
+    const secondDb = await get_DB();
+    secondDb.sync = (async () => undefined) as typeof secondDb.sync;
+    await requestLifecycleSync("transition-reauthenticated");
+
+    snapshot = __getDbLifecycleSnapshotForTests();
+    expect(snapshot.auth.status).to.equal("authenticated");
+    expect(snapshot.auth.userID).to.equal("user-c");
+    expect(snapshot.db.status).to.equal("ready");
+    expect(snapshot.sync.running).to.equal(true);
+    expect(snapshot.sync.status).to.equal("ok");
   });
 });
 
