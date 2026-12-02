@@ -23,7 +23,7 @@ import {
 import {
   MCreateLagPuttingGameForm,
 } from "./features/pratice-games/lag-putting/m-create-lag-putting-game-form";
-import { bootstrapApplicationLifecycle } from "./db";
+import { bootstrapApplicationLifecycle } from "./application-lifecycle";
 
 bootstrapApplicationLifecycle();
 

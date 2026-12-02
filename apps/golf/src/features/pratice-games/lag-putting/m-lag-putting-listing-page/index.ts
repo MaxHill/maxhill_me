@@ -12,7 +12,7 @@ import {
   applicationPage,
   applicationPageStyleSheet,
 } from "../../../shared/templates/application-page";
-import { get_DB } from "../../../../db.ts";
+import { get_DB } from "../../../../application-lifecycle";
 import {
   LagPuttingGame,
   LagPuttingGameService,

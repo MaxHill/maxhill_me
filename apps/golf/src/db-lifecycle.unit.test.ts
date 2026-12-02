@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
-  __getDbLifecycleSnapshotForTests,
-  __resetDbLifecycleForTests,
+  __getLifecycleSnapshotForTests,
+  __resetApplicationLifecycleForTests,
   bootstrapApplicationLifecycle,
   get_DB,
   requestLifecycleSync,
-} from "./db";
+} from "./application-lifecycle";
 import { authClient, type UserSubjects } from "./features/auth/auth-client";
 
 let authenticated = false;
@@ -45,7 +45,7 @@ describe("database lifecycle actor", () => {
   });
 
   afterEach(async () => {
-    await __resetDbLifecycleForTests();
+    await __resetApplicationLifecycleForTests();
     await deleteDatabase("golf-v3");
   });
 
@@ -56,7 +56,7 @@ describe("database lifecycle actor", () => {
     bootstrapApplicationLifecycle();
     await get_DB();
 
-    const snapshot = __getDbLifecycleSnapshotForTests();
+    const snapshot = __getLifecycleSnapshotForTests();
     expect(snapshot.auth.status).to.equal("authenticated");
     expect(snapshot.auth.userID).to.equal("user-a");
     expect(snapshot.hasDb).to.equal(true);
@@ -90,7 +90,7 @@ describe("database lifecycle actor", () => {
     release();
     await Promise.all([first, second]);
 
-    let snapshot = __getDbLifecycleSnapshotForTests();
+    let snapshot = __getLifecycleSnapshotForTests();
     expect(syncCalls).to.equal(2);
     expect(snapshot.sync.status).to.equal("ok");
     expect(snapshot.sync.inFlight).to.equal(false);
@@ -100,7 +100,7 @@ describe("database lifecycle actor", () => {
     }) as typeof db.sync;
 
     await requestLifecycleSync("manual-fail");
-    snapshot = __getDbLifecycleSnapshotForTests();
+    snapshot = __getLifecycleSnapshotForTests();
     expect(snapshot.sync.status).to.equal("failed");
     expect(snapshot.sync.reason).to.equal("manual-fail");
     expect(snapshot.sync.error).to.equal("boom");
@@ -118,7 +118,7 @@ describe("database lifecycle actor", () => {
     authListener?.(false);
     await flush();
 
-    const snapshot = __getDbLifecycleSnapshotForTests();
+    const snapshot = __getLifecycleSnapshotForTests();
     expect(snapshot.auth.status).to.equal("guest");
     expect(snapshot.hasDb).to.equal(false);
     expect(["closing", "idle"]).to.include(snapshot.db.status);
@@ -157,7 +157,7 @@ describe("database lifecycle actor", () => {
     authListener?.(false);
     await flush();
 
-    let snapshot = __getDbLifecycleSnapshotForTests();
+    let snapshot = __getLifecycleSnapshotForTests();
     expect(snapshot.auth.status).to.equal("guest");
     expect(snapshot.hasDb).to.equal(false);
     expect(snapshot.sync.status).to.equal("idle");
@@ -167,7 +167,7 @@ describe("database lifecycle actor", () => {
     await syncRequest;
     await flush();
 
-    snapshot = __getDbLifecycleSnapshotForTests();
+    snapshot = __getLifecycleSnapshotForTests();
     expect(closeCalled).to.equal(true);
     expect(snapshot.sync.status).to.equal("idle");
     expect(snapshot.sync.reason).to.equal(null);
@@ -189,7 +189,7 @@ describe("database lifecycle actor", () => {
     const switched = await get_DB();
     const shotType = await switched.table("shot_types").get("seed");
     const owner = await switched.table("user_settings").get("db_owner_user_id");
-    const snapshot = __getDbLifecycleSnapshotForTests();
+    const snapshot = __getLifecycleSnapshotForTests();
 
     expect(shotType).to.equal(undefined);
     expect(owner?.value).to.equal("user-b");
@@ -207,7 +207,7 @@ describe("database lifecycle actor", () => {
     firstDb.sync = (async () => undefined) as typeof firstDb.sync;
     await requestLifecycleSync("transition-authenticated");
 
-    let snapshot = __getDbLifecycleSnapshotForTests();
+    let snapshot = __getLifecycleSnapshotForTests();
     expect(snapshot.auth.status).to.equal("authenticated");
     expect(snapshot.db.status).to.equal("ready");
     expect(snapshot.sync.status).to.equal("ok");
@@ -217,7 +217,7 @@ describe("database lifecycle actor", () => {
     authListener?.(false);
     await flush();
 
-    snapshot = __getDbLifecycleSnapshotForTests();
+    snapshot = __getLifecycleSnapshotForTests();
     expect(snapshot.auth.status).to.equal("guest");
     expect(snapshot.hasDb).to.equal(false);
     expect(snapshot.sync.running).to.equal(false);
@@ -231,7 +231,7 @@ describe("database lifecycle actor", () => {
     secondDb.sync = (async () => undefined) as typeof secondDb.sync;
     await requestLifecycleSync("transition-reauthenticated");
 
-    snapshot = __getDbLifecycleSnapshotForTests();
+    snapshot = __getLifecycleSnapshotForTests();
     expect(snapshot.auth.status).to.equal("authenticated");
     expect(snapshot.auth.userID).to.equal("user-c");
     expect(snapshot.db.status).to.equal("ready");

@@ -2,7 +2,7 @@ import { BindAttribute, MElement } from "@maxhill/web-component-utils";
 import styles from "./index.css?inline";
 import { html, render } from "lit-html";
 import { createRef, "ref" as reference } from "lit-html/directives/ref.js";
-import { get_DB } from "../../../../db";
+import { get_DB } from "../../../../application-lifecycle";
 import { ShotType, ShotTypeService } from "../../shot-type-service";
 import { globalStyleSheet } from "../../../../styles/global-styles";
 import "@maxhill/components/m-input";

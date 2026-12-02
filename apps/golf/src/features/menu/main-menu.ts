@@ -13,7 +13,7 @@ import {
   onLifecycleAuthSnapshot,
   startAuthLogin,
   startAuthLogout,
-} from "../../db";
+} from "../../application-lifecycle";
 
 let authRenderVersion = 0;
 

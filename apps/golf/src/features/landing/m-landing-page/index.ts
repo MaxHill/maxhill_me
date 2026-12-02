@@ -9,7 +9,7 @@ import {
   getLifecycleAuthSnapshot,
   onLifecycleAuthSnapshot,
   startAuthLogin,
-} from "../../../db";
+} from "../../../application-lifecycle";
 import { renderSyncBanner } from "../../user-settings/sync-banner";
 import {
   baseLayout,

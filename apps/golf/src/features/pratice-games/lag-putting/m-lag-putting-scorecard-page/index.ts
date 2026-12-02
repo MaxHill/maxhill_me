@@ -7,7 +7,7 @@ import {
   baseLayout,
   baseLayoutStyleSheet,
 } from "../../../shared/templates/base-layout";
-import { get_DB } from "../../../../db";
+import { get_DB } from "../../../../application-lifecycle";
 import { LagPuttingGameService } from "../lag-putting-service";
 import type { LagPuttingGame, PuttResult } from "../lag-putting-service";
 import type { MListboxChangeEvent } from "@maxhill/components/m-listbox";

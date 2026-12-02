@@ -8,7 +8,7 @@ import {
   baseLayout,
   baseLayoutStyleSheet,
 } from "../shared/templates/base-layout";
-import { notifyAuthCallbackHandled } from "../../db";
+import { notifyAuthCallbackHandled } from "../../application-lifecycle";
 
 type RouteResult = TemplateResult;
 

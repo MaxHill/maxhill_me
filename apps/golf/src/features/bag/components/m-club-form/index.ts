@@ -10,7 +10,7 @@ import "@maxhill/components/m-search-list";
 import type { MCombobox } from "@maxhill/components/m-combobox";
 import type { MOption } from "@maxhill/components/m-option";
 import { ShotType, ShotTypeService } from "../../shot-type-service";
-import { get_DB } from "../../../../db";
+import { get_DB } from "../../../../application-lifecycle";
 import { Club, ClubService, ClubTypes } from "../../club-service";
 import { globalStyleSheet } from "../../../../styles/global-styles";
 import { ClubSavedEvent } from "../../events";

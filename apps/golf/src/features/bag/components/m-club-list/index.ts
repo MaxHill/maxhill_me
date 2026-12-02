@@ -1,7 +1,7 @@
 import { MElement, BindAttribute } from "@maxhill/web-component-utils";
 import styles from "./index.css?inline";
 import { ClubService } from "../../club-service";
-import { get_DB } from "../../../../db";
+import { get_DB } from "../../../../application-lifecycle";
 import { ShotType } from "../../shot-type-service";
 import { globalStyleSheet } from "../../../../styles/global-styles";
 import { html, render } from "lit-html";
