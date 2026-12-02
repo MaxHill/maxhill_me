@@ -261,6 +261,14 @@ const navHierarchy = buildNavHierarchy(sortedDocs);
     );
 
     state.children.forEach((child) => observer.observe(child));
+
+    // Safari on iOS can miss IntersectionObserver threshold changes while
+    // scrolling a nested horizontal scroller. Keep the nav state in sync with
+    // the actual scroll position as well.
+    state.parent.addEventListener("scroll", () => {
+      updateVisibleSections(state);
+    }, { passive: true });
+    updateVisibleSections(state);
   }
 
   function updateVisibleSections(state: InitState) {
