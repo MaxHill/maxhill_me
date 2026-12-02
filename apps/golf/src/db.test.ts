@@ -1,5 +1,5 @@
 import { expect } from "@open-wc/testing";
-import { get_DB } from "./db";
+import { __resetDbLifecycleForTests, get_DB } from "./db";
 import { authClient } from "./features/auth/auth-client";
 import type { UserSubjects } from "./features/auth/auth-client";
 
@@ -102,24 +102,7 @@ function mockCurrentUser(userID: string | null): void {
 }
 
 async function resetDBSingletonForTests(): Promise<void> {
-  const db = window.__appDB;
-  if (db) {
-    await db.close();
-  }
-
-  if (window.__appDBSyncStops) {
-    for (const handle of window.__appDBSyncStops) {
-      handle.stop();
-    }
-  }
-  if (window.__appDBSyncReset) {
-    window.__appDBSyncReset();
-  }
-
-  delete window.__appDB;
-  delete window.__appDBPromise;
-  delete window.__appDBSyncStops;
-  delete window.__appDBSyncReset;
+  await __resetDbLifecycleForTests();
 }
 
 async function deleteDatabase(name: string): Promise<void> {

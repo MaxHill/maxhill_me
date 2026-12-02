@@ -32,7 +32,6 @@ export type DBInterface = CRDTDatabase<{
   };
 }>;
 
-// Store the DB instance and promise on window to ensure it's truly a singleton
 declare global {
   interface Window {
     __appDB?: DBInterface;
@@ -42,41 +41,207 @@ declare global {
   }
 }
 
-let authResetHookRegistered = false;
+type Deferred<T> = {
+  resolve: (value: T) => void;
+  reject: (reason?: unknown) => void;
+  promise: Promise<T>;
+};
 
-export async function get_DB(): Promise<DBInterface> {
-  resetDbSingletonOnAuthChange();
+type LifecycleEvent =
+  | { type: "ensure-db"; deferred: Deferred<DBInterface> }
+  | { type: "auth-changed"; authenticated: boolean };
 
-  if (window.__appDB) {
-    return window.__appDB;
-  }
-  if (window.__appDBPromise) {
-    return window.__appDBPromise;
-  }
+class DatabaseLifecycleActor {
+  private queue: LifecycleEvent[] = [];
+  private processing = false;
+  private db: DBInterface | undefined;
+  private syncStops: StopHandle[] | undefined;
+  private syncReset: (() => void) | undefined;
+  private authEpoch = 0;
+  private authHookRegistered = false;
 
-  window.__appDBPromise = buildAndOpenDatabase().then((db) => withOwnershipEnforcement(db));
-  const currentPromise = window.__appDBPromise;
-
-  try {
-    const db = await currentPromise;
-
-    // This guard is to protect against the db
-    // being reset while the promise is in flight.
-    if (window.__appDBPromise !== currentPromise) {
-      await db.close().catch((error) => {
-        console.warn("Failed to close stale DB instance after auth transition", error);
-      });
-      return get_DB();
+  ensureAuthHookRegistered(): void {
+    if (this.authHookRegistered) {
+      return;
     }
 
-    window.__appDB = db;
-    startSyncStrategies(db);
-
-    return db;
-  } catch (error) {
-    delete window.__appDBPromise;
-    throw error;
+    this.authHookRegistered = true;
+    authClient.onAuthChange((authenticated) => {
+      this.authEpoch += 1;
+      this.enqueue({ type: "auth-changed", authenticated });
+    });
   }
+
+  ensureDB(): Promise<DBInterface> {
+    this.ensureAuthHookRegistered();
+
+    if (this.db) {
+      return Promise.resolve(this.db);
+    }
+
+    const deferred = createDeferred<DBInterface>();
+    window.__appDBPromise = deferred.promise;
+    this.enqueue({ type: "ensure-db", deferred });
+    return deferred.promise;
+  }
+
+  async resetForTests(): Promise<void> {
+    this.queue = [];
+    await this.resetResources();
+    this.authEpoch += 1;
+  }
+
+  private enqueue(event: LifecycleEvent): void {
+    this.queue.push(event);
+    if (!this.processing) {
+      void this.drain();
+    }
+  }
+
+  private async drain(): Promise<void> {
+    this.processing = true;
+    try {
+      while (this.queue.length > 0) {
+        const event = this.queue.shift();
+        if (!event) {
+          continue;
+        }
+
+        if (event.type === "ensure-db") {
+          await this.handleEnsureDb(event.deferred);
+          continue;
+        }
+
+        await this.handleAuthChanged(event.authenticated);
+      }
+    } finally {
+      this.processing = false;
+    }
+  }
+
+  private async handleEnsureDb(deferred: Deferred<DBInterface>): Promise<void> {
+    try {
+      if (this.db) {
+        deferred.resolve(this.db);
+        return;
+      }
+
+      const db = await this.openUntilStableAuthEpoch();
+      this.db = db;
+      window.__appDB = db;
+      this.startSyncStrategies(db);
+      deferred.resolve(db);
+    } catch (error) {
+      delete window.__appDBPromise;
+      deferred.reject(error);
+    }
+  }
+
+  private async openUntilStableAuthEpoch(): Promise<DBInterface> {
+    while (true) {
+      const openingEpoch = this.authEpoch;
+      const opened = await buildAndOpenDatabase().then((db) =>
+        withOwnershipEnforcement(db),
+      );
+
+      if (openingEpoch === this.authEpoch) {
+        return opened;
+      }
+
+      await opened.close().catch((error) => {
+        console.warn("Failed to close stale DB instance after auth transition", error);
+      });
+    }
+  }
+
+  private async handleAuthChanged(authenticated: boolean): Promise<void> {
+    await this.resetResources();
+
+    if (!authenticated) {
+      return;
+    }
+
+    const deferred = createDeferred<DBInterface>();
+    try {
+      await this.handleEnsureDb(deferred);
+      await deferred.promise;
+    } catch (error) {
+      console.warn("Failed to reset DB singleton after auth change", error);
+    }
+  }
+
+  private startSyncStrategies(db: DBInterface): void {
+    this.stopSyncStrategies();
+
+    const { requestSync, reset } = createRequestSync({
+      db,
+      getToken: () => authClient.getToken(),
+    });
+    this.syncReset = reset;
+
+    this.syncStops = [
+      onSchedule({ requestSync, intervalMs: SYNC_INTERVAL_MS }),
+      onLocalWrite({ db, requestSync, debounceMs: LOCAL_SYNC_DEBOUNCE_MS }),
+      onUpstreamChange({
+        db,
+        requestSync,
+        syncUrl: SYNC_URL,
+        dbName: DB_NAME,
+        getToken: () => authClient.getToken(),
+        onUnauthorized: async () => {
+          const token = await authClient.getToken({ forceRefresh: true });
+          if (token) {
+            return true;
+          }
+          await authClient.logout();
+          return false;
+        },
+      }),
+    ];
+
+    window.__appDBSyncStops = this.syncStops;
+    window.__appDBSyncReset = this.syncReset;
+  }
+
+  private stopSyncStrategies(): void {
+    if (this.syncStops) {
+      for (const handle of this.syncStops) {
+        handle.stop();
+      }
+      this.syncStops = undefined;
+      delete window.__appDBSyncStops;
+    }
+
+    if (this.syncReset) {
+      this.syncReset();
+      this.syncReset = undefined;
+      delete window.__appDBSyncReset;
+    }
+  }
+
+  private async resetResources(): Promise<void> {
+    this.stopSyncStrategies();
+
+    if (this.db) {
+      await this.db.close().catch((error) => {
+        console.warn("Failed to close DB instance during auth invalidation", error);
+      });
+    }
+
+    this.db = undefined;
+    delete window.__appDB;
+    delete window.__appDBPromise;
+  }
+}
+
+const lifecycleActor = new DatabaseLifecycleActor();
+
+export async function get_DB(): Promise<DBInterface> {
+  return lifecycleActor.ensureDB();
+}
+
+export async function __resetDbLifecycleForTests(): Promise<void> {
+  await lifecycleActor.resetForTests();
 }
 
 async function withOwnershipEnforcement(db: DBInterface): Promise<DBInterface> {
@@ -103,8 +268,7 @@ async function withOwnershipEnforcement(db: DBInterface): Promise<DBInterface> {
     },
   });
 
-  db = result.context;
-  return db;
+  return result.context;
 }
 
 function buildAndOpenDatabase(): Promise<DBInterface> {
@@ -145,88 +309,15 @@ async function deleteLocalDatabase(name: string): Promise<void> {
   request.onblocked = () => {
     console.warn(`Close other Golf tabs to finish replacing local database '${name}'.`);
   };
-  // A blocked delete is still queued. Wait for its actual result before opening a replacement.
   await promisifyIDBRequest(request);
 }
 
-function resetDbSingletonOnAuthChange(): void {
-  if (authResetHookRegistered) {
-    return;
-  }
-  authResetHookRegistered = true;
-
-  authClient.onAuthChange((authenticated) => {
-    void (async () => {
-      try {
-        await resetDBSingleton();
-        // Login used to only tear down strategies and never reopen — no sync
-        // until a full navigation. Re-open when authenticated so triggers restart.
-        if (authenticated) {
-          await get_DB();
-        }
-      } catch (error) {
-        console.warn("Failed to reset DB singleton after auth change", error);
-      }
-    })();
+function createDeferred<T>(): Deferred<T> {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
   });
-}
-
-//  ------------------------------------------------------------------
-//  Sync behavior
-//  ------------------------------------------------------------------
-function startSyncStrategies(db: DBInterface): void {
-  stopSyncStrategies();
-
-  const { requestSync, reset } = createRequestSync({
-    db,
-    getToken: () => authClient.getToken(),
-  });
-  window.__appDBSyncReset = reset;
-
-  window.__appDBSyncStops = [
-    onSchedule({ requestSync, intervalMs: SYNC_INTERVAL_MS }),
-    onLocalWrite({ db, requestSync, debounceMs: LOCAL_SYNC_DEBOUNCE_MS }),
-    onUpstreamChange({
-      db,
-      requestSync,
-      syncUrl: SYNC_URL,
-      dbName: DB_NAME,
-      getToken: () => authClient.getToken(),
-      onUnauthorized: async () => {
-        // Match POST /v3/sync: try a forced refresh once, else log out.
-        const token = await authClient.getToken({ forceRefresh: true });
-        if (token) {
-          return true;
-        }
-        await authClient.logout();
-        return false;
-      },
-    }),
-  ];
-}
-
-function stopSyncStrategies(): void {
-  if (window.__appDBSyncStops) {
-    for (const handle of window.__appDBSyncStops) {
-      handle.stop();
-    }
-    delete window.__appDBSyncStops;
-  }
-  if (window.__appDBSyncReset) {
-    window.__appDBSyncReset();
-    delete window.__appDBSyncReset;
-  }
-}
-
-async function resetDBSingleton(): Promise<void> {
-  stopSyncStrategies();
-
-  if (window.__appDB) {
-    await window.__appDB.close().catch((error) => {
-      console.warn("Failed to close DB instance during auth invalidation", error);
-    });
-  }
-
-  delete window.__appDB;
-  delete window.__appDBPromise;
+  return { resolve, reject, promise };
 }
