@@ -16,7 +16,8 @@ let configure_logs log_level =
   Logs.set_reporter (Logs_fmt.reporter ());
   Logs.set_level ~all:true level
 
-let default_entropy_size = 524_288 / 4
+let kib = 1024
+let default_entropy_size = 16 * kib
 
 let log_level_arg =
   let doc = "Log-level verbosity." in
@@ -77,7 +78,7 @@ let search_cmd =
     Arg.(value & opt int 100 & info [ "attempts" ] ~docv:"ATTEMPTS" ~doc)
   in
   let size_max_arg =
-    let doc = "Biggest entropy to test (default: 512 KiB)." in
+    let doc = "Biggest entropy to test (default: 16 KiB)." in
     Arg.(
       value
       & opt int default_entropy_size
