@@ -203,6 +203,7 @@ test "authorization_url writer" {
     var url_buffer: [4 * KiB]u8 = undefined;
     var url_writer: std.Io.Writer = .fixed(&url_buffer);
     try write_authorization_url(
+        config,
         &url_writer,
         "random_state_123",
         &pkce,
