@@ -121,20 +121,23 @@ class DatabaseLifecycleActor {
 
   private async handleEnsureDb(deferred: Deferred<DBInterface>): Promise<void> {
     try {
-      if (this.db) {
-        deferred.resolve(this.db);
-        return;
-      }
-
-      const db = await this.openUntilStableAuthEpoch();
-      this.db = db;
-      window.__appDB = db;
-      this.startSyncStrategies(db);
-      deferred.resolve(db);
+      deferred.resolve(await this.ensureDbInstance());
     } catch (error) {
       delete window.__appDBPromise;
       deferred.reject(error);
     }
+  }
+
+  private async ensureDbInstance(): Promise<DBInterface> {
+    if (this.db) {
+      return this.db;
+    }
+
+    const db = await this.openUntilStableAuthEpoch();
+    this.db = db;
+    window.__appDB = db;
+    this.startSyncStrategies(db);
+    return db;
   }
 
   private async openUntilStableAuthEpoch(): Promise<DBInterface> {
@@ -161,10 +164,8 @@ class DatabaseLifecycleActor {
       return;
     }
 
-    const deferred = createDeferred<DBInterface>();
     try {
-      await this.handleEnsureDb(deferred);
-      await deferred.promise;
+      await this.ensureDbInstance();
     } catch (error) {
       console.warn("Failed to reset DB singleton after auth change", error);
     }
