@@ -6,6 +6,7 @@ import { newDatabase } from "./builder.ts";
 // eslint-disable-next-line max-lines-per-function
 describe("sync session", () => {
   afterEach(() => {
+    vi.useRealTimers();
     vi.restoreAllMocks();
   });
 
@@ -109,11 +110,7 @@ describe("sync session", () => {
       return "ok";
     };
 
-    const session = db.startSyncSession({
-      schedule: { intervalMs: 100_000, startupDelayMs: 100_000 },
-      localChanges: false,
-      upstreamChanges: true,
-    });
+    const session = db.startSyncSession();
 
     await new Promise((resolve) => setTimeout(resolve, 30));
     await session.stop();
@@ -152,6 +149,28 @@ describe("sync session", () => {
 
     expect(fetchSpy).toHaveBeenCalledTimes(0);
     expect(events.some((event) => event.status === "skipped")).to.equal(true);
+  });
+
+  it("uses default schedule and local-change triggers", async () => {
+    const dbName = `sync-session-${crypto.randomUUID()}`;
+    const timeoutSpy = vi.spyOn(globalThis, "setTimeout");
+    const intervalSpy = vi.spyOn(globalThis, "setInterval");
+
+    const db = await newDatabase(dbName)
+      .withSyncRemote("http://example.test/v3/sync")
+      .withSyncHeaders(async () => null)
+      .addTable("users", {})
+      .build()
+      .open();
+    const session = db.startSyncSession({ upstreamChanges: false });
+
+    expect(timeoutSpy).toHaveBeenCalledWith(expect.any(Function), 500);
+    expect(intervalSpy).toHaveBeenCalledWith(expect.any(Function), 120_000);
+    await db.table("users").setRow("u1", { name: "a" });
+    expect(timeoutSpy).toHaveBeenCalledWith(expect.any(Function), 1_000);
+
+    await session.stop();
+    await db.close();
   });
 
   it("allows explicit anonymous headers {} for POST and SSE", async () => {

@@ -13,11 +13,15 @@ export type SyncSessionEvent =
   | { type: "upstream"; status: "connecting" | "connected" | "disconnected"; error?: string };
 
 export type SyncSessionOptions = {
-  schedule: { intervalMs: number; startupDelayMs?: number };
-  localChanges: { debounceMs: number } | false;
-  upstreamChanges: boolean;
+  schedule?: { intervalMs?: number; startupDelayMs?: number } | false;
+  localChanges?: { debounceMs?: number } | false;
+  upstreamChanges?: boolean;
   onEvent?: (event: SyncSessionEvent) => void;
 };
+
+const DEFAULT_SCHEDULE_INTERVAL_MS = 120_000;
+const DEFAULT_STARTUP_DELAY_MS = 500;
+const DEFAULT_LOCAL_CHANGE_DEBOUNCE_MS = 1_000;
 
 export type SyncSessionHandle = {
   requestSync: (reason?: string) => Promise<void>;
@@ -44,28 +48,44 @@ export class SyncSession {
 
   // Preserve the existing positional constructor API for callers.
   // eslint-disable-next-line max-params
+  private readonly schedule: { intervalMs: number; startupDelayMs: number } | false;
+  private readonly localChanges: { debounceMs: number } | false;
+  private readonly upstreamChanges: boolean;
+
   constructor(
     private readonly driver: SyncDriver,
     private readonly syncManager: Sync,
     private readonly syncRemote: string,
     private readonly dbName: string,
-    private readonly options: SyncSessionOptions,
+    private readonly options: SyncSessionOptions = {},
   ) {
     assertValidDbName(dbName);
+    this.schedule = options.schedule === false
+      ? false
+      : {
+        intervalMs: options.schedule?.intervalMs ?? DEFAULT_SCHEDULE_INTERVAL_MS,
+        startupDelayMs: options.schedule?.startupDelayMs ?? DEFAULT_STARTUP_DELAY_MS,
+      };
+    this.localChanges = options.localChanges === false
+      ? false
+      : { debounceMs: options.localChanges?.debounceMs ?? DEFAULT_LOCAL_CHANGE_DEBOUNCE_MS };
+    this.upstreamChanges = options.upstreamChanges ?? true;
   }
 
   start(): void {
     this.requestSync("startup").catch(() => undefined);
 
-    this.scheduleStartupId = setTimeout(() => {
-      void this.requestSync("schedule-startup");
-    }, this.options.schedule.startupDelayMs ?? 500);
+    if (this.schedule) {
+      this.scheduleStartupId = setTimeout(() => {
+        void this.requestSync("schedule-startup");
+      }, this.schedule.startupDelayMs);
 
-    this.scheduleIntervalId = setInterval(() => {
-      void this.requestSync("schedule");
-    }, this.options.schedule.intervalMs);
+      this.scheduleIntervalId = setInterval(() => {
+        void this.requestSync("schedule");
+      }, this.schedule.intervalMs);
+    }
 
-    const localChanges = this.options.localChanges;
+    const localChanges = this.localChanges;
     if (localChanges) {
       this.unsubscribeLocal = this.driver.subscribe(() => {
         if (this.localDebounceId) {
@@ -78,7 +98,7 @@ export class SyncSession {
       }, "local");
     }
 
-    if (this.options.upstreamChanges) {
+    if (this.upstreamChanges) {
       this.upstreamAbort = new AbortController();
       void this.runUpstreamLoop(this.upstreamAbort.signal);
     }

@@ -184,7 +184,7 @@ export class CRDTDatabase<TSchema extends DatabaseSchema = EmptySchema> {
     return "ok";
   }
 
-  startSyncSession(options: SyncSessionOptions): SyncSessionHandle {
+  startSyncSession(options: SyncSessionOptions = {}): SyncSessionHandle {
     if (!this.isOpen) {
       throw new Error("Database must be open before starting sync session");
     }

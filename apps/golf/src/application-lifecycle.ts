@@ -2,11 +2,6 @@ import type { SyncSessionEvent, SyncSessionHandle } from "@maxhill/syncdb";
 import { authClient } from "./features/auth/auth-client";
 import { openDatabaseForUser, type DBInterface } from "./db";
 
-/** Safety-net pull when SSE is quiet. */
-const SYNC_INTERVAL_MS = 120_000;
-/** Trailing debounce after local writes before pushing. */
-const LOCAL_SYNC_DEBOUNCE_MS = 1_000;
-
 type AuthStatus = "unknown" | "guest" | "authenticated";
 type DbStatus = "idle" | "opening" | "ready" | "closing" | "failed";
 type SyncStatus = "idle" | "in-flight" | "ok" | "failed" | "skipped";
@@ -363,9 +358,6 @@ class ApplicationLifecycleActor {
   private startSyncStrategies(db: DBInterface): void {
     void this.stopSyncStrategies();
     this.syncSession = db.startSyncSession({
-      schedule: { intervalMs: SYNC_INTERVAL_MS },
-      localChanges: { debounceMs: LOCAL_SYNC_DEBOUNCE_MS },
-      upstreamChanges: true,
       onEvent: (event) => this.handleSyncEvent(event),
     });
     this.syncRunning = true;

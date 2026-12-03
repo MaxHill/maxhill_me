@@ -78,12 +78,13 @@ describe("database lifecycle actor", () => {
     });
 
     let syncCalls = 0;
-    db.sync = (async () => {
+    (db as any).syncInternal = async () => {
       syncCalls += 1;
       if (syncCalls === 1) {
         await gate;
       }
-    }) as typeof db.sync;
+      return "ok";
+    };
 
     const first = requestLifecycleSync("manual-1");
     const second = requestLifecycleSync("manual-2");
@@ -95,9 +96,9 @@ describe("database lifecycle actor", () => {
     expect(snapshot.sync.status).to.equal("ok");
     expect(snapshot.sync.inFlight).to.equal(false);
 
-    db.sync = (async () => {
+    (db as any).syncInternal = async () => {
       throw new Error("boom");
-    }) as typeof db.sync;
+    };
 
     await requestLifecycleSync("manual-fail");
     snapshot = __getLifecycleSnapshotForTests();
@@ -141,9 +142,10 @@ describe("database lifecycle actor", () => {
 
     let closeCalled = false;
     const originalClose = db.close.bind(db);
-    db.sync = (async () => {
+    (db as any).syncInternal = async () => {
       await syncGate;
-    }) as typeof db.sync;
+      return "ok";
+    };
     db.close = (async () => {
       closeCalled = true;
       await originalClose();
@@ -204,7 +206,7 @@ describe("database lifecycle actor", () => {
 
     bootstrapApplicationLifecycle();
     const firstDb = await get_DB();
-    firstDb.sync = (async () => undefined) as typeof firstDb.sync;
+    (firstDb as any).syncInternal = async () => "ok";
     await requestLifecycleSync("transition-authenticated");
 
     let snapshot = __getLifecycleSnapshotForTests();
@@ -228,7 +230,7 @@ describe("database lifecycle actor", () => {
     await flush();
 
     const secondDb = await get_DB();
-    secondDb.sync = (async () => undefined) as typeof secondDb.sync;
+    (secondDb as any).syncInternal = async () => "ok";
     await requestLifecycleSync("transition-reauthenticated");
 
     snapshot = __getLifecycleSnapshotForTests();
