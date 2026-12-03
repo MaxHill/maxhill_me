@@ -65,7 +65,7 @@ const sections = SECTIONS.map((sec) => ({
                             <div class="typesetting" set:html={marked.parse(comp.description)} />
                         )}
                         {firstExample && (
-                            <div class="example-block">
+                            <div class="example-block typesetting">
                                 <h2 class="h6">{slugToTitle(firstExample.slug)}</h2>
                                 {firstExample.explanation && (
                                     <div class="typesetting" set:html={marked.parse(firstExample.explanation)} />
