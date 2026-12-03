@@ -57,7 +57,16 @@ body {
     gap: var(--size-1);
 
     a {
+      color: var(--color-text-mid);
       text-decoration: none;
+    }
+
+    a:first-child {
+      color: var(--color-text);
+    }
+
+    a:hover {
+      color: var(--color-text-link);
     }
   }
 
@@ -175,13 +184,19 @@ body {
 .menu-nav a {
   padding: var(--size-2);
   border-radius: var(--radius-box);
+  color: var(--color-text-mid);
   text-decoration: none;
   font: var(--h3);
   font-family: var(--ff-display);
 }
 
+.menu-nav a:first-child {
+  color: var(--color-text);
+}
+
 .menu-nav a:hover {
-  background-color: var(--color-primary-fill-softer);
+  color: var(--color-text-link);
+  background-color: var(--color-surface);
 }
 
 .menu-nav a:focus-visible {

@@ -58,6 +58,10 @@
   outline-offset: 2px;
 }
 
+.action-card:is(:hover, :focus-visible) .art {
+  background-color: var(--color-text-link);
+}
+
 .action-kicker {
   font: var(--p2);
   color: var(--color-text-softer);
@@ -70,7 +74,7 @@
   .art {
       aspect-ratio: 16/9;
       pointer-events: none;
-      background-color: var(--color-primary-text-colorful);
+      background-color: var(--color-text-mid);
       -webkit-mask-position: center;
       -webkit-mask-repeat: no-repeat;
       -webkit-mask-size: contain;
