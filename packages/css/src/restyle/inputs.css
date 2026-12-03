@@ -50,17 +50,32 @@
 
   input[type="submit"],
   .button {
-    /* Base button styling - Primary (terminal green) is default */
-    --_button-fill: var(--color-primary-fill-mid);
-    --_button-stroke: var(--color-primary-fill-mid);
+    /* Each style sets a tone; the fill is that tone muted toward neutral.
+       Labels are light in both themes, so hover/active darken the fill. */
+    --_button-tone: var(--color-primary-fill-mid);
     --_button-text: var(--color-primary-text-on-mid);
-    --_button-fill-hover: var(--color-primary-fill-loud);
-    --_button-stroke-hover: var(--color-primary-fill-loud);
-    --_button-text-hover: var(--color-primary-text-on-loud);
-    --_button-fill-active: var(--color-primary-fill-louder);
-    --_button-stroke-active: var(--color-primary-fill-louder);
-    --_button-text-active: var(--color-primary-text-on-loud);
-    --_button-outline-color: var(--color-primary-fill-mid);
+    --_button-accent: color-mix(
+      in oklab,
+      color-mix(in oklab, var(--_button-tone), var(--color-neutral-fill-mid) 30%),
+      black 12%
+    );
+    --_button-fill: var(--_button-accent);
+    --_button-fill-hover: color-mix(
+      in oklab,
+      var(--_button-accent),
+      black 12%
+    );
+    --_button-fill-active: color-mix(
+      in oklab,
+      var(--_button-accent),
+      black 22%
+    );
+    --_button-stroke: var(--_button-fill);
+    --_button-stroke-hover: var(--_button-fill-hover);
+    --_button-stroke-active: var(--_button-fill-active);
+    --_button-text-hover: var(--_button-text);
+    --_button-text-active: var(--_button-text);
+    --_button-outline-color: var(--_button-accent);
 
     --_button-padding-inline: var(--size-1);
     --_button-padding-block: var(--size-1);
@@ -108,96 +123,40 @@
       pointer-events: none;
     }
 
-    /* Variant: Secondary (outline) */
+    /* Styles */
+    &[data-style="neutral"] {
+      --_button-tone: var(--color-neutral-fill-mid);
+      --_button-text: var(--color-neutral-text-on-mid);
+    }
+
+    &[data-style="constructive"] {
+      --_button-tone: var(--color-constructive-fill-mid);
+      --_button-text: var(--color-constructive-text-on-mid);
+    }
+
+    &[data-style="destructive"] {
+      --_button-tone: var(--color-destructive-fill-mid);
+      --_button-text: var(--color-destructive-text-on-mid);
+    }
+
+    /* Variant: Secondary (outline), after styles so its text color wins */
     &[data-variant="secondary"] {
       --_button-fill: var(--color-surface);
-      --_button-stroke: var(--color-primary-stroke-mid);
-      --_button-text: var(--color-primary-text-on-soft);
-      --_button-fill-hover: var(--color-primary-fill-softer);
-      --_button-stroke-hover: var(--color-primary-stroke-mid);
-      --_button-text-hover: var(--color-primary-text-on-soft);
-      --_button-fill-active: var(--color-primary-fill-soft);
-      --_button-stroke-active: var(--color-primary-stroke-mid);
-      --_button-text-active: var(--color-primary-text-on-soft);
-      --_button-font-weight: var(--font-weight-regular);
-    }
-
-    /* Style: Neutral */
-    &[data-style="neutral"] {
-      --_button-fill: var(--color-neutral-fill-mid);
-      --_button-stroke: var(--color-neutral-fill-mid);
-      --_button-text: var(--color-neutral-text-on-mid);
-      --_button-fill-hover: var(--color-neutral-fill-loud);
-      --_button-stroke-hover: var(--color-neutral-fill-loud);
-      --_button-text-hover: var(--color-neutral-text-on-loud);
-      --_button-fill-active: var(--color-neutral-fill-louder);
-      --_button-stroke-active: var(--color-neutral-fill-louder);
-      --_button-text-active: var(--color-neutral-text-on-loud);
-      --_button-outline-color: var(--color-neutral-fill-mid);
-    }
-
-    &[data-variant="secondary"][data-style="neutral"] {
-      --_button-fill: var(--color-surface);
-      --_button-stroke: var(--color-neutral-stroke-mid);
+      --_button-fill-hover: color-mix(
+        in oklab,
+        var(--color-surface),
+        var(--_button-accent) 12%
+      );
+      --_button-fill-active: color-mix(
+        in oklab,
+        var(--color-surface),
+        var(--_button-accent) 20%
+      );
+      --_button-stroke: var(--_button-accent);
+      --_button-stroke-hover: var(--_button-accent);
+      --_button-stroke-active: var(--_button-accent);
       --_button-text: var(--color-text);
-      --_button-fill-hover: var(--color-neutral-fill-softer);
-      --_button-stroke-hover: var(--color-neutral-stroke-mid);
-      --_button-text-hover: var(--color-text);
-      --_button-fill-active: var(--color-neutral-fill-soft);
-      --_button-stroke-active: var(--color-neutral-stroke-mid);
-      --_button-text-active: var(--color-text);
-    }
-
-    /* Style: Constructive (success green) */
-    &[data-style="constructive"] {
-      --_button-fill: var(--color-constructive-fill-mid);
-      --_button-stroke: var(--color-constructive-fill-mid);
-      --_button-text: var(--color-constructive-text-on-mid);
-      --_button-fill-hover: var(--color-constructive-fill-loud);
-      --_button-stroke-hover: var(--color-constructive-fill-loud);
-      --_button-text-hover: var(--color-constructive-text-on-loud);
-      --_button-fill-active: var(--color-constructive-fill-louder);
-      --_button-stroke-active: var(--color-constructive-fill-louder);
-      --_button-text-active: var(--color-constructive-text-on-loud);
-      --_button-outline-color: var(--color-constructive-fill-mid);
-    }
-
-    &[data-variant="secondary"][data-style="constructive"] {
-      --_button-fill: var(--color-surface);
-      --_button-stroke: var(--color-constructive-stroke-mid);
-      --_button-text: var(--color-constructive-text-on-soft);
-      --_button-fill-hover: var(--color-constructive-fill-softer);
-      --_button-stroke-hover: var(--color-constructive-stroke-mid);
-      --_button-text-hover: var(--color-constructive-text-on-soft);
-      --_button-fill-active: var(--color-constructive-fill-soft);
-      --_button-stroke-active: var(--color-constructive-stroke-mid);
-      --_button-text-active: var(--color-constructive-text-on-soft);
-    }
-
-    /* Style: Destructive (error red) */
-    &[data-style="destructive"] {
-      --_button-fill: var(--color-destructive-fill-mid);
-      --_button-stroke: var(--color-destructive-fill-mid);
-      --_button-text: var(--color-destructive-text-on-mid);
-      --_button-fill-hover: var(--color-destructive-fill-loud);
-      --_button-stroke-hover: var(--color-destructive-fill-loud);
-      --_button-text-hover: var(--color-destructive-text-on-loud);
-      --_button-fill-active: var(--color-destructive-fill-louder);
-      --_button-stroke-active: var(--color-destructive-fill-louder);
-      --_button-text-active: var(--color-destructive-text-on-loud);
-      --_button-outline-color: var(--color-destructive-fill-mid);
-    }
-
-    &[data-variant="secondary"][data-style="destructive"] {
-      --_button-fill: var(--color-surface);
-      --_button-stroke: var(--color-destructive-stroke-mid);
-      --_button-text: var(--color-destructive-text-on-soft);
-      --_button-fill-hover: var(--color-destructive-fill-softer);
-      --_button-stroke-hover: var(--color-destructive-stroke-mid);
-      --_button-text-hover: var(--color-destructive-text-on-soft);
-      --_button-fill-active: var(--color-destructive-fill-soft);
-      --_button-stroke-active: var(--color-destructive-stroke-mid);
-      --_button-text-active: var(--color-destructive-text-on-soft);
+      --_button-font-weight: var(--font-weight-regular);
     }
 
     /* Size: Compact */
