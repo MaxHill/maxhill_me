@@ -114,12 +114,8 @@ export class MLandingPage extends MElement {
 
           <section class="actions" aria-label="Next actions">
             <a class="action-card box" href="/lag-putting">
+              <div class="art" data-art="golfball-big" aria-hidden="true"></div>
               <div class="action-body">
-                <div
-                  class="art"
-                  data-art="golfball-big"
-                  aria-hidden="true"
-                ></div>
                 <p class="action-kicker">Practice game</p>
                 <h2>Lag Putting</h2>
                 <p>
@@ -127,12 +123,12 @@ export class MLandingPage extends MElement {
                   holes.
                 </p>
               </div>
-              <span class="action-link">Open game</span>
+              <span class="action-link">Open game →</span>
             </a>
 
             <a class="action-card box" href="/bag">
+              <div class="art" data-art="clubs" aria-hidden="true"></div>
               <div class="action-body">
-                <div class="art" data-art="clubs" aria-hidden="true"></div>
                 <p class="action-kicker">Equipment</p>
                 <h2>Manage bag</h2>
                 <p>
@@ -140,7 +136,7 @@ export class MLandingPage extends MElement {
                   useful.
                 </p>
               </div>
-              <span class="action-link">View bag</span>
+              <span class="action-link">View bag →</span>
             </a>
           </section>
         </div>

@@ -3,17 +3,43 @@
 }
 
 .page-container {
-  padding: 0 var(--body-margin) var(--body-margin);
+  padding: var(--size-3) var(--body-margin) var(--size-8);
   display: grid;
-  gap: var(--size-5);
-  max-width: 72rem;
+  gap: var(--size-7);
+  max-width: 64rem;
   margin: 0 auto;
+}
+
+/* One-line notice; wraps its actions under the text on narrow screens. */
+.sync-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--size-2) var(--size-3);
+  padding: var(--size-2) var(--size-3);
+  border: var(--border);
+  background: var(--color-surface);
+
+  p {
+    margin: 0;
+    font: var(--p2);
+    color: var(--color-text-mid);
+  }
+}
+
+.sync-banner-actions {
+  display: flex;
+  gap: var(--size-2);
+
+  .button {
+    font: var(--p2);
+  }
 }
 
 .hero {
   display: grid;
-  gap: var(--size-2);
-  padding-block-start: 0;
+  gap: var(--size-3);
 }
 
 .eyebrow {
@@ -21,16 +47,18 @@
   color: var(--color-text-softer);
   text-transform: uppercase;
   letter-spacing: 0.08em;
+  margin: 0;
 }
 
 .title {
-  --max-font-size: 6rem;
+  --max-font-size: 4.5rem;
 }
 
 .intro {
-  max-width: 65ch;
+  max-width: 48ch;
+  margin: 0;
   font: var(--h3);
-  color: var(--color-text-weak);
+  color: var(--color-text-mid);
 }
 
 .actions {
@@ -39,18 +67,20 @@
   gap: var(--size-3);
 }
 
+/* Text on the left, a small artwork mark on the right, link at the bottom. */
 .action-card {
   display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   grid-template-rows: 1fr auto;
-  gap: var(--size-3);
+  column-gap: var(--size-4);
+  row-gap: var(--size-4);
   text-decoration: none;
   color: inherit;
-  min-height: 16rem;
   padding: var(--size-4);
 }
 
 .action-card:hover {
-  border-color: var(--color-primary-stroke);
+  border-color: var(--color-stroke-strong);
 }
 
 .action-card:focus-visible {
@@ -62,36 +92,44 @@
   background-color: var(--color-text-link);
 }
 
+.action-card:is(:hover, :focus-visible) .action-link {
+  color: var(--color-text-link);
+}
+
 .action-kicker {
   font: var(--p2);
   color: var(--color-text-softer);
-  margin-bottom: var(--size-1);
 }
 
 .action-body {
   display: grid;
+  align-content: start;
   gap: var(--size-2);
-  .art {
-      aspect-ratio: 16/9;
-      pointer-events: none;
-      background-color: var(--color-text-mid);
-      -webkit-mask-position: center;
-      -webkit-mask-repeat: no-repeat;
-      -webkit-mask-size: contain;
-      mask-position: center;
-      mask-repeat: no-repeat;
-      mask-size: contain;
-  }
+}
 
-  .art[data-art="golfball-big"] {
-      -webkit-mask-image: url("/golfball-big.svg");
-      mask-image: url("/golfball-big.svg");
-  }
+.art {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  inline-size: var(--size-11);
+  aspect-ratio: 1;
+  pointer-events: none;
+  background-color: var(--color-text-softer);
+  -webkit-mask-position: center;
+  -webkit-mask-repeat: no-repeat;
+  -webkit-mask-size: contain;
+  mask-position: center;
+  mask-repeat: no-repeat;
+  mask-size: contain;
+}
 
-  .art[data-art="clubs"] {
-      -webkit-mask-image: url("/clubs.svg");
-      mask-image: url("/clubs.svg");
-  }
+.art[data-art="golfball-big"] {
+  -webkit-mask-image: url("/golfball-big.svg");
+  mask-image: url("/golfball-big.svg");
+}
+
+.art[data-art="clubs"] {
+  -webkit-mask-image: url("/clubs.svg");
+  mask-image: url("/clubs.svg");
 }
 
 .ascii {
@@ -122,12 +160,18 @@
 }
 
 .action-link {
-  font: var(--h3);
-  color: var(--color-primary-text-colorful);
+  font: var(--p2);
+  color: var(--color-text-mid);
 }
 
 @media (min-width: 900px) {
   .actions {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (width <= 480px) {
+  .art {
+    inline-size: var(--size-9);
   }
 }

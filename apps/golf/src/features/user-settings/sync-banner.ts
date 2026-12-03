@@ -21,11 +21,19 @@ export function renderSyncBanner({
   }
 
   return html`
-    <div class="box">
+    <div class="sync-banner">
       <p>Sign in to sync your data across devices.</p>
-      <div class="stack" data-direction="row" data-gap="1">
-        <button class="button" @click=${onSignIn}>Sign in</button>
-        <button class="button" data-variant="secondary" @click=${onDismiss}>
+      <div class="sync-banner-actions">
+        <button class="button" data-size="compact" @click=${onSignIn}>
+          Sign in
+        </button>
+        <button
+          class="button"
+          data-size="compact"
+          data-variant="secondary"
+          data-style="neutral"
+          @click=${onDismiss}
+        >
           Dismiss
         </button>
       </div>
