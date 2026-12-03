@@ -307,19 +307,6 @@ pub fn main(io: std.Io) !void {
 
     // Print the authorization URL to stdout so it appears in the debugger's
     // program-output stream rather than only in LLDB diagnostics.
-    var stdout_buffer: [1 * KiB]u8 = undefined;
-
-    var stdout_file_writer: std.Io.File.Writer = .init(.stdout(), io, &stdout_buffer);
-    const stdout_writer = &stdout_file_writer.interface;
-    try stdout_writer.print("{s}\n", .{auth_url});
-    try stdout_writer.flush();
-
-    open_browser(io, auth_url) catch |err| {
-        std.debug.print(
-            "Could not open your browser ({s}). Open the URL above manually.\n",
-            .{@errorName(err)},
-        );
-    };
 
     // Step2: Wait for callback
     // The actual code returned is 35bytes, however there is no rule in the
@@ -327,19 +314,20 @@ pub fn main(io: std.Io) !void {
     // here.
     var code_buffer: [1 * KiB]u8 = undefined;
     var code: []u8 = &code_buffer;
-    // TODO(max): Listen in a separate therad with a semaphore and try to
-    // open the browser
-    // try auth_callback_server.listen(io, 9999, &code, &state);
-    // std.debug.print("code returned={s}\n", .{code});
-
-    const thread = try std.Thread.spawn(
+    const server_thread = try std.Thread.spawn(
         .{},
         auth_callback_server.listen,
         .{ io, 9999, &code, &state },
     );
 
-    try auth_callback_server.semaphore.wait(io);
-    thread.join();
+    std.debug.print("Open this URL to sign in:\n{s}\n", .{auth_url});
+    open_browser(io, auth_url) catch |err| {
+        std.debug.print(
+            "Could not open your browser ({s}). Open the URL above manually.\n",
+            .{@errorName(err)},
+        );
+    };
+    server_thread.join();
     std.debug.print("code: {s}\n", .{code});
 
     // Step 3: After callback, exchange code for token

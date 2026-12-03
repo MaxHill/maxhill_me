@@ -8,10 +8,6 @@ const assert = std.debug.assert;
 
 const KiB = stdx.KiB;
 
-const self = @This();
-
-pub var semaphore: std.Io.Semaphore = .{ .permits = 0 };
-
 pub fn listen(io: Io, port: u16, code: *[]u8, state: *const [64]u8) !void {
     const addr = try net.IpAddress.parse("127.0.0.1", port);
     var server = try addr.listen(io, .{ .reuse_address = true });
@@ -25,7 +21,6 @@ pub fn listen(io: Io, port: u16, code: *[]u8, state: *const [64]u8) !void {
         // No need to spawn a thread since we're only looking for 1
         // callback request
         try accept(stream, io, code, state);
-        self.semaphore.post(io);
         break;
     }
 }
