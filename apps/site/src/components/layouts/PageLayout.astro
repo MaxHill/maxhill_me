@@ -157,6 +157,15 @@ const { title, bodyClass } = Astro.props;
             
             a {
                 text-decoration: none;
+                color: var(--color-text-mid);
+
+                &:first-child {
+                    color: var(--color-text);
+                }
+
+                &:hover {
+                    color: var(--color-text-link);
+                }
             }
         }
 
@@ -186,7 +195,7 @@ const { title, bodyClass } = Astro.props;
         border-radius: var(--radius-box);
 
         &:hover {
-            background-color: var(--color-primary-fill-softer);
+            background-color: var(--color-surface);
         }
 
         &:focus-visible {
@@ -251,7 +260,7 @@ const { title, bodyClass } = Astro.props;
             font-family: var(--ff-display);
 
             &:hover {
-                background-color: var(--color-primary-fill-softer);
+                background-color: var(--color-surface);
             }
 
             &:focus-visible {

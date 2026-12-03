@@ -28,6 +28,7 @@ import BaseLayout from "../components/layouts/BaseLayout.astro";
     writing-mode: vertical-rl;
     background-color: var(--color-background);
     text-decoration: none;
+    color: var(--color-text-mid);
     position: relative;
     isolation: isolate;
     font-family: var(--ff-display);
@@ -36,7 +37,7 @@ import BaseLayout from "../components/layouts/BaseLayout.astro";
     font: var(--h2);
 
     /* Pattern variables for hover effect */
-    --_color-fg: var(--color-primary-stroke-soft);
+    --_color-fg: var(--color-stroke);
     --_color-bg: transparent;
     --_size: 10px 10px;
     --_pattern-opacity: 0;
@@ -68,22 +69,24 @@ import BaseLayout from "../components/layouts/BaseLayout.astro";
 
     &:hover {
       text-decoration: underline;
-      background-color: var(--color-primary-fill-softer);
+      color: var(--color-text-link);
+      background-color: var(--color-surface);
       --_pattern-opacity: 1;
 
       & > span {
-        background: var(--color-primary-fill-softer);
+        background: var(--color-surface);
       }
     }
 
     &:focus-visible {
       outline: var(--outline);
       outline-offset: calc(-1 * var(--outline-size));
-      background-color: var(--color-primary-fill-softer);
+      color: var(--color-text-link);
+      background-color: var(--color-surface);
       --_pattern-opacity: 1;
 
       & > span {
-        background: var(--color-primary-fill-softer);
+        background: var(--color-surface);
       }
     }
   }
