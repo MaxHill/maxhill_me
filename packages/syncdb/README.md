@@ -297,8 +297,8 @@ await db.sync();
 Typical app pattern:
 
 1. Write locally any time (offline is fine).
-2. Call `sync()` on a timer, after local writes, and when the server sends an
-   upstream-change wake-up (see `syncdb-server` / golf `upstream-subscribe`).
+2. Start a managed sync session (`db.startSyncSession(...)`) so syncdb owns
+   timer, local-change debounce, and upstream SSE wake-up handling.
 3. UI handlers with `source: "remote"` refresh lists after pull.
 
 Auth headers are optional. Without them the server rejects protected routes.

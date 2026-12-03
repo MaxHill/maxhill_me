@@ -18,10 +18,10 @@ each replica call `/v2/sync` when ready.
   `fetch` + a stream reader (no npm SSE lib). Wire format stays
   standard SSE so a future cookie-auth world could still use
   `EventSource`.
-- Golf client helper (app-local for now):
-  `apps/golf/src/upstream-subscribe.ts`, wired from
-  `apps/golf/src/sync-strategies.ts` (`onUpstreamChange`). A later
-  move into `@maxhill/syncdb` is fine when more apps need it.
+- The subscribe transport now lives in `@maxhill/syncdb` internals as
+  `crdtDatabase/upstreamChangeFeed.ts`, started by `SyncSession`.
+  This keeps app code out of SSE mechanics while preserving the same
+  public `db.startSyncSession(...)` API.
 - Named event `upstreamChange` with `data: {}` so the sum type can
   grow later without renaming the channel.
 - Process-local fan-out (in-memory hub). Acceptable while the server
@@ -33,9 +33,11 @@ each replica call `/v2/sync` when ready.
 - Publish after a successful sync that had operations; exclude the
   writing `clientId` so the writer is not woken for its own ops.
 - Client catch-up: on stream open and after stream end, call
-  `POST /v2/sync` once. The hub does not replay missed wake-ups.
+  `POST /v3/sync` once. The hub does not replay missed wake-ups.
 - Subscribe 401/403 uses the same refresh-then-logout idea as
-  `/v2/sync`. Capacity 429 uses a longer backoff than network blips.
+  `/v3/sync` through the same unauthorized retry callback. Capacity
+  429 uses a longer backoff than network blips and still requests a
+  catch-up sync before retry.
 
 ## Considered options
 

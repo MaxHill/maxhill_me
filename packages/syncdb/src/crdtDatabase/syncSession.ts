@@ -1,7 +1,7 @@
 import { assertValidDbName } from "../dbName.ts";
-import { subscribeUrlFromBaseUrl } from "../sync/endpoints.ts";
-import { MissingSyncCredentialsError, Sync } from "../sync/index.ts";
+import { Sync } from "../sync/index.ts";
 import type { SubscriptionCallbackHandler } from "../tableSubscriptions.ts";
+import { UpstreamChangeFeed } from "./upstreamChangeFeed.ts";
 
 export type SyncSessionEvent =
   | {
@@ -45,7 +45,7 @@ export class SyncSession {
   private scheduleStartupId: ReturnType<typeof setTimeout> | null = null;
   private scheduleIntervalId: ReturnType<typeof setInterval> | null = null;
   private unsubscribeLocal: (() => void) | null = null;
-  private upstreamAbort: AbortController | null = null;
+  private upstreamFeed: UpstreamChangeFeed | null = null;
 
   private readonly schedule: { intervalMs: number; startupDelayMs: number } | false;
   private readonly localChanges: { debounceMs: number } | false;
@@ -100,8 +100,32 @@ export class SyncSession {
     }
 
     if (this.upstreamChanges) {
-      this.upstreamAbort = new AbortController();
-      void this.runUpstreamLoop(this.upstreamAbort.signal);
+      this.upstreamFeed = new UpstreamChangeFeed({
+        syncManager: this.syncManager,
+        syncServerBaseUrl: this.syncServerBaseUrl,
+        dbName: this.dbName,
+        clientId: this.driver.clientId,
+        onConnecting: () => {
+          this.emitEvent({ type: "upstream", status: "connecting" });
+        },
+        onConnected: () => {
+          this.emitEvent({ type: "upstream", status: "connected" });
+        },
+        onDisconnected: (error) => {
+          this.emitEvent({ type: "upstream", status: "disconnected", error });
+        },
+        onMissingCredentials: () => {
+          this.emitEvent({
+            type: "sync",
+            status: "skipped",
+            reason: "upstream-connect",
+            pending: false,
+            error: "missing-credentials",
+          });
+        },
+        requestCatchupSync: (reason) => this.requestSync(reason),
+      });
+      this.upstreamFeed.start();
     }
   }
 
@@ -151,8 +175,9 @@ export class SyncSession {
     this.unsubscribeLocal?.();
     this.unsubscribeLocal = null;
 
-    this.upstreamAbort?.abort();
-    this.upstreamAbort = null;
+    const upstreamFeed = this.upstreamFeed;
+    this.upstreamFeed = null;
+    await upstreamFeed?.stop();
 
     await this.inFlightPromise;
   }
@@ -204,125 +229,6 @@ export class SyncSession {
     }
   }
 
-  private async runUpstreamLoop(signal: AbortSignal): Promise<void> {
-    const reconnectDelayMs = 2_000;
-    const capacityRetryDelayMs = 30_000;
-    const url = subscribeUrlFromBaseUrl(
-      this.syncServerBaseUrl,
-      this.dbName,
-      this.driver.clientId,
-    );
-
-    while (!signal.aborted) {
-      this.emitEvent({ type: "upstream", status: "connecting" });
-      try {
-        await this.openUpstreamStream(url, signal);
-      } catch (error) {
-        if (signal.aborted) {
-          return;
-        }
-        if (error instanceof MissingSyncCredentialsError) {
-          this.emitEvent({
-            type: "sync",
-            status: "skipped",
-            reason: "upstream-connect",
-            pending: false,
-            error: "missing-credentials",
-          });
-          await sleep(reconnectDelayMs, signal);
-          continue;
-        }
-        const status = (error as { status?: number }).status;
-        if (status === 401 || status === 403) {
-          const shouldRetry = await this.syncManager.retryUnauthorized();
-          if (!shouldRetry || signal.aborted) {
-            this.emitEvent({
-              type: "upstream",
-              status: "disconnected",
-              error: `unauthorized:${status}`,
-            });
-            return;
-          }
-          continue;
-        }
-        if (status === 429) {
-          this.emitEvent({ type: "upstream", status: "disconnected", error: "capacity" });
-          await this.requestSync("upstream-reconnect");
-          await sleep(capacityRetryDelayMs, signal);
-          continue;
-        }
-
-        this.emitEvent({
-          type: "upstream",
-          status: "disconnected",
-          error: error instanceof Error ? error.message : String(error),
-        });
-      }
-
-      if (signal.aborted) {
-        return;
-      }
-      await this.requestSync("upstream-reconnect");
-      await sleep(reconnectDelayMs, signal);
-    }
-  }
-
-  private async openUpstreamStream(url: string, signal: AbortSignal): Promise<void> {
-    const providedHeaders = await this.syncManager.buildRequestHeaders();
-    if (providedHeaders === null) {
-      throw new MissingSyncCredentialsError();
-    }
-
-    const headers: Record<string, string> = {
-      Accept: "text/event-stream",
-      ...providedHeaders,
-    };
-
-    const response = await fetch(url, {
-      method: "GET",
-      headers,
-      cache: "no-store",
-      signal,
-    });
-
-    if (!response.ok) {
-      const body = await response.text().catch(() => "");
-      throw new SubscribeHttpError(response.status, body || response.statusText);
-    }
-    if (!response.body) {
-      throw new Error("upstream subscribe failed: empty body");
-    }
-
-    this.emitEvent({ type: "upstream", status: "connected" });
-    void this.requestSync("upstream-open");
-
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = "";
-
-    try {
-      while (true) {
-        const { value, done } = await reader.read();
-        if (done) {
-          buffer += decoder.decode();
-          break;
-        }
-        buffer += decoder.decode(value, { stream: true });
-        let splitAt = buffer.indexOf("\n\n");
-        while (splitAt >= 0) {
-          const frame = buffer.slice(0, splitAt);
-          buffer = buffer.slice(splitAt + 2);
-          if (isUpstreamWakeupFrame(frame)) {
-            void this.requestSync("upstream-change");
-          }
-          splitAt = buffer.indexOf("\n\n");
-        }
-      }
-    } finally {
-      reader.releaseLock();
-    }
-  }
-
   private emitEvent(event: SyncSessionEvent): void {
     try {
       this.options.onEvent?.(event);
@@ -332,41 +238,3 @@ export class SyncSession {
   }
 }
 
-class SubscribeHttpError extends Error {
-  constructor(readonly status: number, message: string) {
-    super(message);
-    this.name = "SubscribeHttpError";
-  }
-}
-
-export function isUpstreamWakeupFrame(frame: string): boolean {
-  let eventName = "message";
-  for (const rawLine of frame.split("\n")) {
-    const line = rawLine.replace(/\r$/, "");
-    if (line.startsWith(":") || line === "") {
-      continue;
-    }
-    if (line.startsWith("event:")) {
-      eventName = line.slice("event:".length).trim();
-    }
-  }
-  return eventName === "upstreamChange";
-}
-
-function sleep(ms: number, signal: AbortSignal): Promise<void> {
-  return new Promise((resolve) => {
-    if (signal.aborted) {
-      resolve();
-      return;
-    }
-    const id = setTimeout(() => {
-      signal.removeEventListener("abort", onAbort);
-      resolve();
-    }, ms);
-    const onAbort = () => {
-      clearTimeout(id);
-      resolve();
-    };
-    signal.addEventListener("abort", onAbort, { once: true });
-  });
-}
