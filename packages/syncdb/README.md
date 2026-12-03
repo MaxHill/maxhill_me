@@ -313,9 +313,10 @@ Typical app pattern:
 4. UI handlers with `source: "remote"` refresh lists after pull.
 
 When `withSyncHeaders` returns `null`, syncdb skips POST and SSE network
-requests until credentials are available. Return `{}` for intentional
-anonymous access. The server still rejects protected routes without valid
-credentials.
+requests until credentials are available. A direct `db.sync()` call resolves
+without a request in that case; use a session's `onEvent` callback to observe
+that the sync was skipped. Return `{}` for intentional anonymous access. The
+server still rejects protected routes without valid credentials.
 
 Protocol notes:
 

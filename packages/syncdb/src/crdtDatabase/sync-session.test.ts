@@ -132,6 +132,7 @@ describe("sync session", () => {
       .build()
       .open();
 
+    await db.sync();
     const session = db.startSyncSession({
       schedule: { intervalMs: 100_000, startupDelayMs: 100_000 },
       localChanges: false,

@@ -144,6 +144,7 @@ export class CRDTDatabase<TSchema extends DatabaseSchema = EmptySchema> {
     return result;
   }
 
+  /** Resolves without a request when configured credentials are unavailable. */
   async sync(response?: SyncResponse): Promise<void> {
     await this.syncInternal(response);
   }
