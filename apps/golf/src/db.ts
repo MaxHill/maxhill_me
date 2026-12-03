@@ -4,7 +4,7 @@ import { authClient } from "./features/auth/auth-client";
 import { UserSettingsService } from "./features/user-settings/user-settings-service";
 import { reconcileDatabaseOwnership } from "./db-ownership";
 
-const SYNC_URL = import.meta.env.VITE_SYNC_URL || "http://localhost:3001/v3/sync";
+const SYNC_SERVER_URL = import.meta.env.VITE_SYNC_SERVER_URL || "http://localhost:3001";
 export const DB_NAME = "golf";
 const LOCAL_DB_NAME = "golf-v3";
 
@@ -64,7 +64,7 @@ function buildAndOpenDatabase(): Promise<DBInterface> {
       byRoundId: ["roundId"],
       byRoundAndHole: ["roundId", "holeNumber"],
     })
-    .withSyncRemote(SYNC_URL)
+    .withSyncServer(SYNC_SERVER_URL)
     .withSyncHeaders(async () => {
       const token = await authClient.getToken();
       if (!token) {

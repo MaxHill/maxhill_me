@@ -9,7 +9,7 @@ it("uses a separate local store while uploading to the same remote partition", a
   const remoteName = `partition-${crypto.randomUUID()}`;
   const localName = `local-${crypto.randomUUID()}`;
   const build = () => newDatabase(remoteName).withLocalDatabaseName(localName)
-    .withSyncRemote("https://sync.invalid/v3/sync").addTable("users", {}).build().open();
+    .withSyncServer("https://sync.invalid").addTable("users", {}).build().open();
   let database = await build();
   try {
     const identity = database.clientId;

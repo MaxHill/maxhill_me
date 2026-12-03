@@ -1,4 +1,5 @@
 import { assertValidDbName } from "../dbName.ts";
+import { subscribeUrlFromBaseUrl } from "../sync/endpoints.ts";
 import { MissingSyncCredentialsError, Sync } from "../sync/index.ts";
 import type { SubscriptionCallbackHandler } from "../tableSubscriptions.ts";
 
@@ -46,16 +47,16 @@ export class SyncSession {
   private unsubscribeLocal: (() => void) | null = null;
   private upstreamAbort: AbortController | null = null;
 
-  // Preserve the existing positional constructor API for callers.
-  // eslint-disable-next-line max-params
   private readonly schedule: { intervalMs: number; startupDelayMs: number } | false;
   private readonly localChanges: { debounceMs: number } | false;
   private readonly upstreamChanges: boolean;
 
+  // Preserve the existing positional constructor API for callers.
+  // eslint-disable-next-line max-params
   constructor(
     private readonly driver: SyncDriver,
     private readonly syncManager: Sync,
-    private readonly syncRemote: string,
+    private readonly syncServerBaseUrl: string,
     private readonly dbName: string,
     private readonly options: SyncSessionOptions = {},
   ) {
@@ -206,7 +207,11 @@ export class SyncSession {
   private async runUpstreamLoop(signal: AbortSignal): Promise<void> {
     const reconnectDelayMs = 2_000;
     const capacityRetryDelayMs = 30_000;
-    const url = subscribeUrlFromSyncUrl(this.syncRemote, this.dbName, this.driver.clientId);
+    const url = subscribeUrlFromBaseUrl(
+      this.syncServerBaseUrl,
+      this.dbName,
+      this.driver.clientId,
+    );
 
     while (!signal.aborted) {
       this.emitEvent({ type: "upstream", status: "connecting" });
@@ -332,13 +337,6 @@ class SubscribeHttpError extends Error {
     super(message);
     this.name = "SubscribeHttpError";
   }
-}
-
-export function subscribeUrlFromSyncUrl(syncUrl: string, dbName: string, clientId: string): string {
-  const base = syncUrl.replace(/\/(?:v\d+\/)?sync\/?$/, "");
-  const url = new URL(`${base}/subscribe/${encodeURIComponent(dbName)}`);
-  url.searchParams.set("clientId", clientId);
-  return url.toString();
 }
 
 export function isUpstreamWakeupFrame(frame: string): boolean {

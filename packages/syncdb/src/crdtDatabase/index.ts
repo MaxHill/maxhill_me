@@ -19,6 +19,7 @@ import {
   TableSubscriptions,
 } from "../tableSubscriptions.ts";
 import { assertValidDbName } from "../dbName.ts";
+import { syncPostUrlFromBaseUrl } from "../sync/endpoints.ts";
 import { SyncSession, SyncSessionHandle, SyncSessionOptions } from "./syncSession.ts";
 
 export class CRDTDatabase<TSchema extends DatabaseSchema = EmptySchema> {
@@ -29,7 +30,8 @@ export class CRDTDatabase<TSchema extends DatabaseSchema = EmptySchema> {
   private operationLog: OperationLog;
   private logicalClock: PersistedLogicalClock;
   private syncManager: Sync;
-  private syncRemote: string;
+  private syncServerBaseUrl: string;
+  private syncPostUrl: string;
   private dbName: string;
   private tableSubscriptions: TableSubscriptions;
 
@@ -43,7 +45,7 @@ export class CRDTDatabase<TSchema extends DatabaseSchema = EmptySchema> {
   constructor(
     dbName: string = "crdt-db",
     tables: Map<string, Map<string, string[]>>,
-    syncRemote: string,
+    syncServerBaseUrl: string,
     sync: Sync,
     storageRepository: Lifecycle,
     clientId: string,
@@ -52,7 +54,8 @@ export class CRDTDatabase<TSchema extends DatabaseSchema = EmptySchema> {
     assertValidDbName(dbName);
     this.tables = tables;
     this.dbName = dbName;
-    this.syncRemote = syncRemote;
+    this.syncServerBaseUrl = syncServerBaseUrl;
+    this.syncPostUrl = syncServerBaseUrl ? syncPostUrlFromBaseUrl(syncServerBaseUrl) : "";
     this.tableSubscriptions = new TableSubscriptions();
 
     this.lifecycle = storageRepository;
@@ -152,7 +155,7 @@ export class CRDTDatabase<TSchema extends DatabaseSchema = EmptySchema> {
       const syncRequest = await this.syncManager.createSyncRequest(tx, this.dbName);
 
       try {
-        response = await this.syncManager.sendSyncRequest(this.syncRemote, syncRequest);
+        response = await this.syncManager.sendSyncRequest(this.syncPostUrl, syncRequest);
       } catch (error) {
         if (error instanceof MissingSyncCredentialsError) {
           return "skipped";
@@ -191,7 +194,7 @@ export class CRDTDatabase<TSchema extends DatabaseSchema = EmptySchema> {
     if (this.syncSession) {
       throw new Error("Sync session already running");
     }
-    if (!this.syncRemote) {
+    if (!this.syncServerBaseUrl) {
       throw new Error("Sync remote is not configured");
     }
 
@@ -202,7 +205,7 @@ export class CRDTDatabase<TSchema extends DatabaseSchema = EmptySchema> {
         clientId: this.clientId,
       },
       this.syncManager,
-      this.syncRemote,
+      this.syncServerBaseUrl,
       this.dbName,
       options,
     );

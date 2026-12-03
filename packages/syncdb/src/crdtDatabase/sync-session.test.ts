@@ -13,7 +13,7 @@ describe("sync session", () => {
   it("debounces local changes into one trailing sync request", async () => {
     const dbName = `sync-session-${crypto.randomUUID()}`;
     const db = await newDatabase(dbName)
-      .withSyncRemote("http://example.test/v3/sync")
+      .withSyncServer("http://example.test")
       .addTable("users", {})
       .build()
       .open();
@@ -45,7 +45,7 @@ describe("sync session", () => {
   it("coalesces overlapping sync requests", async () => {
     const dbName = `sync-session-${crypto.randomUUID()}`;
     const db = await newDatabase(dbName)
-      .withSyncRemote("http://example.test/v3/sync")
+      .withSyncServer("http://example.test")
       .addTable("users", {})
       .build()
       .open();
@@ -83,7 +83,7 @@ describe("sync session", () => {
   it("requests sync on upstream wake-up frames", async () => {
     const dbName = `sync-session-${crypto.randomUUID()}`;
     const db = await newDatabase(dbName)
-      .withSyncRemote("http://example.test/v3/sync")
+      .withSyncServer("http://example.test")
       .addTable("users", {})
       .build()
       .open();
@@ -126,7 +126,7 @@ describe("sync session", () => {
     const events: Array<{ type: string; status: string }> = [];
 
     const db = await newDatabase(dbName)
-      .withSyncRemote("http://example.test/v3/sync")
+      .withSyncServer("http://example.test")
       .withSyncHeaders(async () => null)
       .addTable("users", {})
       .build()
@@ -157,7 +157,7 @@ describe("sync session", () => {
     const intervalSpy = vi.spyOn(globalThis, "setInterval");
 
     const db = await newDatabase(dbName)
-      .withSyncRemote("http://example.test/v3/sync")
+      .withSyncServer("http://example.test")
       .withSyncHeaders(async () => null)
       .addTable("users", {})
       .build()
@@ -202,7 +202,7 @@ describe("sync session", () => {
     });
 
     const db = await newDatabase(dbName)
-      .withSyncRemote("http://example.test/v3/sync")
+      .withSyncServer("http://example.test")
       .withClientId("client-test")
       .withSyncHeaders(async () => ({}))
       .addTable("users", {})
@@ -222,12 +222,17 @@ describe("sync session", () => {
     const methods = fetchSpy.mock.calls.map((call) => call[1]?.method);
     expect(methods).to.include("POST");
     expect(methods).to.include("GET");
+
+    const subscribeCall = fetchSpy.mock.calls.find((call) => call[1]?.method === "GET");
+    const subscribeUrl = String(subscribeCall?.[0]);
+    expect(subscribeUrl).toContain(`/subscribe/${encodeURIComponent(dbName)}`);
+    expect(subscribeUrl).toContain("clientId=client-test");
   });
 
   it("does not emit stale terminal sync events after stop", async () => {
     const dbName = `sync-session-${crypto.randomUUID()}`;
     const db = await newDatabase(dbName)
-      .withSyncRemote("http://example.test/v3/sync")
+      .withSyncServer("http://example.test")
       .addTable("users", {})
       .build()
       .open();
@@ -269,7 +274,7 @@ describe("sync session", () => {
   it("retries close safely while sync is in flight", async () => {
     const dbName = `sync-session-${crypto.randomUUID()}`;
     const db = await newDatabase(dbName)
-      .withSyncRemote("http://example.test/v3/sync")
+      .withSyncServer("http://example.test")
       .addTable("users", {})
       .build()
       .open();
@@ -312,7 +317,7 @@ describe("sync session", () => {
     const dbName = `sync-session-${crypto.randomUUID()}`;
     const provider = vi.fn(async () => null);
     const db = await newDatabase(dbName)
-      .withSyncRemote("http://example.test/v3/sync")
+      .withSyncServer("http://example.test")
       .withSyncHeaders(provider)
       .addTable("users", {})
       .build()
@@ -334,7 +339,7 @@ describe("sync session", () => {
   it("keeps reading upstream frames while upstream-open sync is in flight", async () => {
     const dbName = `sync-session-${crypto.randomUUID()}`;
     const db = await newDatabase(dbName)
-      .withSyncRemote("http://example.test/v3/sync")
+      .withSyncServer("http://example.test")
       .addTable("users", {})
       .build()
       .open();
@@ -388,7 +393,7 @@ describe("sync session", () => {
   it("guards onEvent callback failures", async () => {
     const dbName = `sync-session-${crypto.randomUUID()}`;
     const db = await newDatabase(dbName)
-      .withSyncRemote("http://example.test/v3/sync")
+      .withSyncServer("http://example.test")
       .addTable("users", {})
       .build()
       .open();
