@@ -109,7 +109,7 @@ Add a task:
 ```toml
 [tasks."deploy:<name>"]
 description = "Deploy <name>."
-run = "pnpm exec tsx vps/<name>/deploy.ts"
+depends = ["//apps/<name>:deploy"]
 ```
 
 ## 6. DNS

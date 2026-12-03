@@ -26,6 +26,6 @@ export default defineConfig({
       },
     },
     outDir: 'dist',
-    emptyOutDir: true,
+    emptyOutDir: !process.argv.includes('--watch'),
   },
 });

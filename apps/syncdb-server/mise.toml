@@ -22,9 +22,11 @@ description = "Run bounded dune tests."
 run = "opam exec --switch=. -- dune runtest"
 
 [tasks.fuzz]
+depends = ["//packages/syncdb:deploy"]
 description = "Unbounded simulator search."
 run = "opam exec --switch=. -- dune build ./bin/simulator_sut.exe && opam exec --switch=. -- dune exec ./bin/simulator.exe -- search"
 
 [tasks.deploy]
+wait_for = ["//:bootstrap"]
 description = "Deploy sync (OCaml service) to VPS."
 run = "pnpm exec tsx ../../vps/syncdb-server/deploy.ts"

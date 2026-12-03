@@ -46,7 +46,7 @@ export default defineConfig(async () => ({
       formats: ['es']
     },
     outDir: 'dist',
-    emptyOutDir: true,
+    emptyOutDir: !process.argv.includes('--watch'),
     rollupOptions: {
       output: {
         assetFileNames: '[name].[ext]'

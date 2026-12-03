@@ -2,10 +2,13 @@
 # Workspace library — consumed via `workspace:*`, never published externally.
 
 [tasks.run]
+depends = ["//packages/css:deploy", "//packages/web-component-utils:deploy"]
 description = "Watch-build components + CEM."
 run = "pnpm exec vite build --watch & pnpm exec cem analyze --watch"
 
 [tasks.test]
+depends = ["//packages/css:deploy", "//packages/web-component-utils:deploy"]
+wait_for = ["//:setup"]
 description = "Oxlint + web-test-runner suites."
 run = "pnpm exec oxlint . && pnpm exec web-test-runner"
 

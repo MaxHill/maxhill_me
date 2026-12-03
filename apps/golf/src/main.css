@@ -1,10 +1,5 @@
 @import "@maxhill/css";
 
-/* Project-specific global styles */
-:root {
-  --menu-height: 3rem;
-}
-
 #app {
   display: contents;
 }

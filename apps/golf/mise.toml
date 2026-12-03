@@ -5,10 +5,13 @@
 #   deploy — publish
 
 [tasks.run]
+depends = ["//packages/components:deploy", "//packages/syncdb:deploy"]
 description = "Run the Vite dev server."
 run = "pnpm exec vite"
 
 [tasks.test]
+depends = ["//packages/components:deploy", "//packages/syncdb:deploy"]
+wait_for = ["//:setup"]
 description = "Oxlint, type-checks, unit tests, and browser suites."
 run = """
 pnpm exec oxlint .
@@ -23,6 +26,7 @@ description = "Explore the running Golf app with Bombadil (excluding sign-in)."
 run = 'pnpm exec bombadil browser test --headless "${BOMBADIL_URL:-http://localhost:8080/}" bombadil.ts'
 
 [tasks.deploy]
-depends = ["//packages/components:deploy"]
+wait_for = ["//:bootstrap"]
+depends = ["//packages/components:deploy", "//packages/syncdb:deploy"]
 description = "Deploy golf (PWA static) to VPS."
 run = "pnpm exec tsx ../../vps/golf/deploy.ts"

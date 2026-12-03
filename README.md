@@ -99,8 +99,8 @@ mise run test               # Build libraries, lint root scripts, and check all 
 ```
 
 The root test task runs projects with their own `mise.toml`. It does not
-run data-only directories such as `packages/devhub`. It reports a failure
-if any project fails, but continues so you can see all failures in one run.
+run data-only directories such as `packages/devhub`. It builds each required library once. To see failures from independent
+projects in the same run, use `mise run --continue-on-error test`.
 Auth includes Bun tests. Golf includes TypeScript checks, Vitest unit tests,
 and browser tests. Syncdb includes TypeScript checks and Vitest tests.
 

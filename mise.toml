@@ -1,20 +1,7 @@
 monorepo_root = true
 
 [monorepo]
-config_roots = [
-  ".",
-  "apps/auth",
-  "apps/golf",
-  "apps/site",
-  "apps/syncdb-server",
-  "apps/syncdb-compaction",
-  "packages/components",
-  "packages/css",
-  "packages/oxlint-config",
-  "packages/syncdb",
-  "packages/ts-stdx",
-  "packages/web-component-utils",
-]
+config_roots = [".", "apps/*", "packages/*"]
 
 [tools]
 opam = "2.5.1"
@@ -54,73 +41,62 @@ run = "pnpm exec playwright install --only-shell chromium"
 # --- test / fuzz — fan out the canonical verbs across every workspace project ---
 
 [tasks.test]
-description = "Build workspace libraries, then run root lint and all bounded project checks."
+description = "Run root and workspace checks."
+depends = ["test:root", "//apps/...:test", "//packages/...:test"]
+
+[tasks."test:root"]
+description = "Lint root scripts and test the deployment commands locally."
 run = """
 pnpm exec oxlint oxlint.config.ts plopfile.js scripts vps
 pnpm exec tsx vps/deploy-commands.test.ts
-mise run '//packages/components:deploy' ::: '//packages/syncdb:deploy' ::: '//packages/ts-stdx:deploy'
-status=0
-for d in apps/*/ packages/*/; do
-  # Data-only directories have no task file; never inherit the root test task.
-  [ -f "$d/mise.toml" ] || continue
-  echo "::: $d test :::"
-  (cd "$d" && mise run test) || status=1
-done
-exit "$status"
 """
 
 [tasks.fuzz]
-description = "Run every workspace project's `fuzz` task (fail-fast)."
-run = """
-for d in apps/*/ packages/*/; do
-  [ -f "$d/mise.toml" ] || continue
-  echo "::: $d fuzz :::"
-  (cd "$d" && mise run fuzz) || exit 1
-done
-"""
+description = "Run the workspace fuzz tasks."
+depends = ["//apps/...:fuzz", "//packages/...:fuzz"]
 
-# --- dev:all — run every workspace project's `run` task in parallel (dekit mprocs) ---
+# Build once before mprocs starts the watchers in separate mise processes.
 
 [tasks."run"]
+depends = ["//packages/components:deploy", "//packages/syncdb:deploy"]
 description = "Run every workspace project's `run` task in parallel (dekit mprocs)."
 run = """
-dekit mprocs --names 'syncdb,css,oxlint-config,web-component-utils,components,auth,golf,site,syncdb-server' \
-  'mise --cd packages/syncdb run run' \
-  'mise --cd packages/css run run' \
-  'mise --cd packages/oxlint-config run run' \
-  'mise --cd packages/web-component-utils run run' \
-  'mise --cd packages/components run run' \
-  'mise --cd apps/auth run run' \
-  'mise --cd apps/golf run run' \
-  'mise --cd apps/site run run' \
-  'mise --cd apps/syncdb-server run run'
+dekit mprocs --names 'stdx,syncdb,css,oxlint-config,web-component-utils,components,auth,golf,site,syncdb-server' \
+  'mise --cd packages/ts-stdx run --skip-deps run' \
+  'mise --cd packages/syncdb run --skip-deps run' \
+  'mise --cd packages/css run --skip-deps run' \
+  'mise --cd packages/oxlint-config run --skip-deps run' \
+  'mise --cd packages/web-component-utils run --skip-deps run' \
+  'mise --cd packages/components run --skip-deps run' \
+  'mise --cd apps/auth run --skip-deps run' \
+  'mise --cd apps/golf run --skip-deps run' \
+  'mise --cd apps/site run --skip-deps run' \
+  'mise --cd apps/syncdb-server run --skip-deps run'
 """
 
 # --- deploy:* — publish an app to the VPS ---
 [tasks."deploy:sync"]
 description = "Deploy sync (OCaml service)."
-dir = "apps/syncdb-server"
-run = "mise run deploy"
+depends = ["//apps/syncdb-server:deploy"]
 
 [tasks."deploy:auth"]
 description = "Deploy auth (Bun-compiled service)."
-dir = "apps/auth"
-run = "mise run deploy"
+depends = ["//apps/auth:deploy"]
 
 [tasks."deploy:site"]
 description = "Deploy site (Astro static)."
-dir = "apps/site"
-run = "mise run deploy"
+depends = ["//apps/site:deploy"]
 
 [tasks."deploy:golf"]
 description = "Deploy golf (PWA static)."
-dir = "apps/golf"
-run = "mise run deploy"
+depends = ["//apps/golf:deploy"]
 
 [tasks."deploy:alert-on-failure"]
+wait_for = ["bootstrap"]
 description = "Deploy alert-on-failure Resend env to VPS (no service restart)."
 run = "pnpm exec tsx vps/alert-on-failure/deploy.ts"
 
 [tasks."deploy:litestream"]
+wait_for = ["bootstrap"]
 description = "Deploy litestream config + env to VPS."
 run = "pnpm exec tsx vps/litestream/deploy.ts"
