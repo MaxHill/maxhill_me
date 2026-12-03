@@ -175,10 +175,10 @@ export class Sync {
 
   async sendSyncRequest(endpointUrl: string, request: SyncRequest): Promise<SyncResponse> {
     const doFetch = async (): Promise<Response> => {
-      const headers: Record<string, string> = { "Content-Type": "application/json" };
-      if (this.headersProvider) {
-        Object.assign(headers, await this.headersProvider());
-      }
+      const headers: Record<string, string> = {
+        "Content-Type": "application/json",
+        ...(await this.buildRequestHeaders()),
+      };
       return fetch(endpointUrl, {
         method: "POST",
         headers,
@@ -187,7 +187,7 @@ export class Sync {
     };
     try {
       let response = await doFetch();
-      if (response.status === 401 && this.onUnauthorized && (await this.onUnauthorized())) {
+      if (response.status === 401 && (await this.retryUnauthorized())) {
         response = await doFetch();
       }
       if (!response.ok) {
@@ -203,6 +203,20 @@ export class Sync {
       }
       throw error;
     }
+  }
+
+  async buildRequestHeaders(): Promise<Record<string, string>> {
+    if (!this.headersProvider) {
+      return {};
+    }
+    return this.headersProvider();
+  }
+
+  async retryUnauthorized(): Promise<boolean> {
+    if (!this.onUnauthorized) {
+      return false;
+    }
+    return this.onUnauthorized();
   }
 
   private validateReplyForRequest(response: SyncResponse, request: SyncRequest): void {

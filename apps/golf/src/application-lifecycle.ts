@@ -1,13 +1,7 @@
+import type { SyncSessionEvent, SyncSessionHandle } from "@maxhill/syncdb";
 import { authClient } from "./features/auth/auth-client";
-import { openDatabaseForUser, type DBInterface, DB_NAME } from "./db";
-import {
-  onLocalWrite,
-  onSchedule,
-  onUpstreamChange,
-  type StopHandle,
-} from "./sync-strategies";
+import { openDatabaseForUser, type DBInterface } from "./db";
 
-const SYNC_URL = import.meta.env.VITE_SYNC_URL || "http://localhost:3001/v3/sync";
 /** Safety-net pull when SSE is quiet. */
 const SYNC_INTERVAL_MS = 120_000;
 /** Trailing debounce after local writes before pushing. */
@@ -68,8 +62,7 @@ declare global {
   interface Window {
     __appDB?: DBInterface;
     __appDBPromise?: Promise<DBInterface>;
-    __appDBSyncStops?: StopHandle[];
-    __appDBSyncReset?: () => void;
+    __appDBSyncSession?: SyncSessionHandle;
   }
 }
 
@@ -82,7 +75,7 @@ class ApplicationLifecycleActor {
   private dbStatus: DbStatus = "idle";
   private dbError: string | null = null;
 
-  private syncStops: StopHandle[] | undefined;
+  private syncSession: SyncSessionHandle | undefined;
   private authEpoch = 0;
   private authHookRegistered = false;
   private authHookUnsubscribe: (() => void) | undefined;
@@ -92,14 +85,10 @@ class ApplicationLifecycleActor {
 
   private syncInFlight = false;
   private syncPending = false;
-  private pendingSyncReason: string | null = null;
   private syncRunning = false;
   private syncStatus: SyncStatus = "idle";
   private syncReason: string | null = null;
   private syncError: string | null = null;
-  private syncWaiters: Deferred<void>[] = [];
-  private activeSyncRunToken = 0;
-  private activeSyncRunPromise: Promise<void> | null = null;
   private teardownPromise: Promise<void> = Promise.resolve();
 
   private listeners: Set<LifecycleListener> = new Set();
@@ -195,12 +184,10 @@ class ApplicationLifecycleActor {
 
   async resetForTests(): Promise<void> {
     this.queue = [];
-    this.resolveSyncWaiters();
     await this.resetResources();
     await this.teardownPromise;
     this.syncInFlight = false;
     this.syncPending = false;
-    this.pendingSyncReason = null;
     this.syncStatus = "idle";
     this.syncReason = null;
     this.syncError = null;
@@ -374,177 +361,74 @@ class ApplicationLifecycleActor {
   }
 
   private startSyncStrategies(db: DBInterface): void {
-    this.stopSyncStrategies();
-
-    const requestSync = (reason: string): Promise<void> => this.requestSync(reason);
-
-    this.syncStops = [
-      onSchedule({ requestSync, intervalMs: SYNC_INTERVAL_MS }),
-      onLocalWrite({ db, requestSync, debounceMs: LOCAL_SYNC_DEBOUNCE_MS }),
-      onUpstreamChange({
-        db,
-        requestSync,
-        syncUrl: SYNC_URL,
-        dbName: DB_NAME,
-        getToken: () => authClient.getToken(),
-        onUnauthorized: async () => {
-          const token = await authClient.getToken({ forceRefresh: true });
-          if (token) {
-            return true;
-          }
-          await authClient.logout();
-          return false;
-        },
-      }),
-    ];
-
+    void this.stopSyncStrategies();
+    this.syncSession = db.startSyncSession({
+      schedule: { intervalMs: SYNC_INTERVAL_MS },
+      localChanges: { debounceMs: LOCAL_SYNC_DEBOUNCE_MS },
+      upstreamChanges: true,
+      onEvent: (event) => this.handleSyncEvent(event),
+    });
     this.syncRunning = true;
     this.emitSnapshot();
-    window.__appDBSyncStops = this.syncStops;
-    window.__appDBSyncReset = () => this.resetSyncCycle();
+    window.__appDBSyncSession = this.syncSession;
   }
 
-  private stopSyncStrategies(): Promise<void> | null {
-    if (this.syncStops) {
-      for (const handle of this.syncStops) {
-        handle.stop();
-      }
-      this.syncStops = undefined;
-      delete window.__appDBSyncStops;
-    }
-
+  private async stopSyncStrategies(): Promise<void> {
+    const session = this.syncSession;
+    this.syncSession = undefined;
     this.syncRunning = false;
-    const inFlight = this.resetSyncCycle();
-    delete window.__appDBSyncReset;
-    return inFlight;
-  }
-
-  private resetSyncCycle(): Promise<void> | null {
-    const inFlight = this.activeSyncRunPromise;
-    this.activeSyncRunToken += 1;
-    this.activeSyncRunPromise = null;
     this.syncInFlight = false;
     this.syncPending = false;
-    this.pendingSyncReason = null;
     this.syncStatus = "idle";
     this.syncReason = null;
     this.syncError = null;
-    this.resolveSyncWaiters();
+    delete window.__appDBSyncSession;
     this.emitSnapshot();
-    return inFlight;
+    await session?.stop();
   }
 
   private handleSyncRequested(reason: string, deferred?: Deferred<void>): void {
-    if (deferred) {
-      this.syncWaiters.push(deferred);
-    }
-
-    if (!this.db) {
+    const session = this.syncSession;
+    if (!session) {
       this.syncStatus = "skipped";
       this.syncReason = reason;
-      this.syncError = "no-db";
-      this.resolveSyncWaiters();
+      this.syncError = "no-sync-session";
       this.emitSnapshot();
+      deferred?.resolve();
       return;
     }
 
-    if (this.syncInFlight) {
-      this.syncPending = true;
-      this.pendingSyncReason = reason;
-      this.emitSnapshot();
+    session
+      .requestSync(reason)
+      .then(() => deferred?.resolve())
+      .catch((error) => deferred?.reject(error));
+  }
+
+  private handleSyncEvent(event: SyncSessionEvent): void {
+    if (!this.syncRunning || event.type !== "sync") {
       return;
     }
 
-    this.syncInFlight = true;
-    this.syncStatus = "in-flight";
-    this.syncReason = reason;
-    this.syncError = null;
+    this.syncInFlight = event.status === "in-flight";
+    this.syncPending = event.pending;
+    this.syncReason = event.reason;
+
+    if (event.status === "ok") {
+      this.syncStatus = "ok";
+      this.syncError = null;
+    } else if (event.status === "failed") {
+      this.syncStatus = "failed";
+      this.syncError = event.error ?? "unknown";
+    } else {
+      this.syncStatus = "in-flight";
+      this.syncError = null;
+    }
+
     this.emitSnapshot();
-
-    const runToken = this.activeSyncRunToken + 1;
-    this.activeSyncRunToken = runToken;
-    const runPromise = this.runSyncLoop(reason, runToken);
-    this.activeSyncRunPromise = runPromise;
-    void runPromise;
-  }
-
-  private async runSyncLoop(initialReason: string, runToken: number): Promise<void> {
-    let reason: string | null = initialReason;
-
-    try {
-      while (reason) {
-        if (this.activeSyncRunToken !== runToken) {
-          break;
-        }
-
-        const db = this.db;
-        if (!db) {
-          this.syncStatus = "skipped";
-          this.syncReason = reason;
-          this.syncError = "no-db";
-          break;
-        }
-
-        const token = await authClient.getToken();
-        if (this.activeSyncRunToken !== runToken) {
-          break;
-        }
-
-        if (!token) {
-          this.syncStatus = "skipped";
-          this.syncReason = reason;
-          this.syncError = "no-token";
-        } else {
-          try {
-            await db.sync();
-            if (this.activeSyncRunToken !== runToken) {
-              break;
-            }
-            this.syncStatus = "ok";
-            this.syncReason = reason;
-            this.syncError = null;
-          } catch (error) {
-            if (this.activeSyncRunToken !== runToken) {
-              break;
-            }
-            this.syncStatus = "failed";
-            this.syncReason = reason;
-            this.syncError = error instanceof Error ? error.message : String(error);
-            console.warn(`Sync failed (${reason})`, error);
-          }
-        }
-
-        this.emitSnapshot();
-
-        if (!this.syncPending) {
-          reason = null;
-          continue;
-        }
-
-        reason = this.pendingSyncReason ?? `${reason}-retry`;
-        this.syncPending = false;
-        this.pendingSyncReason = null;
-      }
-    } finally {
-      if (this.activeSyncRunToken === runToken) {
-        this.syncInFlight = false;
-        this.activeSyncRunPromise = null;
-        this.resolveSyncWaiters();
-        this.emitSnapshot();
-      }
-    }
-  }
-
-  private resolveSyncWaiters(): void {
-    const waiters = this.syncWaiters;
-    this.syncWaiters = [];
-    for (const waiter of waiters) {
-      waiter.resolve();
-    }
   }
 
   private async resetResources(): Promise<void> {
-    const inFlightSync = this.stopSyncStrategies();
+    const stopSync = this.stopSyncStrategies();
     const dbToClose = this.db;
 
     this.db = undefined;
@@ -561,8 +445,8 @@ class ApplicationLifecycleActor {
     this.teardownPromise = this.teardownPromise
       .catch(() => undefined)
       .then(async () => {
-        await inFlightSync?.catch((error) => {
-          console.warn("Failed waiting for in-flight sync during auth invalidation", error);
+        await stopSync.catch((error) => {
+          console.warn("Failed stopping sync session during auth invalidation", error);
         });
         await dbToClose.close().catch((error) => {
           console.warn("Failed to close DB instance during auth invalidation", error);

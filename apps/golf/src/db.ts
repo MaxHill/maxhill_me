@@ -73,11 +73,11 @@ function buildAndOpenDatabase(): Promise<DBInterface> {
       return { Authorization: `Bearer ${token}` };
     })
     .withOnUnauthorized(async () => {
-      const token = await authClient.getToken();
+      const token = await authClient.getToken({ forceRefresh: true });
       if (token) {
         return true;
       }
-      authClient.logout();
+      await authClient.logout();
       return false;
     })
     .build()

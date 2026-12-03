@@ -19,6 +19,7 @@ import {
   TableSubscriptions,
 } from "../tableSubscriptions.ts";
 import { assertValidDbName } from "../dbName.ts";
+import { SyncSession, SyncSessionHandle, SyncSessionOptions } from "./syncSession.ts";
 
 export class CRDTDatabase<TSchema extends DatabaseSchema = EmptySchema> {
   clientId: string;
@@ -33,6 +34,9 @@ export class CRDTDatabase<TSchema extends DatabaseSchema = EmptySchema> {
   private tableSubscriptions: TableSubscriptions;
 
   private tables: Map<string, Map<string, string[]>>;
+  private syncSession: SyncSession | null = null;
+  private closePromise: Promise<void> | null = null;
+  private isOpen = false;
 
   // Preserve the existing positional public API for callers.
   // eslint-disable-next-line max-params
@@ -63,6 +67,7 @@ export class CRDTDatabase<TSchema extends DatabaseSchema = EmptySchema> {
   async open(): Promise<CRDTDatabase<TSchema>> {
     await this.lifecycle.open(this.localDatabaseName);
     await this.loadClientState();
+    this.isOpen = true;
     return this;
   }
 
@@ -163,7 +168,46 @@ export class CRDTDatabase<TSchema extends DatabaseSchema = EmptySchema> {
     }
   }
 
+  startSyncSession(options: SyncSessionOptions): SyncSessionHandle {
+    if (!this.isOpen) {
+      throw new Error("Database must be open before starting sync session");
+    }
+    if (this.syncSession) {
+      throw new Error("Sync session already running");
+    }
+    if (!this.syncRemote) {
+      throw new Error("Sync remote is not configured");
+    }
+
+    const session = new SyncSession(this, this.syncManager, this.syncRemote, this.dbName, options);
+    this.syncSession = session;
+    session.start();
+
+    return {
+      requestSync: (reason?: string) => session.requestSync(reason),
+      stop: async () => {
+        if (this.syncSession !== session) {
+          return;
+        }
+        this.syncSession = null;
+        await session.stop();
+      },
+    };
+  }
+
   async close(): Promise<void> {
-    this.lifecycle.close();
+    if (this.closePromise) {
+      return this.closePromise;
+    }
+    this.closePromise = (async () => {
+      const activeSession = this.syncSession;
+      this.syncSession = null;
+      if (activeSession) {
+        await activeSession.stop();
+      }
+      this.isOpen = false;
+      this.lifecycle.close();
+    })();
+    return this.closePromise;
   }
 }
