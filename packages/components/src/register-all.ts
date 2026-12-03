@@ -15,12 +15,14 @@ import MOption from "./m-option";
 import MPopoverMenu from "./m-popover-menu";
 import MEmptyState from "./m-empty-state";
 import MBgPattern from "./m-bg-pattern";
+import MButton from "./m-button";
 
 export function registerAll() {
   MCard.define();
   MCopyButton.define();
   MFitText.define();
   MBgPattern.define();
+  MButton.define();
 
   MTabList.define();
   MTab.define();

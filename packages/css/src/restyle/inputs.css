@@ -105,7 +105,8 @@
       color: var(--_button-text-hover);
     }
 
-    &:active {
+    &:active,
+    &.button[data-pressed] {
       background: var(--_button-fill-active);
       border-color: var(--_button-stroke-active);
       color: var(--_button-text-active);
