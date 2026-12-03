@@ -4,6 +4,14 @@ import { html, render } from "lit-html";
 import { createRef, "ref" as reference } from "lit-html/directives/ref.js";
 import { asyncAppend } from "lit-html/directives/async-append.js";
 import { globalStyleSheet } from "../../../../styles/global-styles";
+import {
+  baseLayout,
+  baseLayoutStyleSheet,
+} from "../../../shared/templates/base-layout";
+import {
+  applicationPage,
+  applicationPageStyleSheet,
+} from "../../../shared/templates/application-page";
 import { get_DB } from "../../../../db.ts";
 import {
   LagPuttingGame,
@@ -35,7 +43,12 @@ export class MLagPuttingListingPage extends MElement {
   constructor() {
     super();
     this.attachShadow({ mode: "open" });
-    this.shadowRoot!.adoptedStyleSheets = [globalStyleSheet, baseStyleSheet];
+    this.shadowRoot!.adoptedStyleSheets = [
+      globalStyleSheet,
+      baseLayoutStyleSheet,
+      applicationPageStyleSheet,
+      baseStyleSheet,
+    ];
   }
 
   async connectedCallback() {
@@ -237,50 +250,52 @@ export class MLagPuttingListingPage extends MElement {
     const games = this.lagPuttingGameService.queryGamesNewestFirst();
 
     render(
-      html`
-        <div class="page-header">
-          <h1>Lag Putting</h1>
-        </div>
+      baseLayout({
+        content: applicationPage({
+          title: "Lag Putting",
+          content: html`
+            <div class="actions-bar">
+              <button
+                type="button"
+                class="button"
+                @click=${this.handleOpenCreateDialog}
+              >
+                New round
+              </button>
+              <a href="/lag-putting/regler" class="button" data-variant="secondary">
+                Rules
+              </a>
+            </div>
 
-        <div class="actions-bar">
-          <button
-            type="button"
-            class="button"
-            @click="${this.handleOpenCreateDialog}"
-          >
-            New round
-          </button>
-          <a href="/lag-putting/regler" class="button" data-variant="secondary"
-            >Rules</a
-          >
-        </div>
-
-        ${this.renderCreateDialog()} ${this.renderEditDialog()}
-        ${
-          this.hasGames
-            ? html`
-                <div class="game-list">
-                  ${asyncAppend(games, (game) =>
-                    this.renderGameRow(game as LagPuttingGame))}                </div>
-              `
-            : html`
-                <m-empty-state
-                  title="$ lag-putting --list"
-                  message=${"No rounds yet. Start your first lag putting round " +
-                    "to track progress over time."}
-                >
-                  <button
-                    slot="action"
-                    type="button"
-                    class="button"
-                    @click=${this.handleOpenCreateDialog}
-                  >
-                    New round
-                  </button>
-                </m-empty-state>
-              `
-        }
-      `,
+            ${this.renderCreateDialog()} ${this.renderEditDialog()}
+            ${
+              this.hasGames
+                ? html`
+                    <div class="game-list">
+                      ${asyncAppend(games, (game) =>
+                        this.renderGameRow(game as LagPuttingGame))}
+                    </div>
+                  `
+                : html`
+                    <m-empty-state
+                      title="$ lag-putting --list"
+                      message=${"No rounds yet. Start your first lag putting round " +
+                        "to track progress over time."}
+                    >
+                      <button
+                        slot="action"
+                        type="button"
+                        class="button"
+                        @click=${this.handleOpenCreateDialog}
+                      >
+                        New round
+                      </button>
+                    </m-empty-state>
+                  `
+            }
+          `,
+        }),
+      }),
       this.shadowRoot!,
     );
   }

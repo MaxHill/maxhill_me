@@ -7,6 +7,10 @@ import { authClient } from "../../auth/auth-client";
 import { UserSettingsService } from "../../user-settings/user-settings-service";
 import { get_DB } from "../../../db";
 import { renderSyncBanner } from "../../user-settings/sync-banner";
+import {
+  baseLayout,
+  baseLayoutStyleSheet,
+} from "../../shared/templates/base-layout";
 
 const baseStyleSheet = new CSSStyleSheet();
 baseStyleSheet.replaceSync(styles);
@@ -30,7 +34,11 @@ export class MLandingPage extends MElement {
   constructor() {
     super();
     this.attachShadow({ mode: "open" });
-    this.shadowRoot!.adoptedStyleSheets = [globalStyleSheet, baseStyleSheet];
+    this.shadowRoot!.adoptedStyleSheets = [
+      globalStyleSheet,
+      baseLayoutStyleSheet,
+      baseStyleSheet,
+    ];
   }
 
   connectedCallback() {
@@ -84,7 +92,8 @@ export class MLandingPage extends MElement {
 
   private render() {
     render(
-      html`
+      baseLayout({
+        content: html`
         <div class="page-container">
           ${renderSyncBanner({
             visible: this.showBanner,
@@ -136,6 +145,7 @@ export class MLandingPage extends MElement {
           </section>
         </div>
       `,
+      }),
       this.shadowRoot!,
     );
   }

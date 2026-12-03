@@ -3,7 +3,7 @@
 }
 
 .page-container {
-  padding: var(--body-margin);
+  padding: 0 var(--body-margin) var(--body-margin);
   display: grid;
   gap: var(--size-5);
   max-width: 72rem;
@@ -13,7 +13,7 @@
 .hero {
   display: grid;
   gap: var(--size-2);
-  padding-block-start: var(--size-2);
+  padding-block-start: 0;
 }
 
 .eyebrow {

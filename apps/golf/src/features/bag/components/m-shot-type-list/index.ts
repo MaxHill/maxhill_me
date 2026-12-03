@@ -1,6 +1,7 @@
 import { MElement, BindAttribute } from "@maxhill/web-component-utils";
 import styles from "./index.css?inline";
 import { html, render } from "lit-html";
+import { createRef, "ref" as reference } from "lit-html/directives/ref.js";
 import { get_DB } from "../../../../db";
 import { ShotType, ShotTypeService } from "../../shot-type-service";
 import { globalStyleSheet } from "../../../../styles/global-styles";
@@ -26,6 +27,7 @@ export class MShotTypeList extends MElement {
   private shot_type_repository!: ShotTypeService;
   private shotTypes: ShotType[] = [];
   private unsubscribe!: () => void;
+  private createDialogRef = createRef<HTMLDialogElement>();
 
   constructor() {
     super();
@@ -48,6 +50,28 @@ export class MShotTypeList extends MElement {
     this.unsubscribe?.();
   }
 
+  private openCreateDialog = () => {
+    this.createDialogRef.value?.showModal();
+  };
+
+  private closeCreateDialog = () => {
+    this.createDialogRef.value?.close();
+  };
+
+  private renderCreateDialog() {
+    return html`<dialog
+      ${reference(this.createDialogRef)}
+      class="create-shot-type-dialog"
+      aria-label="Create new shot type"
+    >
+      <m-shot-type-form
+        inline
+        @shot-type-created=${this.closeCreateDialog}
+        @cancel=${this.closeCreateDialog}
+      ></m-shot-type-form>
+    </dialog>`;
+  }
+
   private async renderComponent() {
     this.shotTypes = [];
     for await (const shotType of this.shot_type_repository.table.query()) {
@@ -58,7 +82,7 @@ export class MShotTypeList extends MElement {
 
     render(html`
       <div class="shot-type-container">
-        <h2 class="h1">Shot Types</h2>
+        <h2 class="section-heading h2 ff-display">Shot Types</h2>
         ${this.shotTypes.length > 0 ? html`
           <div class="shot-types" role="list" aria-label="List of shot types">
             ${this.shotTypes.map(shotType => {
@@ -81,15 +105,15 @@ export class MShotTypeList extends MElement {
               </m-card>
             `})}
             ${this.interactive ? html`
-              <a
-                href="/bag/shot-type/add"
+              <button
+                type="button"
                 class="button create-shot-type-button"
                 data-variant="secondary"
                 data-margin="bs-2"
-                aria-label="Create new shot type"
+                @click=${this.openCreateDialog}
               >
                 + Create New Shot Type
-              </a>
+              </button>
             ` : null}
           </div>
         ` : html`
@@ -98,9 +122,17 @@ export class MShotTypeList extends MElement {
             message=${"No shot types configured. Add shot types to " +
                     "categorize different ways you can hit each club."}
           >
-            <a slot="action" href="/bag/shot-type/add">+ Add Shot Type</a>
+            <button
+              slot="action"
+              type="button"
+              class="button"
+              @click=${this.openCreateDialog}
+            >
+              + Add Shot Type
+            </button>
           </m-empty-state>
         `}
+        ${this.interactive ? this.renderCreateDialog() : null}
       </div>
     `, this.shadowRoot!);
   }

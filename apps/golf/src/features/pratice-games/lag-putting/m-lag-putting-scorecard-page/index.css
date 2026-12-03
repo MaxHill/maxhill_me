@@ -5,34 +5,30 @@
   overflow: hidden;
 }
 
+.base-layout,
+.base-layout-content {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.base-layout-content {
+  padding-block-start: 0;
+}
+
+.base-layout-submenu {
+  padding-block-end: 0;
+}
+
 /* ---- Header ---- */
 
-.page-header {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  padding-inline: var(--body-margin);
-  padding-block: var(--size-2) var(--size-1);
-}
-
-.back-link {
-  font: var(--p2);
-  font-family: var(--ff-display);
-  text-transform: uppercase;
-  color: var(--color-text-softer);
-  text-decoration: none;
-  letter-spacing: 0.05em;
-}
-
-.back-link:hover,
-.back-link:focus-visible {
-  color: var(--color-text);
-}
-
+.scorecard-breadcrumb-separator,
 .round-date {
   font: var(--p2);
   color: var(--color-text-softer);
 }
+
 
 /* ---- HUD ---- */
 
@@ -41,12 +37,12 @@
   grid-template-columns: 1fr 1fr 1fr;
   gap: 1px;
   background: var(--color-stroke);
-  border-block: 1px solid var(--color-stroke);
+  border-block-end: 1px solid var(--color-stroke);
 }
 
 .hud-cell {
   background: var(--color-background);
-  padding: var(--size-2) var(--size-2);
+  padding: var(--size-1) var(--size-2) var(--size-2);
   text-align: center;
 }
 

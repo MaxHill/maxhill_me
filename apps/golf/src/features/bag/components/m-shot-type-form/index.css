@@ -10,6 +10,10 @@
     color: var(--color-text);
 }
 
+.form--page {
+    padding-block-start: 0;
+}
+
 .form-actions {
     display: flex;
     gap: var(--size-2);

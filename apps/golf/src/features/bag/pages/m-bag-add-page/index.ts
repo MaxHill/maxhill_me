@@ -1,8 +1,11 @@
 import { MElement } from "@maxhill/web-component-utils";
 import styles from "./index.css?inline";
 import { globalStyleSheet } from "../../../../styles/global-styles";
+import {
+  baseLayout,
+  baseLayoutStyleSheet,
+} from "../../../shared/templates/base-layout";
 import { html, render } from "lit-html";
-import "@maxhill/components/m-fit-text";
 import "../../components/m-club-list";
 import "../../components/m-club-form";
 
@@ -22,7 +25,11 @@ export class MBagAddPage extends MElement {
   constructor() {
     super();
     this.attachShadow({ mode: "open" });
-    this.shadowRoot!.adoptedStyleSheets = [globalStyleSheet, baseStyleSheet];
+    this.shadowRoot!.adoptedStyleSheets = [
+      globalStyleSheet,
+      baseLayoutStyleSheet,
+      baseStyleSheet,
+    ];
   }
 
   connectedCallback() {
@@ -31,13 +38,18 @@ export class MBagAddPage extends MElement {
 
   private render() {
     render(
-      html`
+      baseLayout({
+        submenu: html`
+          <a href="/bag">← Back to Bag</a>
+          <span class="base-layout-title">Bag</span>
+        `,
+        content: html`
         <div class="page-container">
-          <m-fit-text font-display class="title">Hardware</m-fit-text>
           <m-club-list interactive class="club-list"></m-club-list>
           <m-club-form class="form"></m-club-form>
         </div>
       `,
+      }),
       this.shadowRoot!,
     );
   }

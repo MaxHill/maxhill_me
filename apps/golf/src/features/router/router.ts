@@ -4,8 +4,17 @@ import "../pratice-games/lag-putting/m-lag-putting-rules-page";
 import "../landing/m-landing-page";
 import { html, render, type TemplateResult } from "lit-html";
 import { authClient } from "../auth/auth-client";
+import {
+  baseLayout,
+  baseLayoutStyleSheet,
+} from "../shared/templates/base-layout";
 
 type RouteResult = TemplateResult;
+
+document.adoptedStyleSheets = [
+  ...document.adoptedStyleSheets,
+  baseLayoutStyleSheet,
+];
 
 const routes = [
   {
@@ -80,71 +89,72 @@ const routes = [
     path: "/bag/club/add",
     action: () => {
       document.title = "Add Club - Golf Bag Tracker";
-      return html`
-        <div class="stack" data-gap="4">
-          <m-club-form></m-club-form>
-          <a href="/" aria-label="Go back to home page">Back</a>
-        </div>
-      `;
+      return baseLayout({
+        submenu: html`<a href="/bag" aria-label="Go back to bag page">← Back to Bag</a>`,
+        content: html`
+          <div class="stack" data-gap="4">
+            <m-club-form></m-club-form>
+          </div>
+        `,
+      });
     },
   },
   {
     path: "/bag/club/:key/edit",
     action: (context: RouteContext) => {
       document.title = `Edit Club - Golf Bag Tracker`;
-      return html`
-        <div class="stack" data-gap="4">
-          <m-club-form club-key="${context["params"].key}"></m-club-form>
-          <a href="/" aria-label="Go back to home page">Back</a>
-        </div>
-      `;
+      return baseLayout({
+        submenu: html`<a href="/bag" aria-label="Go back to bag page">← Back to Bag</a>`,
+        content: html`
+          <div class="stack" data-gap="4">
+            <m-club-form club-key="${context["params"].key}"></m-club-form>
+          </div>
+        `,
+      });
     },
   },
   {
+    // Keep old links working, but create shot types from the Bag list dialog.
     path: "/bag/shot-type/add",
     action: () => {
-      document.title = "Add Shot Type - Golf Bag Tracker";
-      return html`
-        <div
-          class="stack"
-          data-gap="4"
-          style="max-width: var(--size-content-3);"
-        >
-          <m-shot-type-form></m-shot-type-form>
-          <a href="/bag" aria-label="Go back to bag page">Back</a>
-        </div>
-      `;
+      document.title = "Golf Bag Tracker";
+      window.history.replaceState({}, "", "/bag");
+      return html`<m-bag-list-page></m-bag-list-page>`;
     },
   },
   {
     path: "/bag/shot-type/edit/:key",
     action: (context: RouteContext) => {
       document.title = "Edit Shot Type - Golf Bag Tracker";
-      return html`
-        <div
-          class="stack"
-          data-gap="4"
-          style="max-width: var(--size-content-3);"
-        >
-          <m-shot-type-form
-            shot-type-key="${context["params"].key}"
-          ></m-shot-type-form>
-          <a href="/bag" aria-label="Go back to bag page">Back</a>
-        </div>
-      `;
+      return baseLayout({
+        submenu: html`<a href="/bag" aria-label="Go back to bag page">← Back to Bag</a>`,
+        content: html`
+          <div
+            class="stack"
+            data-gap="4"
+            style="max-width: var(--size-content-3);"
+          >
+            <m-shot-type-form
+              shot-type-key="${context["params"].key}"
+            ></m-shot-type-form>
+          </div>
+        `,
+      });
     },
   },
   {
     path: "/404",
     action: () => {
       document.title = "404 Not Found - Golf Bag Tracker";
-      return html`
-        <div class="stack" data-gap="4">
-          <h1>404 - Page Not Found</h1>
-          <p>The page you're looking for doesn't exist.</p>
-          <a href="/" aria-label="Go back to home page">Back to Home</a>
-        </div>
-      `;
+      return baseLayout({
+        submenu: html`<a href="/" aria-label="Go back to home page">← Back to Home</a>`,
+        content: html`
+          <div class="stack" data-gap="4">
+            <h1>404 - Page Not Found</h1>
+            <p>The page you're looking for doesn't exist.</p>
+          </div>
+        `,
+      });
     },
   },
 ];

@@ -3,6 +3,10 @@ import styles from "./index.css?inline";
 import { html, render } from "lit-html";
 import { createRef, "ref" as reference } from "lit-html/directives/ref.js";
 import { globalStyleSheet } from "../../../../styles/global-styles";
+import {
+  baseLayout,
+  baseLayoutStyleSheet,
+} from "../../../shared/templates/base-layout";
 import { get_DB } from "../../../../db";
 import { LagPuttingGameService } from "../lag-putting-service";
 import type { LagPuttingGame, PuttResult } from "../lag-putting-service";
@@ -33,7 +37,11 @@ export class MLagPuttingScorecardPage extends MElement {
   constructor() {
     super();
     this.attachShadow({ mode: "open" });
-    this.shadowRoot!.adoptedStyleSheets = [globalStyleSheet, baseStyleSheet];
+    this.shadowRoot!.adoptedStyleSheets = [
+      globalStyleSheet,
+      baseLayoutStyleSheet,
+      baseStyleSheet,
+    ];
   }
 
   async connectedCallback() {
@@ -365,14 +373,14 @@ export class MLagPuttingScorecardPage extends MElement {
     const game = this.currentGame;
 
     render(
-      html`
-        <div class="page-header">
-          <a href="/lag-putting" class="back-link">← All rounds</a>
-          <span class="round-date"
-            >${this.formatRoundDate(game.createdAt)}</span
-          >
-        </div>
-
+      baseLayout({
+        submenu: html`
+          <a href="/lag-putting">← All rounds</a>
+          <span class="base-layout-title">Lag Putting</span>
+          <span class="scorecard-breadcrumb-separator" aria-hidden="true">/</span>
+          <span class="round-date">${this.formatRoundDate(game.createdAt)}</span>
+        `,
+        content: html`
         ${this.renderScores(game)}
 
         <nav
@@ -422,6 +430,7 @@ export class MLagPuttingScorecardPage extends MElement {
           })}
         </div>
       `,
+      }),
       this.shadowRoot!,
     );
   }

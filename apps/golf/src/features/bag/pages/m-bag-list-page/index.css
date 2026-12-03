@@ -4,15 +4,9 @@
 
 .page-container {
   display: grid;
-  grid-template-rows: auto 1fr;
+  grid-template-rows: 1fr;
   min-height: 100vh;
   width: 100%;
-}
-
-.title {
-  padding: var(--body-margin);
-  margin-bottom: var(--size-6);
-  --max-font-size: 4rem;
 }
 
 .content {
