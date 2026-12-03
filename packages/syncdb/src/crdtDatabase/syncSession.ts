@@ -1,11 +1,11 @@
 import { assertValidDbName } from "../dbName.ts";
-import { Sync } from "../sync/index.ts";
+import { MissingSyncCredentialsError, Sync } from "../sync/index.ts";
 import type { SubscriptionCallbackHandler } from "../tableSubscriptions.ts";
 
 export type SyncSessionEvent =
   | {
       type: "sync";
-      status: "in-flight" | "ok" | "failed";
+      status: "in-flight" | "ok" | "failed" | "skipped";
       reason: string;
       pending: boolean;
       error?: string;
@@ -29,7 +29,6 @@ type SyncDriver = {
   subscribe: (handler: SubscriptionCallbackHandler, source: "local") => () => void;
   clientId: string;
 };
-
 export class SyncSession {
   private syncInFlight = false;
   private syncAgain = false;
@@ -145,8 +144,26 @@ export class SyncSession {
         reason: currentReason,
         pending: this.syncAgain,
       });
+      const providedHeaders = await this.syncManager.buildRequestHeaders();
+      if (providedHeaders === null) {
+        this.options.onEvent?.({
+          type: "sync",
+          status: "skipped",
+          reason: currentReason,
+          pending: false,
+          error: "missing-credentials",
+        });
+        this.syncAgain = false;
+        this.pendingReason = null;
+        reason = null;
+        continue;
+      }
+
       try {
         await this.driver.sync();
+        if (this.stopped) {
+          return;
+        }
         this.options.onEvent?.({
           type: "sync",
           status: "ok",
@@ -154,6 +171,9 @@ export class SyncSession {
           pending: this.syncAgain,
         });
       } catch (error) {
+        if (this.stopped) {
+          return;
+        }
         const message = error instanceof Error ? error.message : String(error);
         this.options.onEvent?.({
           type: "sync",
@@ -186,6 +206,17 @@ export class SyncSession {
       } catch (error) {
         if (signal.aborted) {
           return;
+        }
+        if (error instanceof MissingSyncCredentialsError) {
+          this.options.onEvent?.({
+            type: "sync",
+            status: "skipped",
+            reason: "upstream-connect",
+            pending: false,
+            error: "missing-credentials",
+          });
+          await sleep(reconnectDelayMs, signal);
+          continue;
         }
         const status = (error as { status?: number }).status;
         if (status === 401 || status === 403) {
@@ -223,9 +254,14 @@ export class SyncSession {
   }
 
   private async openUpstreamStream(url: string, signal: AbortSignal): Promise<void> {
+    const providedHeaders = await this.syncManager.buildRequestHeaders();
+    if (providedHeaders === null) {
+      throw new MissingSyncCredentialsError();
+    }
+
     const headers: Record<string, string> = {
       Accept: "text/event-stream",
-      ...(await this.syncManager.buildRequestHeaders()),
+      ...providedHeaders,
     };
 
     const response = await fetch(url, {

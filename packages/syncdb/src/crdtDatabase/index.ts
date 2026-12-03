@@ -9,7 +9,7 @@ import { OperationLog } from "../indexeddb/operationLog.ts";
 import { RowStore } from "../indexeddb/rowStore.ts";
 import { LWWField, ROW_KEY } from "../crdt.ts";
 import { PersistedLogicalClock } from "../persistedLogicalClock.ts";
-import { Sync, SyncResponse } from "../sync/index.ts";
+import { MissingSyncCredentialsError, Sync, SyncResponse } from "../sync/index.ts";
 import { promisifyIDBRequest } from "../utils.ts";
 import { Table } from "../table.ts";
 import { DatabaseSchema, EmptySchema } from "../types.ts";
@@ -138,18 +138,29 @@ export class CRDTDatabase<TSchema extends DatabaseSchema = EmptySchema> {
   }
 
   async sync(response?: SyncResponse): Promise<void> {
+    await this.syncInternal(response);
+  }
+
+  private async syncInternal(response?: SyncResponse): Promise<"ok" | "skipped"> {
     // To be able to more easily test this method we take an optional response
     if (!response) {
       const tx = this.lifecycle.transaction([CLIENT_STATE_STORE, OPERATIONS_STORE]);
       const syncRequest = await this.syncManager.createSyncRequest(tx, this.dbName);
 
-      response = await this.syncManager.sendSyncRequest(this.syncRemote, syncRequest);
+      try {
+        response = await this.syncManager.sendSyncRequest(this.syncRemote, syncRequest);
+      } catch (error) {
+        if (error instanceof MissingSyncCredentialsError) {
+          return "skipped";
+        }
+        throw error;
+      }
     }
 
     const responseIsValid = await this.syncManager.validateResponseHash(response);
     if (!responseIsValid) {
       console.warn("Dropping invalid sync response without crashing the client.");
-      return;
+      return "ok";
     }
 
     const writeTx = this.lifecycle.transaction(
@@ -166,6 +177,7 @@ export class CRDTDatabase<TSchema extends DatabaseSchema = EmptySchema> {
     for (const table of changedTables) {
       this.tableSubscriptions.notify(table, "remote");
     }
+    return "ok";
   }
 
   startSyncSession(options: SyncSessionOptions): SyncSessionHandle {

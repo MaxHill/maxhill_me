@@ -49,8 +49,15 @@ export interface SyncResponse {
   operations: CRDTOperation[];
 }
 
-export type SyncHeadersProvider = () => Promise<Record<string, string>>;
+export type SyncHeadersProvider = () => Promise<Record<string, string> | null>;
 export type OnUnauthorizedHandler = () => Promise<boolean>;
+
+export class MissingSyncCredentialsError extends Error {
+  constructor() {
+    super("Sync credentials are unavailable");
+    this.name = "MissingSyncCredentialsError";
+  }
+}
 
 async function readServerError(response: Response): Promise<Error> {
   let data: unknown;
@@ -175,9 +182,13 @@ export class Sync {
 
   async sendSyncRequest(endpointUrl: string, request: SyncRequest): Promise<SyncResponse> {
     const doFetch = async (): Promise<Response> => {
+      const providedHeaders = await this.buildRequestHeaders();
+      if (providedHeaders === null) {
+        throw new MissingSyncCredentialsError();
+      }
       const headers: Record<string, string> = {
         "Content-Type": "application/json",
-        ...(await this.buildRequestHeaders()),
+        ...providedHeaders,
       };
       return fetch(endpointUrl, {
         method: "POST",
@@ -205,7 +216,7 @@ export class Sync {
     }
   }
 
-  async buildRequestHeaders(): Promise<Record<string, string>> {
+  async buildRequestHeaders(): Promise<Record<string, string> | null> {
     if (!this.headersProvider) {
       return {};
     }

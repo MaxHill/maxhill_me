@@ -118,6 +118,129 @@ describe("sync session", () => {
     expect(syncCalls).toBeGreaterThan(1);
   });
 
+  it("skips sync + upstream network requests when credentials are unavailable", async () => {
+    const dbName = `sync-session-${crypto.randomUUID()}`;
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    const events: Array<{ type: string; status: string }> = [];
+
+    const db = await newDatabase(dbName)
+      .withSyncRemote("http://example.test/v3/sync")
+      .withSyncHeaders(async () => null)
+      .addTable("users", {})
+      .build()
+      .open();
+
+    const session = db.startSyncSession({
+      schedule: { intervalMs: 100_000, startupDelayMs: 100_000 },
+      localChanges: false,
+      upstreamChanges: true,
+      onEvent: (event) => {
+        if (event.type === "sync") {
+          events.push({ type: event.type, status: event.status });
+        }
+      },
+    });
+
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    await session.stop();
+    await db.close();
+
+    expect(fetchSpy).toHaveBeenCalledTimes(0);
+    expect(events.some((event) => event.status === "skipped")).to.equal(true);
+  });
+
+  it("allows explicit anonymous headers {} for POST and SSE", async () => {
+    const dbName = `sync-session-${crypto.randomUUID()}`;
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
+      if (init?.method === "POST") {
+        return new Response(
+          JSON.stringify({
+            protocolVersion: 3,
+            clientId: "client-test",
+            baseServerVersion: 0,
+            latestServerVersion: 0,
+            lastMutationID: 0,
+            responseHash: "hash",
+            operations: [],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+
+      return new Response(
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.close();
+          },
+        }),
+        { status: 200, headers: { "Content-Type": "text/event-stream" } },
+      );
+    });
+
+    const db = await newDatabase(dbName)
+      .withSyncRemote("http://example.test/v3/sync")
+      .withClientId("client-test")
+      .withSyncHeaders(async () => ({}))
+      .addTable("users", {})
+      .build()
+      .open();
+
+    const session = db.startSyncSession({
+      schedule: { intervalMs: 100_000, startupDelayMs: 100_000 },
+      localChanges: false,
+      upstreamChanges: true,
+    });
+
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    await session.stop();
+    await db.close();
+
+    const methods = fetchSpy.mock.calls.map((call) => call[1]?.method);
+    expect(methods).to.include("POST");
+    expect(methods).to.include("GET");
+  });
+
+  it("does not emit stale terminal sync events after stop", async () => {
+    const dbName = `sync-session-${crypto.randomUUID()}`;
+    const db = await newDatabase(dbName)
+      .withSyncRemote("http://example.test/v3/sync")
+      .addTable("users", {})
+      .build()
+      .open();
+
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+
+    db.sync = (async () => {
+      await gate;
+    }) as typeof db.sync;
+
+    const statuses: string[] = [];
+    const session = db.startSyncSession({
+      schedule: { intervalMs: 100_000, startupDelayMs: 100_000 },
+      localChanges: false,
+      upstreamChanges: false,
+      onEvent: (event) => {
+        if (event.type === "sync") {
+          statuses.push(event.status);
+        }
+      },
+    });
+
+    const syncRequest = session.requestSync("manual");
+    await Promise.resolve();
+    const stopPromise = session.stop();
+    release();
+    await stopPromise;
+    await syncRequest;
+    await db.close();
+
+    const terminalStatuses = statuses.filter((status) => status === "ok" || status === "failed");
+    expect(terminalStatuses).toEqual([]);
+  });
+
   it("retries close safely while sync is in flight", async () => {
     const dbName = `sync-session-${crypto.randomUUID()}`;
     const db = await newDatabase(dbName)

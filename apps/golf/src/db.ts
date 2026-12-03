@@ -68,7 +68,7 @@ function buildAndOpenDatabase(): Promise<DBInterface> {
     .withSyncHeaders(async () => {
       const token = await authClient.getToken();
       if (!token) {
-        return {};
+        return null;
       }
       return { Authorization: `Bearer ${token}` };
     })

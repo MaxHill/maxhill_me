@@ -419,6 +419,9 @@ class ApplicationLifecycleActor {
     } else if (event.status === "failed") {
       this.syncStatus = "failed";
       this.syncError = event.error ?? "unknown";
+    } else if (event.status === "skipped") {
+      this.syncStatus = "skipped";
+      this.syncError = event.error ?? "missing-credentials";
     } else {
       this.syncStatus = "in-flight";
       this.syncError = null;
