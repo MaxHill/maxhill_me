@@ -381,8 +381,7 @@ export class MClubForm extends MElement {
           part="form"
         >
           <div class="form-header">
-            <h2 class="h1" part="title">${heading}</h2>
-            <a href="/bag" class="close-link" aria-label="Close form">×</a>
+            <h2 class="section-heading h2 ff-display" part="title">${heading}</h2>
           </div>
           ${this.renderMainInputs()}
           ${this.renderShotTypes(selectedShotTypeKeys)}

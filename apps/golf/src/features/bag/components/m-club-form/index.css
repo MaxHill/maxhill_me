@@ -57,28 +57,14 @@
 }
 
 .form-header {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: var(--size-3);
-  align-items: start;
+  display: block;
 }
 
 .form-header h2 {
   margin: 0;
-  font: var(--h1);
-}
-
-.close-link {
-  font-size: 2rem;
-  font-family: var(--ff-body);
-  color: var(--color-text-muted);
-  text-decoration: none;
-  line-height: 1;
-  padding: 0;
-}
-
-.close-link:hover {
-  color: var(--color-text);
+  font: var(--h2);
+  font-family: var(--ff-display);
+  font-weight: 700;
 }
 
 .form > div {

@@ -100,8 +100,8 @@ export class MClubList extends MElement {
   private render() {
     render(
       html`
-        <div>
-          <h2 class="h1">Clubs</h2>
+        <div class="club-list-container">
+          <h2 class="section-heading h2 ff-display">Clubs</h2>
           ${
             this.clubs.length > 0
               ? html`

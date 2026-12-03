@@ -2,6 +2,10 @@ import { MElement } from "@maxhill/web-component-utils";
 import styles from "./index.css?inline";
 import { html, render } from "lit-html";
 import { globalStyleSheet } from "../../../../styles/global-styles";
+import {
+  baseLayout,
+  baseLayoutStyleSheet,
+} from "../../../shared/templates/base-layout";
 import { LagPuttingGameMetadata } from "../lag-putting-service";
 
 const baseStyleSheet = new CSSStyleSheet();
@@ -19,7 +23,11 @@ export class MLagPuttingRulesPage extends MElement {
   constructor() {
     super();
     this.attachShadow({ mode: "open" });
-    this.shadowRoot!.adoptedStyleSheets = [globalStyleSheet, baseStyleSheet];
+    this.shadowRoot!.adoptedStyleSheets = [
+      globalStyleSheet,
+      baseLayoutStyleSheet,
+      baseStyleSheet,
+    ];
   }
 
   connectedCallback() {
@@ -159,11 +167,12 @@ export class MLagPuttingRulesPage extends MElement {
 
   private render() {
     render(
-      html`
-        <div class="page-header">
-          <a href="/lag-putting" class="back-link">&larr; Back</a>
-        </div>
-
+      baseLayout({
+        submenu: html`
+          <a href="/lag-putting">← Back to Lag Putting</a>
+          <span class="base-layout-title">Lag Putting</span>
+        `,
+        content: html`
         <div class="rules-content">
           <h1>Lag Putting Test</h1>
           <p class="source">
@@ -216,6 +225,7 @@ export class MLagPuttingRulesPage extends MElement {
           ${this.renderScoring()} ${this.renderBenchmarks()}
         </div>
       `,
+      }),
       this.shadowRoot!,
     );
   }

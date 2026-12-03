@@ -3,25 +3,6 @@
   padding-block-end: var(--size-fluid-4);
 }
 
-.page-header {
-  padding-inline: var(--body-margin);
-  padding-block: var(--size-2) var(--size-1);
-}
-
-.back-link {
-  font: var(--p2);
-  font-family: var(--ff-display);
-  text-transform: uppercase;
-  color: var(--color-text-softer);
-  text-decoration: none;
-  letter-spacing: 0.05em;
-}
-
-.back-link:hover,
-.back-link:focus-visible {
-  color: var(--color-text);
-}
-
 .rules-content {
   padding-inline: var(--body-margin);
   max-width: var(--size-content-3);

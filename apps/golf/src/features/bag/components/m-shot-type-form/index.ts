@@ -137,6 +137,7 @@ export class MShotTypeForm extends MElement {
     return html`<m-input
       required
       minlength="2"
+      autofocus
       name="name"
       label="Name"
       placeholder="e.g., Full swing, Punch, Flop"
@@ -169,14 +170,14 @@ export class MShotTypeForm extends MElement {
     const submitLabel = this.isEditMode
       ? "Save Changes"
       : this.inline
-        ? "Create & Select"
+        ? "Create Shot Type"
         : "Add Shot Type";
 
     render(
       html`
         <form
           ${reference(this.formRef)}
-          class="form"
+          class=${this.inline ? "form form--inline" : "form form--page"}
           data-gap="4"
           data-padding="4"
           aria-label=${`${title} form`}

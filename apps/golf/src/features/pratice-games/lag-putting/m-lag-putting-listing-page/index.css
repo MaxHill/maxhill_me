@@ -2,21 +2,6 @@
   display: block;
 }
 
-/* ---- Header ---- */
-
-.page-header {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  padding-inline: var(--body-margin);
-  padding-block: var(--size-3) var(--size-2);
-}
-
-.page-header h1 {
-  font: var(--h1);
-  font-family: var(--ff-display);
-}
-
 /* ---- Actions bar ---- */
 
 .actions-bar {

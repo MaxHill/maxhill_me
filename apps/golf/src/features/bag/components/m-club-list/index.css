@@ -1,11 +1,15 @@
 :host {
-  display: grid;
-  gap: var(--size-4);
+  display: block;
 }
 
-h2 {
+.club-list-container {
+  display: grid;
+  gap: var(--size-3);
+}
+
+.section-heading {
   margin: 0;
-  font: var(--h1);
+  font-weight: 700;
 }
 
 .clubs {

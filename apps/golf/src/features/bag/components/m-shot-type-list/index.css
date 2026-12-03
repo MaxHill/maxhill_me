@@ -5,14 +5,12 @@
 .shot-type-container {
     display: flex;
     flex-direction: column;
-    gap: var(--size-4);
+    gap: var(--size-3);
 }
 
-.h1 {
-    font: var(--h2);
-    font-family: var(--ff-display);
-    font-weight: 700;
+.section-heading {
     margin: 0;
+    font-weight: 700;
 }
 
 .shot-type-info .name {
@@ -106,4 +104,25 @@
 
 .create-shot-type-button {
     align-self: flex-start;
+}
+
+.create-shot-type-dialog {
+    inline-size: min(32rem, calc(100vw - var(--body-margin) - var(--body-margin)));
+    max-inline-size: calc(100vw - var(--body-margin) - var(--body-margin));
+    max-block-size: calc(100dvh - var(--body-margin) - var(--body-margin));
+    padding: 0;
+    overflow: auto;
+    border: var(--border);
+    background: var(--color-background);
+    color: var(--color-text);
+}
+
+.create-shot-type-dialog:modal {
+    overscroll-behavior: contain;
+}
+
+.create-shot-type-dialog::backdrop {
+    overflow: hidden;
+    overscroll-behavior: contain;
+    background: rgb(0 0 0 / 55%);
 }
