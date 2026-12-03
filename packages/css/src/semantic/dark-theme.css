@@ -20,7 +20,7 @@
         --color-primary-text-on-soft: var(--color-primary-100);
         --color-primary-text-on-mid: var(--color-primary-100);
         --color-primary-text-on-loud: var(--color-primary-900);
-        --color-primary-text-colorful: var(--color-primary-500);
+        --color-primary-text-colorful: color-mix(in oklab, var(--color-primary-500), black 12%);
         --color-primary-stroke-softer: color-mix(in oklab, var(--color-primary-900), white 7.5%);
         --color-primary-stroke-soft: var(--color-primary-800);
         --color-primary-stroke-mid: var(--color-primary-600);
