@@ -1,7 +1,7 @@
 # Canonical verbs (O(1) build interface):
 #   run    — start the local built-from-source copy
 #   test   — bounded automated checks (web-test-runner)
-#   fuzz   — unbounded checks (none)
+#   fuzz   — Bombadil against the running app
 #   deploy — publish
 
 [tasks.run]
@@ -19,8 +19,8 @@ pnpm exec web-test-runner
 """
 
 [tasks.fuzz]
-description = "Unbounded checks (none defined)."
-run = 'echo "no-op" && exit 0'
+description = "Explore the running Golf app with Bombadil (excluding sign-in)."
+run = 'pnpm exec bombadil browser test --headless "${BOMBADIL_URL:-http://localhost:8080/}" bombadil.ts'
 
 [tasks.deploy]
 depends = ["//packages/components:deploy"]
