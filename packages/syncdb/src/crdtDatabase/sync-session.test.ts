@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import "fake-indexeddb/auto";
 import { newDatabase } from "./builder.ts";
 
+// Suite registration groups related tests; individual tests remain line-limited.
+// eslint-disable-next-line max-lines-per-function
 describe("sync session", () => {
   afterEach(() => {
     vi.restoreAllMocks();
@@ -16,9 +18,10 @@ describe("sync session", () => {
       .open();
 
     let syncCalls = 0;
-    db.sync = (async () => {
+    (db as any).syncInternal = async () => {
       syncCalls += 1;
-    }) as typeof db.sync;
+      return "ok";
+    };
 
     const session = db.startSyncSession({
       schedule: { intervalMs: 100_000, startupDelayMs: 100_000 },
@@ -52,12 +55,13 @@ describe("sync session", () => {
     });
 
     let syncCalls = 0;
-    db.sync = (async () => {
+    (db as any).syncInternal = async () => {
       syncCalls += 1;
       if (syncCalls === 1) {
         await gate;
       }
-    }) as typeof db.sync;
+      return "ok";
+    };
 
     const session = db.startSyncSession({
       schedule: { intervalMs: 100_000, startupDelayMs: 100_000 },
@@ -100,9 +104,10 @@ describe("sync session", () => {
       )) as typeof fetch;
 
     let syncCalls = 0;
-    db.sync = (async () => {
+    (db as any).syncInternal = async () => {
       syncCalls += 1;
-    }) as typeof db.sync;
+      return "ok";
+    };
 
     const session = db.startSyncSession({
       schedule: { intervalMs: 100_000, startupDelayMs: 100_000 },
@@ -213,9 +218,10 @@ describe("sync session", () => {
       release = resolve;
     });
 
-    db.sync = (async () => {
+    (db as any).syncInternal = async () => {
       await gate;
-    }) as typeof db.sync;
+      return "ok";
+    };
 
     const statuses: string[] = [];
     const session = db.startSyncSession({
@@ -254,9 +260,10 @@ describe("sync session", () => {
       release = resolve;
     });
 
-    db.sync = (async () => {
+    (db as any).syncInternal = async () => {
       await gate;
-    }) as typeof db.sync;
+      return "ok";
+    };
 
     const session = db.startSyncSession({
       schedule: { intervalMs: 100_000, startupDelayMs: 100_000 },
@@ -280,5 +287,104 @@ describe("sync session", () => {
     await inFlight;
     await Promise.all([closeA, closeB]);
     expect(closed).to.equal(true);
+  });
+
+  it("calls credentials provider once per sync attempt", async () => {
+    const dbName = `sync-session-${crypto.randomUUID()}`;
+    const provider = vi.fn(async () => null);
+    const db = await newDatabase(dbName)
+      .withSyncRemote("http://example.test/v3/sync")
+      .withSyncHeaders(provider)
+      .addTable("users", {})
+      .build()
+      .open();
+
+    const session = db.startSyncSession({
+      schedule: { intervalMs: 100_000, startupDelayMs: 100_000 },
+      localChanges: false,
+      upstreamChanges: false,
+    });
+
+    await session.requestSync("manual");
+    await session.stop();
+    await db.close();
+
+    expect(provider).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps reading upstream frames while upstream-open sync is in flight", async () => {
+    const dbName = `sync-session-${crypto.randomUUID()}`;
+    const db = await newDatabase(dbName)
+      .withSyncRemote("http://example.test/v3/sync")
+      .addTable("users", {})
+      .build()
+      .open();
+
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+
+    let syncCalls = 0;
+    (db as any).syncInternal = async () => {
+      syncCalls += 1;
+      if (syncCalls === 1) {
+        await gate;
+      }
+      return "ok";
+    };
+
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async () =>
+      new Response(
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            const encoder = new TextEncoder();
+            controller.enqueue(encoder.encode("event: upstreamChange\\ndata: {}\\n\\n"));
+            controller.close();
+          },
+        }),
+        {
+          status: 200,
+          headers: { "Content-Type": "text/event-stream" },
+        },
+      )) as typeof fetch;
+
+    const session = db.startSyncSession({
+      schedule: { intervalMs: 100_000, startupDelayMs: 100_000 },
+      localChanges: false,
+      upstreamChanges: true,
+    });
+
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    release();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await session.stop();
+    await db.close();
+    globalThis.fetch = originalFetch;
+
+    expect(syncCalls).toBeGreaterThan(1);
+  });
+
+  it("guards onEvent callback failures", async () => {
+    const dbName = `sync-session-${crypto.randomUUID()}`;
+    const db = await newDatabase(dbName)
+      .withSyncRemote("http://example.test/v3/sync")
+      .addTable("users", {})
+      .build()
+      .open();
+
+    const session = db.startSyncSession({
+      schedule: { intervalMs: 100_000, startupDelayMs: 100_000 },
+      localChanges: false,
+      upstreamChanges: false,
+      onEvent: () => {
+        throw new Error("boom");
+      },
+    });
+
+    await expect(session.requestSync("manual")).resolves.toBeUndefined();
+    await session.stop();
+    await db.close();
   });
 });

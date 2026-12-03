@@ -65,6 +65,10 @@ export class CRDTDatabase<TSchema extends DatabaseSchema = EmptySchema> {
   }
 
   async open(): Promise<CRDTDatabase<TSchema>> {
+    await this.closePromise;
+    if (this.isOpen) {
+      return this;
+    }
     await this.lifecycle.open(this.localDatabaseName);
     await this.loadClientState();
     this.isOpen = true;
@@ -191,7 +195,17 @@ export class CRDTDatabase<TSchema extends DatabaseSchema = EmptySchema> {
       throw new Error("Sync remote is not configured");
     }
 
-    const session = new SyncSession(this, this.syncManager, this.syncRemote, this.dbName, options);
+    const session = new SyncSession(
+      {
+        sync: () => this.syncInternal(),
+        subscribe: (handler, source) => this.subscribe(handler, source),
+        clientId: this.clientId,
+      },
+      this.syncManager,
+      this.syncRemote,
+      this.dbName,
+      options,
+    );
     this.syncSession = session;
     session.start();
 
@@ -211,15 +225,21 @@ export class CRDTDatabase<TSchema extends DatabaseSchema = EmptySchema> {
     if (this.closePromise) {
       return this.closePromise;
     }
-    this.closePromise = (async () => {
+    const closePromise = (async () => {
       const activeSession = this.syncSession;
       this.syncSession = null;
       if (activeSession) {
         await activeSession.stop();
       }
+      if (!this.isOpen) {
+        return;
+      }
       this.isOpen = false;
       this.lifecycle.close();
-    })();
-    return this.closePromise;
+    })().finally(() => {
+      this.closePromise = null;
+    });
+    this.closePromise = closePromise;
+    return closePromise;
   }
 }

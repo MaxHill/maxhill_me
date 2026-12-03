@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CRDTDatabase } from "./index.ts";
 import { below } from "../indexes.ts";
 import { desc } from "../direction.ts";
@@ -172,6 +172,16 @@ describe("CRDTDatabase", () => {
         "Invalid dbName: must match ^[A-Za-z0-9_-]{1,64}$",
       );
     });
+  });
+
+  it("can reopen after close and close the reopened database", async () => {
+    const closeSpy = vi.spyOn(lifecycle, "close");
+
+    await db.close();
+    await db.open();
+    await db.close();
+
+    expect(closeSpy).toHaveBeenCalledTimes(2);
   });
 
   // Suite registration groups related tests; individual tests remain line-limited.

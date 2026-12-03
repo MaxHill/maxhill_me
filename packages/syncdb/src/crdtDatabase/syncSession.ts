@@ -25,7 +25,7 @@ export type SyncSessionHandle = {
 };
 
 type SyncDriver = {
-  sync: () => Promise<void>;
+  sync: () => Promise<"ok" | "skipped">;
   subscribe: (handler: SubscriptionCallbackHandler, source: "local") => () => void;
   clientId: string;
 };
@@ -42,6 +42,8 @@ export class SyncSession {
   private unsubscribeLocal: (() => void) | null = null;
   private upstreamAbort: AbortController | null = null;
 
+  // Preserve the existing positional constructor API for callers.
+  // eslint-disable-next-line max-params
   constructor(
     private readonly driver: SyncDriver,
     private readonly syncManager: Sync,
@@ -89,7 +91,7 @@ export class SyncSession {
     if (this.syncInFlight) {
       this.syncAgain = true;
       this.pendingReason = reason;
-      this.options.onEvent?.({ type: "sync", status: "in-flight", reason, pending: true });
+      this.emitEvent({ type: "sync", status: "in-flight", reason, pending: true });
       return this.inFlightPromise ?? Promise.resolve();
     }
 
@@ -138,44 +140,31 @@ export class SyncSession {
     let reason: string | null = initialReason;
     while (reason && !this.stopped) {
       const currentReason: string = reason;
-      this.options.onEvent?.({
+      this.emitEvent({
         type: "sync",
         status: "in-flight",
         reason: currentReason,
         pending: this.syncAgain,
       });
-      const providedHeaders = await this.syncManager.buildRequestHeaders();
-      if (providedHeaders === null) {
-        this.options.onEvent?.({
-          type: "sync",
-          status: "skipped",
-          reason: currentReason,
-          pending: false,
-          error: "missing-credentials",
-        });
-        this.syncAgain = false;
-        this.pendingReason = null;
-        reason = null;
-        continue;
-      }
 
       try {
-        await this.driver.sync();
+        const result = await this.driver.sync();
         if (this.stopped) {
           return;
         }
-        this.options.onEvent?.({
+        this.emitEvent({
           type: "sync",
-          status: "ok",
+          status: result,
           reason: currentReason,
           pending: this.syncAgain,
+          ...(result === "skipped" ? { error: "missing-credentials" } : {}),
         });
       } catch (error) {
         if (this.stopped) {
           return;
         }
         const message = error instanceof Error ? error.message : String(error);
-        this.options.onEvent?.({
+        this.emitEvent({
           type: "sync",
           status: "failed",
           reason: currentReason,
@@ -200,7 +189,7 @@ export class SyncSession {
     const url = subscribeUrlFromSyncUrl(this.syncRemote, this.dbName, this.driver.clientId);
 
     while (!signal.aborted) {
-      this.options.onEvent?.({ type: "upstream", status: "connecting" });
+      this.emitEvent({ type: "upstream", status: "connecting" });
       try {
         await this.openUpstreamStream(url, signal);
       } catch (error) {
@@ -208,7 +197,7 @@ export class SyncSession {
           return;
         }
         if (error instanceof MissingSyncCredentialsError) {
-          this.options.onEvent?.({
+          this.emitEvent({
             type: "sync",
             status: "skipped",
             reason: "upstream-connect",
@@ -222,7 +211,7 @@ export class SyncSession {
         if (status === 401 || status === 403) {
           const shouldRetry = await this.syncManager.retryUnauthorized();
           if (!shouldRetry || signal.aborted) {
-            this.options.onEvent?.({
+            this.emitEvent({
               type: "upstream",
               status: "disconnected",
               error: `unauthorized:${status}`,
@@ -232,13 +221,13 @@ export class SyncSession {
           continue;
         }
         if (status === 429) {
-          this.options.onEvent?.({ type: "upstream", status: "disconnected", error: "capacity" });
+          this.emitEvent({ type: "upstream", status: "disconnected", error: "capacity" });
           await this.requestSync("upstream-reconnect");
           await sleep(capacityRetryDelayMs, signal);
           continue;
         }
 
-        this.options.onEvent?.({
+        this.emitEvent({
           type: "upstream",
           status: "disconnected",
           error: error instanceof Error ? error.message : String(error),
@@ -279,8 +268,8 @@ export class SyncSession {
       throw new Error("upstream subscribe failed: empty body");
     }
 
-    this.options.onEvent?.({ type: "upstream", status: "connected" });
-    await this.requestSync("upstream-open");
+    this.emitEvent({ type: "upstream", status: "connected" });
+    void this.requestSync("upstream-open");
 
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
@@ -306,6 +295,14 @@ export class SyncSession {
       }
     } finally {
       reader.releaseLock();
+    }
+  }
+
+  private emitEvent(event: SyncSessionEvent): void {
+    try {
+      this.options.onEvent?.(event);
+    } catch (error) {
+      console.error("sync session onEvent callback failed", error);
     }
   }
 }
