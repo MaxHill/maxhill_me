@@ -319,14 +319,16 @@ pub fn main(io: std.Io) !void {
     // - Some unsuccessful requests return success. accept() returns normally for an unrelated path or a closed connection; listen() then stops as though it obtained a code. Consider having accept() return !bool: true means a valid callback was captured, false means keep
     //   listening.
     // - Accept errors are retried forever. If you want them reported to the caller, return them instead of logging and continuing.
-    // - Spawning does not mean the listener is ready. For reliable startup, bind the listener before spawning, or add a separate readiness signal.
+    // - -Spawning does not mean the listener is ready. For reliable startup, bind the listener before spawning, or add a separate readiness signal.-
     // - Waiting can last forever if the user never completes authentication. A timeout/cancellation mechanism is a separate concern; neither the semaphore nor join() solves it.
     var code_buffer: [1 * KiB]u8 = undefined;
     var code: []u8 = &code_buffer;
+
+    var server = try auth_callback_server.bind(io, 9999);
     const server_thread = try std.Thread.spawn(
         .{},
         auth_callback_server.listen,
-        .{ io, 9999, &code, &state },
+        .{ io, &server, &code, &state },
     );
 
     std.debug.print("Open this URL to sign in:\n{s}\n", .{auth_url});
@@ -337,6 +339,7 @@ pub fn main(io: std.Io) !void {
         );
     };
     server_thread.join();
+    server.deinit(io);
     std.debug.print("code: {s}\n", .{code});
 
     // Step 3: After callback, exchange code for token

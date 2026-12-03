@@ -8,11 +8,17 @@ const assert = std.debug.assert;
 
 const KiB = stdx.KiB;
 
-pub fn listen(io: Io, port: u16, code: *[]u8, state: *const [64]u8) !void {
+pub fn bind(io: Io, port: u16) !net.Server {
     const addr = try net.IpAddress.parse("127.0.0.1", port);
-    var server = try addr.listen(io, .{ .reuse_address = true });
-    defer server.deinit(io);
+    return try addr.listen(io, .{ .reuse_address = true });
+}
 
+pub fn listen(
+    io: Io,
+    server: *net.Server,
+    code: *[]u8,
+    state: *const [64]u8,
+) !void {
     while (true) {
         const stream = server.accept(io) catch |err| {
             log.err("failed to accept connection: {s}", .{@errorName(err)});
