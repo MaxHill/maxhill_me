@@ -7,9 +7,20 @@ class FakeCSSStyleSheet {
 }
 
 const dbReady = Promise.withResolvers<unknown>();
+const lifecycleListeners: Array<(auth: { status: "guest"; userID: null; authenticated: false }) => void> = [];
 
-vi.mock("../../../db", () => ({
+vi.mock("../../../application-lifecycle", () => ({
   get_DB: vi["fn"](() => dbReady.promise),
+  getLifecycleAuthSnapshot: vi["fn"](() => ({
+    status: "guest",
+    userID: null,
+    authenticated: false,
+  })),
+  onLifecycleAuthSnapshot: vi["fn"]((listener) => {
+    lifecycleListeners.push(listener);
+    return () => {};
+  }),
+  startAuthLogin: vi["fn"](),
 }));
 
 vi.mock("../../auth/auth-client", () => ({
@@ -46,6 +57,7 @@ beforeAll(() => {
 
 afterEach(() => {
   document.body.replaceChildren();
+  lifecycleListeners.length = 0;
 });
 
 describe("m-landing-page", () => {
@@ -83,10 +95,11 @@ describe("m-landing-page", () => {
         )
         .toBe(true);
       expect(element.shadowRoot?.textContent).not.toContain("Sign in to sync");
-      const signedOut = vi
-        .mocked(authClient.onAuthChange)
-        .mock.calls.at(-1)![0];
-      signedOut(false);
+      lifecycleListeners.at(-1)!({
+        status: "guest",
+        userID: null,
+        authenticated: false,
+      });
       await expect
         .poll(async () =>
           database.table("user_settings").get("banner_dismissed"),
