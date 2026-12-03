@@ -312,6 +312,15 @@ pub fn main(io: std.Io) !void {
     // The actual code returned is 35bytes, however there is no rule in the
     // OAuth2 specification about the length. Therefore we have overcapacity
     // here.
+    //
+    //
+    // TODO(max): maybe introduce a result input to the listen call that is anyerror!void
+    //  - Errors bypass semaphore.post(). If binding the port or processing the callback fails, your current main thread can remain blocked in wait(). The wrapper above avoids this.
+    // - Some unsuccessful requests return success. accept() returns normally for an unrelated path or a closed connection; listen() then stops as though it obtained a code. Consider having accept() return !bool: true means a valid callback was captured, false means keep
+    //   listening.
+    // - Accept errors are retried forever. If you want them reported to the caller, return them instead of logging and continuing.
+    // - Spawning does not mean the listener is ready. For reliable startup, bind the listener before spawning, or add a separate readiness signal.
+    // - Waiting can last forever if the user never completes authentication. A timeout/cancellation mechanism is a separate concern; neither the semaphore nor join() solves it.
     var code_buffer: [1 * KiB]u8 = undefined;
     var code: []u8 = &code_buffer;
     const server_thread = try std.Thread.spawn(
