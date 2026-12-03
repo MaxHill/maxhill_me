@@ -278,10 +278,7 @@ const db = await newDatabase("golf")
   .withSyncServer("https://sync.example.com")
   .withSyncHeaders(async () => {
     const token = await getAccessToken();
-    if (!token) {
-      return {};
-    }
-    return { Authorization: `Bearer ${token}` };
+    return token ? { Authorization: `Bearer ${token}` } : null;
   })
   .withOnUnauthorized(async () => {
     // Return true to retry the request once (for example after refresh).
@@ -294,14 +291,31 @@ const db = await newDatabase("golf")
 await db.sync();
 ```
 
+A managed session owns the default 2-minute schedule, startup kick, 1-second
+Local change debounce, and upstream-change SSE listener. Override or disable a
+trigger only when the app needs different policy:
+
+```ts
+const session = db.startSyncSession({
+  onEvent: (event) => console.debug("[sync]", event),
+});
+
+// Closing the database stops the session and drains in-flight sync work.
+await db.close();
+```
+
 Typical app pattern:
 
 1. Write locally any time (offline is fine).
-2. Start a managed sync session (`db.startSyncSession(...)`) so syncdb owns
-   timer, local-change debounce, and upstream SSE wake-up handling.
-3. UI handlers with `source: "remote"` refresh lists after pull.
+2. Start one managed sync session for the opened database.
+3. Close the database on app teardown; this stops the session and waits for
+   in-flight sync work.
+4. UI handlers with `source: "remote"` refresh lists after pull.
 
-Auth headers are optional. Without them the server rejects protected routes.
+When `withSyncHeaders` returns `null`, syncdb skips POST and SSE network
+requests until credentials are available. Return `{}` for intentional
+anonymous access. The server still rejects protected routes without valid
+credentials.
 
 Protocol notes:
 

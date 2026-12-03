@@ -12,6 +12,8 @@ let authenticated = false;
 let userID: string | null = null;
 let authListener: ((state: boolean) => void) | undefined;
 
+// Keep lifecycle transitions together so shared setup and teardown are visible.
+// oxlint-disable-next-line max-lines-per-function
 describe("database lifecycle actor", () => {
   beforeEach(() => {
     authenticated = false;
@@ -53,7 +55,6 @@ describe("database lifecycle actor", () => {
     authenticated = true;
     userID = "user-a";
 
-    bootstrapApplicationLifecycle();
     await get_DB();
 
     const snapshot = __getLifecycleSnapshotForTests();

@@ -128,7 +128,7 @@ class ApplicationLifecycleActor {
   }
 
   ensureDB(): Promise<DBInterface> {
-    this.ensureAuthHookRegistered();
+    this.bootstrap();
 
     if (this.db) {
       return Promise.resolve(this.db);

@@ -1,19 +1,19 @@
 # SSE wake-ups for cross-replica sync
 
 Clients learn that a **tenant**'s op log advanced via Server-Sent
-Events. The only event variant today is a unit **upstream change**
-(wake-up only). Operations still move solely over the versioned `POST /v2/sync` endpoint.
+Events. The only event variant today is an **upstream change**
+(wake-up only). Operations still move solely over the versioned `POST /v3/sync` endpoint.
 
 ## Why wake-up, not push
 
 Pushing ops over SSE would duplicate the sync protocol (hashes,
 versioning, integrity). A wake-up keeps one mutation path and lets
-each replica call `/v2/sync` when ready.
+each replica call `/v3/sync` when ready.
 
 ## Shape
 
 - `GET /subscribe/<dbName>?clientId=…` with the same Bearer auth as
-  `/v2/sync`. `dbName` uses the existing validator.
+  `/v3/sync`. `dbName` uses the existing validator.
 - Browser `EventSource` cannot set `Authorization`. Clients use
   `fetch` + a stream reader (no npm SSE lib). Wire format stays
   standard SSE so a future cookie-auth world could still use
@@ -45,6 +45,6 @@ each replica call `/v2/sync` when ready.
 - **Stock `EventSource` + token query** — rejected; tokens in URLs
   and access logs.
 - **POST subscribe with token in body** — works with `fetch`, but
-  does not restore `EventSource` and diverges from GET+Bearer `/v2/sync`.
+  does not restore `EventSource` and diverges from GET+Bearer `/v3/sync`.
 - **Cookie session for SSE only** — clean native `EventSource`, but
   a second auth mode beside JWT Bearer.

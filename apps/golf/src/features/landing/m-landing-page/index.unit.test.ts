@@ -1,13 +1,14 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { newDatabase } from "@maxhill/syncdb";
-import { authClient } from "../../auth/auth-client";
 
 class FakeCSSStyleSheet {
   replaceSync() {}
 }
 
 const dbReady = Promise.withResolvers<unknown>();
-const lifecycleListeners: Array<(auth: { status: "guest"; userID: null; authenticated: false }) => void> = [];
+const lifecycleListeners: Array<
+  (auth: { status: "guest"; userID: null; authenticated: false }) => void
+> = [];
 
 vi.mock("../../../application-lifecycle", () => ({
   get_DB: vi["fn"](() => dbReady.promise),
