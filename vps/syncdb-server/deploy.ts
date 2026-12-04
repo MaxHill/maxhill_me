@@ -29,7 +29,9 @@ if (!imageExists) {
 	  -f vps/syncdb-server/Dockerfile.builder .`;
 }
 
-await $`docker run --rm --platform linux/amd64 -v ${`${process.cwd()}:/src`} -v \
+// The checkout bind mount is owned by the runner, not the image's `opam`
+// user. Build as root in this disposable container so Dune can create `_build`.
+await $`docker run --rm --user 0:0 --platform linux/amd64 -v ${`${process.cwd()}:/src`} -v \
   maxhill-sync-opam-cache:/home/opam/.opam -w /src/apps/syncdb-server ${image} bash -lc ${`
 set -euo pipefail
 opam install . --deps-only -y
