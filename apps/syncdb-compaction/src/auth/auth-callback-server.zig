@@ -18,20 +18,24 @@ pub fn listen(
     server: *net.Server,
     code: *[]u8,
     state: *const [64]u8,
+    result: *anyerror!void,
 ) !void {
     while (true) {
         const stream = server.accept(io) catch |err| {
             log.err("failed to accept connection: {s}", .{@errorName(err)});
-            continue;
+            result.* = err;
+            return;
         };
-        // No need to spawn a thread since we're only looking for 1
-        // callback request
-        try accept(stream, io, code, state);
-        break;
+        const captured = accept(stream, io, code, state) catch |err| {
+            result.* = err;
+            return;
+        };
+        // Only break if it's actually a successfull request to /callback
+        if (captured) break;
     }
 }
 
-fn accept(stream: net.Stream, io: Io, code: *[]u8, state: *const [64]u8) !void {
+fn accept(stream: net.Stream, io: Io, code: *[]u8, state: *const [64]u8) !bool {
     defer stream.close(io);
 
     var recv_buffer: [10 * KiB]u8 = undefined;
@@ -45,7 +49,7 @@ fn accept(stream: net.Stream, io: Io, code: *[]u8, state: *const [64]u8) !void {
 
     while (server.reader.state == .ready) {
         var request = server.receiveHead() catch |err| switch (err) {
-            error.HttpConnectionClosing => return,
+            error.HttpConnectionClosing => return false,
             else => return err,
         };
 
@@ -53,16 +57,17 @@ fn accept(stream: net.Stream, io: Io, code: *[]u8, state: *const [64]u8) !void {
             .other => |other_protocol| {
                 log.err("Not supported protocol, {s}", .{other_protocol});
                 assert(false);
-                return;
+                return false;
             },
             .websocket => {
                 log.err("Not supported protocol, websocket", .{});
                 assert(false);
-                return;
+                return false;
             },
             .none => {
                 const target = request.head.target;
-                if (!std.mem.startsWith(u8, target, "/callback")) return;
+                const query_start = std.mem.findScalar(u8, target, '?') orelse target.len;
+                if (!std.mem.eql(u8, target[0..query_start], "/callback")) return false;
 
                 const received_code, const received_state =
                     try parse_authorization_callback(target);
@@ -78,9 +83,11 @@ fn accept(stream: net.Stream, io: Io, code: *[]u8, state: *const [64]u8) !void {
                 if (received_code.len > code.*.len) return error.CodeBufferTooSmall;
                 @memcpy(code.*[0..received_code.len], received_code);
                 code.* = code.*[0..received_code.len];
+                return true;
             },
         }
     }
+    return false;
 }
 
 pub fn parse_authorization_callback(target: []const u8) !struct { []const u8, []const u8 } {

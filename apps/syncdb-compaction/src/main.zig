@@ -29,6 +29,23 @@ const Db = struct {
         defer column.deinit();
         assert(std.mem.eql(u8, column.text(1), "name"));
         assert(std.ascii.eqlIgnoreCase(column.text(2), "text"));
+
+        //  Auth table
+        //  ------------------------------------------------------------------------
+        //  TODO(max): Not sure we need the auto-incrementing id here.
+        //  I added it so i would be able to get the latest credentials
+        try self.conn.exec(
+            \\create table if not exists auth
+            \\(
+            \\  id INTEGER PRIMARY KEY AUTOINCREMENT,
+            \\  access_token TEXT UNIQUE,
+            \\  refresh_token TEXT UNIQUE,
+            \\  token_type TEXT NOT NULL,
+            \\  expires_in INTEGER NOT NULL,
+            \\  issued_at INTEGER NOT NULL,
+            \\  scope TEXT
+            \\ )
+        , .{});
     }
 
     pub fn insert_names(
@@ -41,6 +58,21 @@ const Db = struct {
         assert(std.unicode.utf8ValidateSlice(names[1]));
         try self.conn.exec("insert into test (name) values (?1), (?2)", names);
         assert(self.conn.changes() == 2);
+    }
+
+    pub fn insert_auth_token(self: @This(), token: syncdb_compaction.cli_auth.OAuth2Token) !void {
+        // TODO(max): Assert token validity
+        try self.conn.exec(
+            \\insert into auth_tokens (
+            \\  access_token, refresh_token, token_type,
+            \\  expires_in, issued_at, scope
+            \\) values (
+            \\  :access_token, :refresh_token, :token_type,
+            \\  :expires_in, :issued_at, :scope
+            \\)
+        , token);
+        // TODO(max): update the below assertion
+        assert(self.conn.changes() == 1);
     }
 };
 
