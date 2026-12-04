@@ -1,0 +1,1 @@
+restrict ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPCZTNbiIbh3CxQ6h+96GNLuzpXC3Go6N9biiXKO+1Yn github-actions-deploy

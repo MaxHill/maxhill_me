@@ -46,7 +46,8 @@ Bootstrap only adds or updates files. It does not remove files.
 
 **Deploy**: Ship one app to the VPS.
 Each app has `vps/<app>/deploy.ts`.
-Run it with `mise run deploy:<app>`.
+Run one app with `mise run deploy:<app>` or all four apps with
+`mise run deploy`. GitHub Actions runs the all-app task after pushes to main.
 The deploy script compiles and ships `deploy-remote.ts` with app files.
 Then it runs the remote binary as user `deploy` on the box.
 Deploy has three steps.

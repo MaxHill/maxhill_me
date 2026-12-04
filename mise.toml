@@ -74,6 +74,12 @@ dekit mprocs --names 'stdx,syncdb,css,oxlint-config,web-component-utils,componen
   'mise --cd apps/syncdb-server run --skip-deps run'
 """
 
+# Deploy the four user-facing apps sequentially. A single runner and serial
+# execution avoid overlapping builds/deploys against the same VPS.
+[tasks.deploy]
+description = "Deploy all apps to the VPS, one at a time."
+run = "mise run deploy:sync && mise run deploy:auth && mise run deploy:site && mise run deploy:golf"
+
 # --- deploy:* — publish an app to the VPS ---
 [tasks."deploy:sync"]
 description = "Deploy sync (OCaml service)."

@@ -89,16 +89,19 @@ Deploy uses one symlink swap at `/opt/<app>/current`.
 | ----------------------------- | ------------------------------------- |
 | Set up a new box (first-ever) | `docs/runbooks/setup-a-new-server.md` |
 | Re-provision an existing box  | `mise run bootstrap`                  |
-| Deploy one app                | `mise run deploy:<app>`               |
-| Rollback (by hand)            | `ssh` and re-point the symlink        |
+| Deploy all apps                | `mise run deploy`                     |
+| Deploy one app                 | `mise run deploy:<app>`               |
+| Rollback (by hand)             | `ssh` and re-point the symlink        |
 | Add an app                    | `docs/runbooks/add-app.md`            |
 | Remove an app                 | `docs/runbooks/remove-app.md`         |
 | Edit secrets and config       | `docs/runbooks/edit-secrets.md`       |
 
-There is no `deploy:all` task.
-You usually do not need it.
-If needed, chain commands:
-`mise run deploy:sync && mise run deploy:auth`.
+`mise run deploy` deploys the four apps sequentially: sync, auth, site,
+then golf. GitHub Actions runs this same task after each push to `main` and
+also supports manual runs from the Actions tab. Deploys are serialized.
+Configure the repository secrets `VPS_SSH_KEY` and `VPS_SSH_KNOWN_HOSTS`.
+Bootstrap installs the public key in `vps/deploy.authorized_keys` for the
+`deploy` account.
 
 ---
 
@@ -173,10 +176,10 @@ One setup step lives outside this repo:
 ### SSH
 
 OVHcloud installs the SSH key attached at server-creation time into
-`/home/ubuntu/.ssh/authorized_keys` before first boot. Bootstrap clones
-that file into `/home/deploy/.ssh/authorized_keys`. The same laptop key works
-for `ubuntu` (SSH access, bootstrap, break-glass) and `deploy` (every routine
-deploy). Bootstrap also installs `/etc/ssh/sshd_config.d/10-maxhill.conf`.
+`/home/ubuntu/.ssh/authorized_keys` before first boot. Bootstrap preserves
+those keys for `deploy` and adds keys from `vps/deploy.authorized_keys`.
+The GitHub Actions deploy key should use the `restrict` authorized-key
+option. Bootstrap also installs `/etc/ssh/sshd_config.d/10-maxhill.conf`.
 That disables password auth and keyboard-interactive auth, and restricts
 root to key-only.
 

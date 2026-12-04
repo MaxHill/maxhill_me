@@ -1,6 +1,6 @@
 #!/usr/bin/env -S npx tsx
 import { $ } from "dax";
-import { access, writeFile } from "node:fs/promises";
+import { access, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 
 const V = "/opt/bootstrap/vps";
 process.env.SOPS_AGE_KEY_FILE = "/etc/sops/key.txt";
@@ -110,8 +110,24 @@ if ((await $`getent group sops-readers`.noThrow()).code !== 0) {
 await $`usermod -aG sops-readers deploy`;
 
 await $`install -d -o deploy -g deploy -m 700 /home/deploy/.ssh`;
-await $`install -o deploy -g deploy -m 600 /home/ubuntu/.ssh/authorized_keys \
-  /home/deploy/.ssh/authorized_keys`;
+const deployAuthorizedKeysPath = "/home/deploy/.ssh/authorized_keys";
+const existingDeployKeys = await readFile(deployAuthorizedKeysPath, "utf8").catch(() => "");
+const ubuntuKeys = await readFile("/home/ubuntu/.ssh/authorized_keys", "utf8");
+const githubDeployKeys = await readFile(`${V}/deploy.authorized_keys`, "utf8").catch(() => "");
+const deployKeys = [...new Set(
+  [ubuntuKeys, existingDeployKeys, githubDeployKeys]
+    .flatMap((contents) => contents.split(/\r?\n/))
+    .map((line) => line.trim())
+    .filter(Boolean),
+)];
+const deployKeysTempDir = await mkdtemp("/tmp/deploy-authorized-keys-");
+try {
+  const deployKeysTempPath = `${deployKeysTempDir}/authorized_keys`;
+  await writeFile(deployKeysTempPath, `${deployKeys.join("\n")}\n`);
+  await $`install -o deploy -g deploy -m 600 ${deployKeysTempPath} ${deployAuthorizedKeysPath}`;
+} finally {
+  await rm(deployKeysTempDir, { recursive: true, force: true });
+}
 
 await $`install -m 644 ${`${V}/sshd-hardening.conf`} /etc/ssh/sshd_config.d/10-maxhill.conf`;
 await $`sshd -t`;
