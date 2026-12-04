@@ -1,177 +1,54 @@
 # maxhill.me
 
-Monorepo for Max Hill's personal website and services.
+Personal-site monorepo and tooling for the apps, packages, and VPS that run maxhill.me.
 
-## Workspace Structure
+## Repository layout
 
-- `apps/site` - Astro static site (deployed to Cloudflare Pages)
-- `apps/auth` - OpenAuth authentication service (deployed to Cloudflare
-  Workers)
-- `packages/components` - Web components library
-- `packages/css` - CSS design system
-- `packages/oxlint-config` - Shared Oxlint config
+- `apps/` — deployable apps (Astro site, Golf PWA, auth service, and sync server) plus the Zig compaction experiment.
+- `packages/` — shared web components, CSS, sync client, and development utilities.
+- `vps/` — bootstrap, per-app deploy scripts, systemd/Caddy configuration, and encrypted production settings.
+- `docs/adr/` — accepted architectural decisions; `docs/runbooks/` — operational procedures.
+- `scripts/integrate.ts` — local test/fuzz-and-merge workflow.
 
-## Development
+The repository vocabulary and deploy model are defined in [`CONTEXT.md`](CONTEXT.md). VPS operations are described in [`docs/vps.md`](docs/vps.md).
 
-### Prerequisites
+## Prerequisites
 
-- Node.js 20+
-- pnpm 10.27.0 (managed via `packageManager` field)
+Install the versions configured by Mise and the pinned pnpm version from the root `package.json`. Native projects may need the tools listed in their local `mise.toml` files. Then install workspace dependencies:
 
-### Commands
-
-```bash
-pnpm install                # Install dependencies
-mise run run                # Start workspace apps and libraries (dekit mprocs)
-mise run generate           # Code-gen via plop
+```sh
+pnpm install
+mise run setup   # one-time Playwright Chromium setup for browser tests
 ```
 
-Every app and package exposes the same four canonical mise tasks
-(see [O(1) build file](https://matklad.github.io/2023/12/31/O(1)-build-file.html)):
+Some workflows also require project-specific setup. For the OCaml sync server, follow [`docs/runbooks/bootstrap-sync.md`](docs/runbooks/bootstrap-sync.md).
 
-```bash
-cd <apps|packages>/<name>
-mise run run     # start the local built-from-source copy
-mise run test    # bounded automated checks
-mise run fuzz    # unbounded checks (no-op where n/a)
-mise run deploy  # publish (or produce the artifact, for libraries)
-```
+## Common workflows
 
-### Running Individual Apps
+Run a project from its directory with its standard Mise tasks:
 
-```bash
-cd apps/site && mise run run     # Astro dev server
-cd apps/auth && mise run run     # Bun --watch
-```
-
-## Roadmap (Current Priority Order)
-
-1. Implement and use Server-Sent Events (SSE) for updates in
-   `apps/syncdb-server/`.
-2. Inject errors in `apps/syncdb-server/bin/simulator.ml`:
-   - Deliver out of order
-   - Corrupt request
-   - Corrupt response
-3. Implement compaction in `packages/idb-distribute/` and
-   `apps/syncdb-server/`.
-4. Write usage examples for `packages/idb-distribute/`.
-5. Create a `user` app and integrate it with `apps/auth/`.
-6. Define and build an admin/system-status surface (VPS health, user
-   management, and related admin workflows).
-7. Write an integration script that runs all tests and checks all packages
-   before merging to `main`, to keep the full system green.
-
-## CI/CD Pipeline
-
-### Overview
-
-The project uses GitHub Actions for continuous integration and deployment:
-
-- **CI Checks** run on all branches and pull requests
-- **Deployments** run only on push to `main` branch after CI passes
-- All checks must pass before deployment proceeds
-
-### CI Checks
-
-On every push and PR, the following checks run:
-
-1. Build all packages and apps
-2. Type check (TypeScript)
-3. Lint (Oxlint for JS/TS, astro check for site)
-4. Test (web-test-runner)
-
-### Deployments
-
-On push to `main` (after CI passes):
-
-1. **Auth app** → Cloudflare Workers
-2. **Site app** → Cloudflare Pages
-
-Both deployments run in parallel.
-
-### Local Testing Before Push
-
-Test locally before pushing:
-
-```bash
-mise run setup              # Install Chromium for browser tests (once per clone)
-mise run test               # Build libraries, lint root scripts, and check all apps/packages
-```
-
-The root test task runs projects with their own `mise.toml`. It does not
-run data-only directories such as `packages/devhub`. It builds each required library once. To see failures from independent
-projects in the same run, use `mise run --continue-on-error test`.
-Auth includes Bun tests. Golf includes TypeScript checks, Vitest unit tests,
-and browser tests. Syncdb includes TypeScript checks and Vitest tests.
-
-To use an installed Chromium instead of Playwright's downloaded browser:
-
-```bash
-CHROMIUM_PATH=/path/to/chromium mise run test
-```
-
-Library builds are local. The test task does not deploy apps or provision
-the VPS. App production builds can be checked separately with their local
-compiler or bundler; do not use app `deploy` tasks for a local-only check.
-
-Test deployments locally (requires Cloudflare credentials):
-
-```bash
-# Auth deployment test
-cd apps/auth
-pnpm wrangler deploy --dry-run
-
-# Site deployment test
+```sh
 cd apps/site
-pnpm wrangler pages deploy dist --project-name=maxhill-me --dry-run
+mise run run       # local development server
+mise run test      # bounded checks
+mise run fuzz      # browser exploration (requires the app to be running)
+mise run deploy    # deploy; some package deploy tasks only build artifacts
 ```
 
-### Deployment Verification
+At the repository root:
 
-After deployment:
+```sh
+mise run run        # start configured workspace projects together
+mise run test       # build shared artifacts and run project checks
+mise run fuzz       # run project fuzz tasks
+mise run generate   # run Plop generators
+mise run integrate  # test and fuzz this clean branch, then merge it into local main
+```
 
-1. **Auth service:** https://maxhill-auth.[your-workers-domain].workers.dev
-2. **Site:** https://maxhill-me.pages.dev (or custom domain)
+`mise run integrate` requires a named branch, a local `main`, and a clean worktree. It runs tests and fuzz tasks before checking out `main` and merging the branch. It does not push or deploy.
 
-Check deployment status:
+Deploy an app to the VPS with `mise run deploy:<app>` (for example `deploy:site` or `deploy:sync`). Deployments require the configured host, credentials, and relevant secrets. See [`docs/vps.md`](docs/vps.md).
 
-- GitHub Actions: Repository → Actions tab
-- Cloudflare Workers: https://dash.cloudflare.com/ → Workers & Pages →
-  maxhill_auth
-- Cloudflare Pages: https://dash.cloudflare.com/ → Workers & Pages →
-  maxhill-me
+## Packages and apps
 
-### Troubleshooting
-
-**Lint fails with "astro: command not found":**
-
-- Ensure `astro` is in devDependencies in apps/site/package.json
-- Run `pnpm install` so root `oxlint` is available to workspace `mise run test`
-
-**Deployment fails with "Unauthorized":**
-
-- Verify `CLOUDFLARE_API_TOKEN` is set correctly in GitHub secrets
-- Verify token has correct permissions (Workers Scripts Edit, Pages Edit)
-- Check token hasn't expired
-
-**Deployment fails with "Account ID not found":**
-
-- Verify `CLOUDFLARE_ACCOUNT_ID` is set correctly in GitHub secrets
-- Ensure there are no extra spaces or characters in the secret value
-
-**Site deployment fails with "Project not found":**
-
-- Verify project name is exactly `maxhill-me` (matches Cloudflare Pages
-  project)
-- Check the project exists in Cloudflare dashboard
-
-## Component Development TODOs
-
-- [ ] listbox skip attribute does not feel great as an api
-- [ ] m-option maybe should emit clicked event?
-- [ ] m-input submit using enter
-- [ ] m-input: Error text not populating in test - possible timing issue
-      with m-invalid event listener registration vs validation
-- [ ] m-input: Implement internals.ariaInvalid setting for accessibility
-      (currently null)
-- [ ] Listbox label and error state like input
+Project-specific setup and usage notes live in the relevant app or package README where needed. Each maintained project defines its tasks in `mise.toml`; examples and component documentation live alongside their source.

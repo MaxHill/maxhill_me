@@ -1,5 +1,6 @@
 # development data
 apps/auth/auth-db*
+apps/auth/:memory*
 
 # build output
 dist/
