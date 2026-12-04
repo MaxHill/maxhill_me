@@ -1,6 +1,6 @@
 import { expect, fixture, html } from "@open-wc/testing";
 import { MClubForm } from "./index";
-import { get_DB } from "../../../../db";
+import { get_DB } from "../../../../application-lifecycle";
 import { ClubService } from "../../club-service";
 import { ShotTypeService } from "../../shot-type-service";
 

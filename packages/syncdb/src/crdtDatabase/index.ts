@@ -9,7 +9,7 @@ import { OperationLog } from "../indexeddb/operationLog.ts";
 import { RowStore } from "../indexeddb/rowStore.ts";
 import { LWWField, ROW_KEY } from "../crdt.ts";
 import { PersistedLogicalClock } from "../persistedLogicalClock.ts";
-import { Sync, SyncResponse } from "../sync/index.ts";
+import { MissingSyncCredentialsError, Sync, SyncResponse } from "../sync/index.ts";
 import { promisifyIDBRequest } from "../utils.ts";
 import { Table } from "../table.ts";
 import { DatabaseSchema, EmptySchema } from "../types.ts";
@@ -19,6 +19,8 @@ import {
   TableSubscriptions,
 } from "../tableSubscriptions.ts";
 import { assertValidDbName } from "../dbName.ts";
+import { syncPostUrlFromBaseUrl } from "../sync/endpoints.ts";
+import { SyncSession, SyncSessionHandle, SyncSessionOptions } from "./syncSession.ts";
 
 export class CRDTDatabase<TSchema extends DatabaseSchema = EmptySchema> {
   clientId: string;
@@ -28,18 +30,22 @@ export class CRDTDatabase<TSchema extends DatabaseSchema = EmptySchema> {
   private operationLog: OperationLog;
   private logicalClock: PersistedLogicalClock;
   private syncManager: Sync;
-  private syncRemote: string;
+  private syncServerBaseUrl: string;
+  private syncPostUrl: string;
   private dbName: string;
   private tableSubscriptions: TableSubscriptions;
 
   private tables: Map<string, Map<string, string[]>>;
+  private syncSession: SyncSession | null = null;
+  private closePromise: Promise<void> | null = null;
+  private isOpen = false;
 
   // Preserve the existing positional public API for callers.
   // eslint-disable-next-line max-params
   constructor(
     dbName: string = "crdt-db",
     tables: Map<string, Map<string, string[]>>,
-    syncRemote: string,
+    syncServerBaseUrl: string,
     sync: Sync,
     storageRepository: Lifecycle,
     clientId: string,
@@ -48,7 +54,8 @@ export class CRDTDatabase<TSchema extends DatabaseSchema = EmptySchema> {
     assertValidDbName(dbName);
     this.tables = tables;
     this.dbName = dbName;
-    this.syncRemote = syncRemote;
+    this.syncServerBaseUrl = syncServerBaseUrl;
+    this.syncPostUrl = syncServerBaseUrl ? syncPostUrlFromBaseUrl(syncServerBaseUrl) : "";
     this.tableSubscriptions = new TableSubscriptions();
 
     this.lifecycle = storageRepository;
@@ -61,8 +68,13 @@ export class CRDTDatabase<TSchema extends DatabaseSchema = EmptySchema> {
   }
 
   async open(): Promise<CRDTDatabase<TSchema>> {
+    await this.closePromise;
+    if (this.isOpen) {
+      return this;
+    }
     await this.lifecycle.open(this.localDatabaseName);
     await this.loadClientState();
+    this.isOpen = true;
     return this;
   }
 
@@ -132,19 +144,31 @@ export class CRDTDatabase<TSchema extends DatabaseSchema = EmptySchema> {
     return result;
   }
 
+  /** Resolves without a request when configured credentials are unavailable. */
   async sync(response?: SyncResponse): Promise<void> {
+    await this.syncInternal(response);
+  }
+
+  private async syncInternal(response?: SyncResponse): Promise<"ok" | "skipped"> {
     // To be able to more easily test this method we take an optional response
     if (!response) {
       const tx = this.lifecycle.transaction([CLIENT_STATE_STORE, OPERATIONS_STORE]);
       const syncRequest = await this.syncManager.createSyncRequest(tx, this.dbName);
 
-      response = await this.syncManager.sendSyncRequest(this.syncRemote, syncRequest);
+      try {
+        response = await this.syncManager.sendSyncRequest(this.syncPostUrl, syncRequest);
+      } catch (error) {
+        if (error instanceof MissingSyncCredentialsError) {
+          return "skipped";
+        }
+        throw error;
+      }
     }
 
     const responseIsValid = await this.syncManager.validateResponseHash(response);
     if (!responseIsValid) {
       console.warn("Dropping invalid sync response without crashing the client.");
-      return;
+      return "ok";
     }
 
     const writeTx = this.lifecycle.transaction(
@@ -161,9 +185,65 @@ export class CRDTDatabase<TSchema extends DatabaseSchema = EmptySchema> {
     for (const table of changedTables) {
       this.tableSubscriptions.notify(table, "remote");
     }
+    return "ok";
+  }
+
+  startSyncSession(options: SyncSessionOptions = {}): SyncSessionHandle {
+    if (!this.isOpen) {
+      throw new Error("Database must be open before starting sync session");
+    }
+    if (this.syncSession) {
+      throw new Error("Sync session already running");
+    }
+    if (!this.syncServerBaseUrl) {
+      throw new Error("Sync remote is not configured");
+    }
+
+    const session = new SyncSession(
+      {
+        sync: () => this.syncInternal(),
+        subscribe: (handler, source) => this.subscribe(handler, source),
+        clientId: this.clientId,
+      },
+      this.syncManager,
+      this.syncServerBaseUrl,
+      this.dbName,
+      options,
+    );
+    this.syncSession = session;
+    session.start();
+
+    return {
+      requestSync: (reason?: string) => session.requestSync(reason),
+      stop: async () => {
+        if (this.syncSession !== session) {
+          return;
+        }
+        this.syncSession = null;
+        await session.stop();
+      },
+    };
   }
 
   async close(): Promise<void> {
-    this.lifecycle.close();
+    if (this.closePromise) {
+      return this.closePromise;
+    }
+    const closePromise = (async () => {
+      const activeSession = this.syncSession;
+      this.syncSession = null;
+      if (activeSession) {
+        await activeSession.stop();
+      }
+      if (!this.isOpen) {
+        return;
+      }
+      this.isOpen = false;
+      this.lifecycle.close();
+    })().finally(() => {
+      this.closePromise = null;
+    });
+    this.closePromise = closePromise;
+    return closePromise;
   }
 }

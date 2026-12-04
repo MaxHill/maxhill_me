@@ -23,6 +23,9 @@ import {
 import {
   MCreateLagPuttingGameForm,
 } from "./features/pratice-games/lag-putting/m-create-lag-putting-game-form";
+import { bootstrapApplicationLifecycle } from "./application-lifecycle";
+
+bootstrapApplicationLifecycle();
 
 // Register app components
 MShotTypeList.define();

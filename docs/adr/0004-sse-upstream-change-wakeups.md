@@ -1,27 +1,27 @@
 # SSE wake-ups for cross-replica sync
 
 Clients learn that a **tenant**'s op log advanced via Server-Sent
-Events. The only event variant today is a unit **upstream change**
-(wake-up only). Operations still move solely over the versioned `POST /v2/sync` endpoint.
+Events. The only event variant today is an **upstream change**
+(wake-up only). Operations still move solely over the versioned `POST /v3/sync` endpoint.
 
 ## Why wake-up, not push
 
 Pushing ops over SSE would duplicate the sync protocol (hashes,
 versioning, integrity). A wake-up keeps one mutation path and lets
-each replica call `/v2/sync` when ready.
+each replica call `/v3/sync` when ready.
 
 ## Shape
 
 - `GET /subscribe/<dbName>?clientId=…` with the same Bearer auth as
-  `/v2/sync`. `dbName` uses the existing validator.
+  `/v3/sync`. `dbName` uses the existing validator.
 - Browser `EventSource` cannot set `Authorization`. Clients use
   `fetch` + a stream reader (no npm SSE lib). Wire format stays
   standard SSE so a future cookie-auth world could still use
   `EventSource`.
-- Golf client helper (app-local for now):
-  `apps/golf/src/upstream-subscribe.ts`, wired from
-  `apps/golf/src/sync-strategies.ts` (`onUpstreamChange`). A later
-  move into `@maxhill/syncdb` is fine when more apps need it.
+- The subscribe transport now lives in `@maxhill/syncdb` internals as
+  `crdtDatabase/upstreamChangeFeed.ts`, started by `SyncSession`.
+  This keeps app code out of SSE mechanics while preserving the same
+  public `db.startSyncSession(...)` API.
 - Named event `upstreamChange` with `data: {}` so the sum type can
   grow later without renaming the channel.
 - Process-local fan-out (in-memory hub). Acceptable while the server
@@ -33,9 +33,11 @@ each replica call `/v2/sync` when ready.
 - Publish after a successful sync that had operations; exclude the
   writing `clientId` so the writer is not woken for its own ops.
 - Client catch-up: on stream open and after stream end, call
-  `POST /v2/sync` once. The hub does not replay missed wake-ups.
+  `POST /v3/sync` once. The hub does not replay missed wake-ups.
 - Subscribe 401/403 uses the same refresh-then-logout idea as
-  `/v2/sync`. Capacity 429 uses a longer backoff than network blips.
+  `/v3/sync` through the same unauthorized retry callback. Capacity
+  429 uses a longer backoff than network blips and still requests a
+  catch-up sync before retry.
 
 ## Considered options
 
@@ -43,6 +45,6 @@ each replica call `/v2/sync` when ready.
 - **Stock `EventSource` + token query** — rejected; tokens in URLs
   and access logs.
 - **POST subscribe with token in body** — works with `fetch`, but
-  does not restore `EventSource` and diverges from GET+Bearer `/v2/sync`.
+  does not restore `EventSource` and diverges from GET+Bearer `/v3/sync`.
 - **Cookie session for SSE only** — clean native `EventSource`, but
   a second auth mode beside JWT Bearer.

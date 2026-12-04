@@ -1,5 +1,10 @@
 export { CRDTDatabase } from "./crdtDatabase/index.ts";
 export { CRDTDatabaseBuilder, newDatabase } from "./crdtDatabase/builder.ts";
+export type {
+  SyncSessionEvent,
+  SyncSessionHandle,
+  SyncSessionOptions,
+} from "./crdtDatabase/syncSession.ts";
 export { Table } from "./table.ts";
 export { above, below, between, exact, Index, type QueryCondition } from "./indexes.ts";
 export { asc, desc, type Direction } from "./direction.ts";

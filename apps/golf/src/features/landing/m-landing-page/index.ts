@@ -3,9 +3,13 @@ import styles from "./index.css?inline";
 import { globalStyleSheet } from "../../../styles/global-styles";
 import { html, render } from "lit-html";
 import "@maxhill/components/m-fit-text";
-import { authClient } from "../../auth/auth-client";
 import { UserSettingsService } from "../../user-settings/user-settings-service";
-import { get_DB } from "../../../db";
+import {
+  get_DB,
+  getLifecycleAuthSnapshot,
+  onLifecycleAuthSnapshot,
+  startAuthLogin,
+} from "../../../application-lifecycle";
 import { renderSyncBanner } from "../../user-settings/sync-banner";
 import {
   baseLayout,
@@ -54,22 +58,22 @@ export class MLandingPage extends MElement {
 
     this.settings = new UserSettingsService(db);
 
-    this.unsubscribe = authClient.onAuthChange((authenticated) => {
-      if (authenticated) {
+    this.unsubscribe = onLifecycleAuthSnapshot((auth) => {
+      if (auth.authenticated) {
         this.showBanner = false;
       } else {
         this.showBanner = true;
-        void this.settings!.kv.remove("banner_dismissed");
+        void this.settings?.kv.remove("banner_dismissed");
       }
       this.render();
     });
 
-    const token = await authClient.getToken();
+    const auth = getLifecycleAuthSnapshot();
     if (!this.isConnected) {
       return;
     }
 
-    if (!token) {
+    if (!auth.authenticated) {
       const dismissed = await this.settings.kv.get("banner_dismissed");
       if (!this.isConnected) {
         return;
@@ -97,7 +101,7 @@ export class MLandingPage extends MElement {
         <div class="page-container">
           ${renderSyncBanner({
             visible: this.showBanner,
-            onSignIn: () => authClient.authorize(),
+            onSignIn: () => startAuthLogin(),
             onDismiss: () => this.dismiss(),
           })}
 

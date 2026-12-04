@@ -268,19 +268,17 @@ After `sync()` applies remote ops, these handlers run with `source: "remote"`.
 
 ## 7. Sync with the server
 
-Point the builder at your versioned sync HTTP endpoint. Call `sync()` when you want to
-push local ops and pull remote ops.
+Point the builder at your sync server base URL. The client derives both
+`POST /v3/sync` and SSE `GET /subscribe/{dbName}?clientId=...` endpoints.
+Call `sync()` when you want to push local ops and pull remote ops.
 
 ```ts
 const db = await newDatabase("golf")
   .addTable("clubs", { byName: ["name"] })
-  .withSyncRemote("https://sync.example.com/v3/sync")
+  .withSyncServer("https://sync.example.com")
   .withSyncHeaders(async () => {
     const token = await getAccessToken();
-    if (!token) {
-      return {};
-    }
-    return { Authorization: `Bearer ${token}` };
+    return token ? { Authorization: `Bearer ${token}` } : null;
   })
   .withOnUnauthorized(async () => {
     // Return true to retry the request once (for example after refresh).
@@ -293,14 +291,32 @@ const db = await newDatabase("golf")
 await db.sync();
 ```
 
+A managed session owns the default 2-minute schedule, startup kick, 1-second
+Local change debounce, and upstream-change SSE listener. Override or disable a
+trigger only when the app needs different policy:
+
+```ts
+const session = db.startSyncSession({
+  onEvent: (event) => console.debug("[sync]", event),
+});
+
+// Closing the database stops the session and drains in-flight sync work.
+await db.close();
+```
+
 Typical app pattern:
 
 1. Write locally any time (offline is fine).
-2. Call `sync()` on a timer, after local writes, and when the server sends an
-   upstream-change wake-up (see `syncdb-server` / golf `upstream-subscribe`).
-3. UI handlers with `source: "remote"` refresh lists after pull.
+2. Start one managed sync session for the opened database.
+3. Close the database on app teardown; this stops the session and waits for
+   in-flight sync work.
+4. UI handlers with `source: "remote"` refresh lists after pull.
 
-Auth headers are optional. Without them the server rejects protected routes.
+When `withSyncHeaders` returns `null`, syncdb skips POST and SSE network
+requests until credentials are available. A direct `db.sync()` call resolves
+without a request in that case; use a session's `onEvent` callback to observe
+that the sync was skipped. Return `{}` for intentional anonymous access. The
+server still rejects protected routes without valid credentials.
 
 Protocol notes:
 
@@ -422,7 +438,7 @@ async function main() {
       byUpdatedAt: ["updatedAt"],
       byTitle: ["title"],
     })
-    .withSyncRemote("https://sync.example.com/v3/sync")
+    .withSyncServer("https://sync.example.com")
     .withSyncHeaders(async () => ({
       Authorization: `Bearer ${await getAccessToken()}`,
     }))

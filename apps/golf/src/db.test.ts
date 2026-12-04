@@ -1,5 +1,5 @@
 import { expect } from "@open-wc/testing";
-import { get_DB } from "./db";
+import { __resetApplicationLifecycleForTests, get_DB } from "./application-lifecycle";
 import { authClient } from "./features/auth/auth-client";
 import type { UserSubjects } from "./features/auth/auth-client";
 
@@ -7,7 +7,7 @@ import type { UserSubjects } from "./features/auth/auth-client";
 // oxlint-disable-next-line max-lines-per-function
 describe("get_DB ownership bootstrap integration", () => {
   afterEach(async () => {
-    await resetDBSingletonForTests();
+    await __resetApplicationLifecycleForTests();
     await deleteDatabase("golf-v3");
   });
 
@@ -20,7 +20,7 @@ describe("get_DB ownership bootstrap integration", () => {
     const guestOwner = await db.table("user_settings").get("db_owner_user_id");
     expect(guestOwner).to.equal(undefined);
 
-    await resetDBSingletonForTests();
+    await __resetApplicationLifecycleForTests();
     mockCurrentUser("user-a");
 
     const claimedDB = await get_DB();
@@ -32,7 +32,7 @@ describe("get_DB ownership bootstrap integration", () => {
     expect(owner?.value).to.equal("user-a");
     expect(claimedShotType?.name).to.equal("Putt");
 
-    await resetDBSingletonForTests();
+    await __resetApplicationLifecycleForTests();
     mockCurrentUser("user-a");
 
     const sameUserDB = await get_DB();
@@ -47,7 +47,7 @@ describe("get_DB ownership bootstrap integration", () => {
     const owner = await db.table("user_settings").get("db_owner_user_id");
     expect(owner?.value).to.equal("user-a");
 
-    await resetDBSingletonForTests();
+    await __resetApplicationLifecycleForTests();
     mockCurrentUser("user-a");
 
     const sameUserDB = await get_DB();
@@ -60,7 +60,7 @@ describe("get_DB ownership bootstrap integration", () => {
 
     const db = await get_DB();
     await db.table("shot_types").setRow("seed", { name: "Putt" });
-    await resetDBSingletonForTests();
+    await __resetApplicationLifecycleForTests();
 
     mockCurrentUser("user-b");
 
@@ -77,7 +77,7 @@ describe("get_DB ownership bootstrap integration", () => {
   it("does not overwrite authenticated ownership when identity is guest", async () => {
     mockCurrentUser("user-a");
     const db = await get_DB();
-    await resetDBSingletonForTests();
+    await __resetApplicationLifecycleForTests();
 
     mockCurrentUser(null);
     const guestDB = await get_DB();
@@ -99,27 +99,6 @@ function mockCurrentUser(userID: string | null): void {
   (
     authClient as unknown as { getToken: () => Promise<string | null> }
   ).getToken = async () => null;
-}
-
-async function resetDBSingletonForTests(): Promise<void> {
-  const db = window.__appDB;
-  if (db) {
-    await db.close();
-  }
-
-  if (window.__appDBSyncStops) {
-    for (const handle of window.__appDBSyncStops) {
-      handle.stop();
-    }
-  }
-  if (window.__appDBSyncReset) {
-    window.__appDBSyncReset();
-  }
-
-  delete window.__appDB;
-  delete window.__appDBPromise;
-  delete window.__appDBSyncStops;
-  delete window.__appDBSyncReset;
 }
 
 async function deleteDatabase(name: string): Promise<void> {

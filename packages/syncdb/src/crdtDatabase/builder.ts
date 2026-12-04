@@ -8,11 +8,15 @@ import { PersistedLogicalClock } from "../persistedLogicalClock.ts";
 import { OnUnauthorizedHandler, Sync, SyncHeadersProvider } from "../sync/index.ts";
 import { DatabaseSchema, EmptySchema, MergeSchema } from "../types.ts";
 import { assertValidDbName } from "../dbName.ts";
+import {
+  normalizeSyncServerBaseUrl,
+  normalizeSyncServerBaseUrlFromLegacySyncUrl,
+} from "../sync/endpoints.ts";
 
 export class CRDTDatabaseBuilder<TSchema extends DatabaseSchema = EmptySchema> {
   dbName: string;
   clientId: string;
-  syncRemote?: string;
+  syncServerBaseUrl?: string;
   private localDatabaseName?: string;
   private tables: Map<string, Map<string, string[]>> = new Map();
 
@@ -35,8 +39,16 @@ export class CRDTDatabaseBuilder<TSchema extends DatabaseSchema = EmptySchema> {
     return this;
   }
 
+  withSyncServer(baseUrl: string): CRDTDatabaseBuilder<TSchema> {
+    this.syncServerBaseUrl = normalizeSyncServerBaseUrl(baseUrl);
+    return this;
+  }
+
+  /**
+   * @deprecated Use .withSyncServer(baseUrl) instead.
+   */
   withSyncRemote(remoteUrl: string): CRDTDatabaseBuilder<TSchema> {
-    this.syncRemote = remoteUrl;
+    this.syncServerBaseUrl = normalizeSyncServerBaseUrlFromLegacySyncUrl(remoteUrl);
     return this;
   }
 
@@ -93,12 +105,12 @@ export class CRDTDatabaseBuilder<TSchema extends DatabaseSchema = EmptySchema> {
     const syncManager =
       this.syncManager ||
       new Sync(clientState, rowStore, operationLog, this.headersProvider, this.onUnauthorized);
-    const syncRemote = this.syncRemote || "";
+    const syncServerBaseUrl = this.syncServerBaseUrl || "";
 
     return new CRDTDatabase<TSchema>(
       this.dbName,
       this.tables,
-      syncRemote,
+      syncServerBaseUrl,
       syncManager,
       lifecycle,
       this.clientId,
