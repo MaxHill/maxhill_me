@@ -5,7 +5,8 @@ import type { Database } from "bun:sqlite";
 import { subjects } from "./subjects";
 import { type Config, loadConfig } from "./config";
 import { openDatabase, SqliteStorage, sweepExpired } from "./sqlite-storage";
-import { getOrCreateUser, routes as userRoutes } from "./user-database";
+import { getOrCreateUser } from "./user-database";
+import { authRoutes } from "./auth-routes";
 
 const PORT = 3002;
 const EMAIL_FROM = "auth@maxhill.me";
@@ -35,22 +36,6 @@ function resolveAllowedTokenOrigin(origin: string | null): string | null {
   } catch {
     return null;
   }
-}
-
-function tokenCorsHeaders(origin: string | null): Headers {
-  const headers = new Headers({
-    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-    "Access-Control-Allow-Headers": "Authorization, Content-Type",
-    Vary: "Origin",
-  });
-
-  const allowedOrigin = resolveAllowedTokenOrigin(origin);
-  if (allowedOrigin) {
-    headers.set("Access-Control-Allow-Origin", allowedOrigin);
-    headers.set("Access-Control-Allow-Credentials", "true");
-  }
-
-  return headers;
 }
 
 async function sendVerificationEmail(config: Config, email: string, code: string) {
@@ -123,34 +108,11 @@ async function main() {
   }
 
   const app = buildIssuer(config, db);
+  const fetchIssuer = (request: Request) => app.fetch(request);
   const server = Bun.serve({
     port: PORT,
-    routes: {
-      ...userRoutes(db, config, tokenCorsHeaders),
-      "/token": {
-        OPTIONS: (request) => {
-          const headers = tokenCorsHeaders(request.headers.get("origin"));
-          if (!headers.has("Access-Control-Allow-Origin")) {
-            return new Response(null, { status: 403, headers });
-          }
-          return new Response(null, { status: 204, headers });
-        },
-        POST: async (request) => {
-          const response = await app.fetch(request);
-          const headers = new Headers(response.headers);
-          const cors = tokenCorsHeaders(request.headers.get("origin"));
-          cors.forEach((value, key) => headers.set(key, value));
-          return new Response(response.body, {
-            status: response.status,
-            statusText: response.statusText,
-            headers,
-          });
-        },
-      },
-    },
-    // This is a fallback route that catches all other endpoints and sends
-    // them to open-auth's handlers.
-    fetch: (request) => app.fetch(request),
+    routes: authRoutes(db, config.issuer, fetchIssuer, resolveAllowedTokenOrigin),
+    fetch: fetchIssuer,
   });
   console.log(`auth listening on http://localhost:${server.port} (issuer=${config.issuer})`);
 

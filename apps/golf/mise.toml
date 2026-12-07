@@ -9,6 +9,11 @@ depends = ["//packages/components:deploy", "//packages/syncdb:deploy"]
 description = "Run the Vite dev server."
 run = "pnpm exec vite"
 
+[tasks."run:fuzz"]
+depends = ["//packages/components:deploy", "//packages/syncdb:deploy"]
+description = "Serve a separate local Golf instance for authenticated fuzzing."
+run = "VITE_AUTH_URL=http://localhost:3003 VITE_SYNC_URL=http://localhost:3004/v3/sync pnpm exec vite --host 127.0.0.1 --port 8081 --strictPort"
+
 [tasks.test]
 depends = ["//packages/components:deploy", "//packages/syncdb:deploy"]
 wait_for = ["//:setup"]
@@ -24,6 +29,18 @@ pnpm exec web-test-runner
 [tasks.fuzz]
 description = "Explore the running Golf app with Bombadil (excluding sign-in)."
 run = 'pnpm exec bombadil browser test --headless "${BOMBADIL_URL:-http://localhost:8080/}" bombadil.ts'
+
+[tasks."fuzz:auth"]
+description = "Explore the Golf fuzz instance with Sign in enabled."
+run = '''
+for url in http://localhost:3003/.well-known/jwks.json http://localhost:3004/health http://localhost:8081/; do
+  curl --fail --silent --max-time 3 "$url" >/dev/null || {
+    echo "Golf fuzz stack not ready: $url. Start the services listed in the root README." >&2
+    exit 1
+  }
+done
+exec pnpm exec bombadil browser test --headless --allow-url "http://localhost:8081/*" --allow-url "http://localhost:3003/*" http://localhost:8081/
+'''
 
 [tasks.deploy]
 wait_for = ["//:bootstrap"]

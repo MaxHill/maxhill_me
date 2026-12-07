@@ -1,6 +1,5 @@
 import { createClient } from "@openauthjs/openauth/client";
 import type { Database } from "bun:sqlite";
-import { Config } from "./config";
 import { subjects } from "./subjects";
 
 /** Persist a user and provision a personal tenant when the user is first created. */
@@ -49,13 +48,13 @@ export function getEmailForUser(db: Database, userID: string): string | null {
 
 export const routes = (
   db: Database,
-  config: Config,
+  issuer: string,
   corsHeadersForOrigin: (origin: string | null) => Headers,
 ) => {
   // Create once, not on every request.
   const auth = createClient({
     clientID: "auth",
-    issuer: config.issuer,
+    issuer,
   });
 
   return {
