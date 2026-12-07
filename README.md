@@ -49,6 +49,23 @@ mise run integrate  # test and fuzz this clean branch, then merge it into local 
 
 Deploy an app to the VPS with `mise run deploy:<app>` (for example `deploy:site` or `deploy:sync`). Deployments require the configured host, credentials, and relevant secrets. See [`docs/vps.md`](docs/vps.md).
 
+### Authenticated Golf fuzzing
+
+Run these in separate terminals from the repo root. Start the dev issuer
+before sync so sync can fetch its signing keys. The
+[sync switch setup](docs/runbooks/bootstrap-sync.md) is required for the sync task.
+
+```sh
+mise run //apps/auth:run:dev-login       # localhost:3003
+mise run //apps/syncdb-server:run:fuzz   # localhost:3004
+mise run //apps/golf:run:fuzz            # localhost:8081
+mise run //apps/golf:fuzz:auth           # Bombadil can click Sign in
+```
+
+The fuzz stack uses a synthetic account and in-memory auth and sync
+storage. Restart sync if you restart the issuer. The normal `run` tasks
+and unauthenticated `fuzz` task still work as before.
+
 ## Packages and apps
 
 Project-specific setup and usage notes live in the relevant app or package README where needed. Each maintained project defines its tasks in `mise.toml`; examples and component documentation live alongside their source.

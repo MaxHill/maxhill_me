@@ -66,8 +66,7 @@ RESEND_API_KEY=re_…
 Swap in a file path (e.g. `./auth.dev.db`) if you want state to
 survive restarts.
 
-`apps/auth/mise.toml` loads that file via `[env]._.file`. Run
-dev from anywhere:
+The normal `run` task passes that file to Bun. Start it from the repo root:
 
 ```bash
 cd apps/auth && mise run run
@@ -76,6 +75,19 @@ cd apps/auth && mise run run
 Same code path as production, only the env source differs.
 
 Discovery endpoint: <http://localhost:3002/.well-known/oauth-authorization-server>.
+
+### Dev-only sign-in for Golf fuzzing
+
+From the repo root, run `mise run //apps/auth:run:dev-login`. This starts
+an isolated issuer on `http://localhost:3003`, bound to loopback. Golf’s
+OAuth `/authorize` redirects through `/__dev/authorize`, which always
+signs in `bombadil@example.invalid`. Golf still checks OAuth state and
+exchanges the code with PKCE. The issuer only accepts Golf’s fuzz callback
+at `http://localhost:8081/callback`.
+
+No Resend credentials or existing database are used. The account and
+signing keys are reset each time the process starts. The production
+binary does not contain the dev provider. See the [Golf fuzz workflow](../../README.md#authenticated-golf-fuzzing).
 
 ## Production deploy
 

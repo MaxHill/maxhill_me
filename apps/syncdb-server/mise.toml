@@ -17,6 +17,10 @@ PKG_CONFIG_PATH = "/opt/homebrew/opt/openssl@3/lib/pkgconfig"
 description = "Run sync locally."
 run = "opam exec --switch=. -- dune exec ./bin/main.exe"
 
+[tasks."run:fuzz"]
+description = "Run an isolated in-memory sync server for Golf fuzzing. Start the dev issuer first."
+run = "AUTH_ISSUER_URL=http://localhost:3003 AUTH_AUDIENCE=golf-app AUTH_ALLOWED_ALGS=ES256 PORT=3004 DB_PATH=:memory: opam exec --switch=. -- dune exec ./bin/main.exe"
+
 [tasks.test]
 description = "Run bounded dune tests."
 run = "opam exec --switch=. -- dune runtest"
