@@ -102,10 +102,12 @@ function serviceWorkerCachePlugin(): Plugin {
       // Collect all served files (relative URLs starting with "/").
       const allFiles = walk(distDir)
         .map((abs) => "/" + relative(distDir, abs).split("\\").join("/"))
-        // Exclude source maps and the SW itself
+        // Exclude source maps, the SW itself, and button-sound audio: the
+        // build emits every sound, but a page plays one and loads it on demand.
         .filter(
           (p) =>
             !p.endsWith(".map") &&
+            !p.endsWith(".mp3") &&
             p !== "/service-worker.js" &&
             p !== "/metafile.json",
         )
