@@ -3,6 +3,7 @@ import "@maxhill/css";
 import ThemeHead from "../ThemeHead.astro";
 import { ClientRouter } from "astro:transitions";
 import ThemeSwitcher from "../ThemeSwitcher.astro";
+import SoundToggle from "../SoundToggle.astro";
 
 interface Props {
     title: string;
@@ -78,8 +79,9 @@ const { title, bodyClass } = Astro.props;
                 <m-command command="navigate" commandfor="/components" keys="<C-b>3" data-label="Navigate to Components"></m-command>
             </nav>
 
-            <!-- Desktop theme button -->
+            <!-- Sound toggle (all widths) and desktop theme button -->
             <div class="desktop-theme">
+                <SoundToggle />
                 <button 
                     id="desktop-theme-trigger" 
                     class="theme-menu-button" 
@@ -97,6 +99,10 @@ const { title, bodyClass } = Astro.props;
                 <h3 class="menu-title">Theme</h3>
                 <ThemeSwitcher persist={true} />
             </div>
+            <div class="menu-section">
+                <h3 class="menu-title">CRT</h3>
+                <input class="crt-slider" type="range" min="0" max="1" step="0.1" value="0" aria-label="CRT effect strength" />
+            </div>
         </m-popover-menu>
 
         <!-- Mobile popover menu -->
@@ -113,6 +119,10 @@ const { title, bodyClass } = Astro.props;
             <div class="menu-section">
                 <h3 class="menu-title">Theme</h3>
                 <ThemeSwitcher persist={true} />
+            </div>
+            <div class="menu-section">
+                <h3 class="menu-title">CRT</h3>
+                <input class="crt-slider" type="range" min="0" max="1" step="0.1" value="0" aria-label="CRT effect strength" />
             </div>
         </m-popover-menu>
 
@@ -172,12 +182,15 @@ const { title, bodyClass } = Astro.props;
         /* Desktop theme button - add margin to match nav */
         & > .desktop-theme {
             align-self: center;
+            display: flex;
+            align-items: center;
+            gap: var(--size-2);
             margin-inline-end: var(--size-1);
         }
 
-        /* Desktop navigation - applies to direct children */
+        /* Desktop-only items; the sound toggle stays visible on mobile */
         & > .desktop-nav,
-        & > .desktop-theme {
+        & .theme-menu-button {
             @media (width <= 768px) {
                 display: none;
             }

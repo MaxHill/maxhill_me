@@ -1,0 +1,45 @@
+---
+import { Volume2, VolumeX } from "@lucide/astro";
+---
+
+<button
+    class="sound-toggle"
+    type="button"
+    aria-label="Mute sounds"
+    aria-pressed="false"
+    title="Mute sounds"
+>
+    <Volume2 class="sound-on" size={20} aria-hidden="true" />
+    <VolumeX class="sound-off" size={20} aria-hidden="true" />
+</button>
+
+<style>
+    .sound-toggle {
+        display: grid;
+        place-items: center;
+        background: none;
+        border: none;
+        padding: var(--size-1);
+        cursor: pointer;
+        color: var(--color-text);
+        border-radius: var(--radius-box);
+
+        &:hover {
+            background-color: var(--color-surface);
+        }
+
+        &:focus-visible {
+            outline: var(--outline);
+            outline-offset: 2px;
+        }
+
+        & > :global(svg) {
+            grid-area: 1 / 1;
+        }
+
+        &[aria-pressed="true"] :global(.sound-on),
+        &[aria-pressed="false"] :global(.sound-off) {
+            visibility: hidden;
+        }
+    }
+</style>

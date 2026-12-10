@@ -8,6 +8,7 @@
 
 import { authClient } from "../auth/auth-client";
 import { installThemeSwitchers } from "@maxhill/web-component-utils/theme-switcher";
+import { installCrt } from "@maxhill/web-component-utils/crt";
 
 let authRenderVersion = 0;
 
@@ -63,6 +64,7 @@ function renderAuthStatus() {
 
 function init() {
   installThemeSwitchers();
+  installCrt();
   renderAuthStatus();
   authClient.onAuthChange(() => renderAuthStatus());
 }
