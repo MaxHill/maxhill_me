@@ -1,0 +1,25 @@
+{
+  "name": "@maxhill/button-sounds",
+  "version": "1.0.2",
+  "private": true,
+  "description": "Vendored copy of Josh Comeau's button-sounds: multi-sampled press/release sounds for interactive elements.",
+  "type": "module",
+  "license": "MIT",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "assets"
+  ],
+  "dependencies": {
+    "howler": "^2.2.4"
+  },
+  "devDependencies": {
+    "@types/howler": "^2.2.13",
+    "typescript": "^5.9.3",
+    "vite": "^6.0.11",
+    "vitest": "^3.2.4"
+  }
+}

@@ -130,6 +130,9 @@ importers:
       '@lucide/astro':
         specifier: ^0.546.0
         version: 0.546.0(astro@5.14.8(patch_hash=87b09126df6ebdad2e40cdf88fec071d99251bef4986c72af2fc6bfad999c7e3)(@types/node@24.9.1)(aws4fetch@1.0.20)(rollup@4.52.5)(tsx@4.22.4)(typescript@5.9.3)(yaml@2.8.1))
+      '@maxhill/button-sounds':
+        specifier: workspace:*
+        version: link:../../packages/button-sounds
       '@maxhill/components':
         specifier: workspace:*
         version: link:../../packages/components
@@ -180,6 +183,25 @@ importers:
       tsx:
         specifier: ^4.20.6
         version: 4.22.4
+
+  packages/button-sounds:
+    dependencies:
+      howler:
+        specifier: ^2.2.4
+        version: 2.2.4
+    devDependencies:
+      '@types/howler':
+        specifier: ^2.2.13
+        version: 2.2.13
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+      vite:
+        specifier: ^6.0.11
+        version: 6.4.1(@types/node@24.9.1)(tsx@4.22.4)(yaml@2.8.1)
+      vitest:
+        specifier: ^3.2.4
+        version: 3.2.4(@types/debug@4.1.12)(@types/node@24.9.1)(jsdom@26.1.0)(tsx@4.22.4)(yaml@2.8.1)
 
   packages/components:
     dependencies:
@@ -1736,6 +1758,9 @@ packages:
   '@types/hast@3.0.4':
     resolution: {integrity: sha512-WPs+bbQw5aCj+x6laNGWLH3wviHtoCv/P3+otBhbOhJgG8qtpdAMlTCxLtsTWA7LH1Oh/bFCHsBn0TPS5m30EQ==}
 
+  '@types/howler@2.2.13':
+    resolution: {integrity: sha512-40+EBjqIHHrC4VShlz/7i0lBUsE3QkgzZinQQji74Hd8sBkJZUBaT7LWFLK6rcabsDOOQpoMbEJvtaFQwxOu/g==}
+
   '@types/http-assert@1.5.6':
     resolution: {integrity: sha512-TTEwmtjgVbYAzZYWyeHPrrtWnfVkm8tQkP8P21uQifPgMRgjrow3XDEYqucuC8SKZJT7pUnhU/JymvjggxO9vw==}
 
@@ -3009,6 +3034,9 @@ packages:
   hono@4.10.8:
     resolution: {integrity: sha512-DDT0A0r6wzhe8zCGoYOmMeuGu3dyTAE40HHjwUsWFTEy5WxK1x2WDSsBPlEXgPbRIFY6miDualuUDbasPogIww==}
     engines: {node: '>=16.9.0'}
+
+  howler@2.2.4:
+    resolution: {integrity: sha512-iARIBPgcQrwtEr+tALF+rapJ8qSc+Set2GJQl7xT1MQzWaVkFebdJhR3alVlSiUf5U7nAANKuj3aWpwerocD5w==}
 
   html-encoding-sniffer@4.0.0:
     resolution: {integrity: sha512-Y22oTqIU4uuPgEemfz7NDJz6OeKf12Lsu+QC+s3BVpda64lTiMYCyGwg5ki4vFxkMwQdeZDl2adZoqUgdFuTgQ==}
@@ -6193,6 +6221,8 @@ snapshots:
     dependencies:
       '@types/unist': 3.0.3
 
+  '@types/howler@2.2.13': {}
+
   '@types/http-assert@1.5.6': {}
 
   '@types/http-errors@2.0.5': {}
@@ -7879,6 +7909,8 @@ snapshots:
       parse-passwd: 1.0.0
 
   hono@4.10.8: {}
+
+  howler@2.2.4: {}
 
   html-encoding-sniffer@4.0.0:
     dependencies:

@@ -1,0 +1,19 @@
+# Canonical verbs (O(1) build interface).
+# Vendored workspace library. Consumers import the TypeScript source, and
+# their Vite build emits the MP3s they use, so there is no build step.
+
+[tasks.run]
+description = "Nothing to run; consumers import the source."
+run = 'echo "no-op" && exit 0'
+
+[tasks.test]
+description = "Type-check and run the vendored unit tests."
+run = "pnpm exec tsc --noEmit && pnpm exec vitest run"
+
+[tasks.fuzz]
+description = "Unbounded checks (none defined)."
+run = 'echo "no-op" && exit 0'
+
+[tasks.deploy]
+description = "Nothing to build; consumers import the source."
+run = 'echo "no-op" && exit 0'
