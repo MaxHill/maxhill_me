@@ -22,8 +22,8 @@ pnpm exec web-test-runner
 """
 
 [tasks.fuzz]
-description = "Explore the running Golf app with Bombadil (excluding sign-in)."
-run = 'pnpm exec bombadil browser test --headless "${BOMBADIL_URL:-http://localhost:8080/}" bombadil.ts'
+description = "Explore the running Golf app with Bombadil (excluding sign-in) for BOMBADIL_TIME_LIMIT (default 5m)."
+run = 'pnpm exec bombadil browser test --headless --time-limit "${BOMBADIL_TIME_LIMIT:-5m}" "${BOMBADIL_URL:-http://localhost:8080/}" bombadil.ts'
 
 [tasks.deploy]
 wait_for = ["//:bootstrap"]

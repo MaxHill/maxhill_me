@@ -15,8 +15,8 @@ description = "Oxlint + Astro check."
 run = "pnpm exec oxlint . && pnpm exec astro check"
 
 [tasks.fuzz]
-description = "Explore the running Astro site with Bombadil."
-run = 'pnpm exec bombadil browser test --headless "${BOMBADIL_URL:-http://localhost:4321/}"'
+description = "Explore the running Astro site with Bombadil for BOMBADIL_TIME_LIMIT (default 5m)."
+run = 'pnpm exec bombadil browser test --headless --time-limit "${BOMBADIL_TIME_LIMIT:-5m}" "${BOMBADIL_URL:-http://localhost:4321/}"'
 
 [tasks.deploy]
 wait_for = ["//:bootstrap"]
