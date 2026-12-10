@@ -9,6 +9,7 @@
 import { authClient } from "../auth/auth-client";
 import { installThemeSwitchers } from "@maxhill/web-component-utils/theme-switcher";
 import { installCrt } from "@maxhill/web-component-utils/crt";
+import { installPageSounds } from "@maxhill/button-sounds/page";
 
 let authRenderVersion = 0;
 
@@ -65,6 +66,7 @@ function renderAuthStatus() {
 function init() {
   installThemeSwitchers();
   installCrt();
+  installPageSounds("hi75-soft", { volume: 0.3, pitchVariation: 0.05 });
   renderAuthStatus();
   authClient.onAuthChange(() => renderAuthStatus());
 }

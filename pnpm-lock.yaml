@@ -57,6 +57,9 @@ importers:
 
   apps/golf:
     dependencies:
+      '@maxhill/button-sounds':
+        specifier: workspace:*
+        version: link:../../packages/button-sounds
       '@maxhill/components':
         specifier: workspace:*
         version: link:../../packages/components

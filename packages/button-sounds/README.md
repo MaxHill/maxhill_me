@@ -22,6 +22,11 @@ Browse the sounds at <https://buttons.joshwcomeau.com>.
   Upstream loads them from the jsDelivr CDN. `setPath()` still overrides this.
 - `setMuted(boolean)` and `isMuted()` silence every press and release, for a
   site-wide mute button.
+- `@maxhill/button-sounds/page` exports `installPageSounds()`, which plays a
+  sound for every button press on the page and wires `.sound-toggle` mute
+  buttons to a setting saved in localStorage.
+- Optional option fields accept `undefined`, so the source type-checks under
+  `exactOptionalPropertyTypes`.
 - The React bindings, the copy CLI, the WAV masters, and the unused
   `bonus-synth-cracks-trills.mp3` are left out.
 

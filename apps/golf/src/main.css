@@ -32,12 +32,17 @@ body {
 
   /* Collapse navigation before its controls can overflow the menu. */
   @media (width <= 960px) {
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr) auto auto;
     justify-content: initial;
 
-    & > .mobile-menu-button {
+    & > .sound-toggle {
       grid-column: 2;
       order: 2;
+    }
+
+    & > .mobile-menu-button {
+      grid-column: 3;
+      order: 3;
     }
 
     & > m-notifications {
@@ -83,9 +88,43 @@ body {
     order: 2;
   }
 
-  & > .desktop-theme {
+  & > .sound-toggle {
     order: 3;
   }
+
+  & > .desktop-theme {
+    order: 4;
+  }
+}
+
+/* Mute toggle: speaker icon while sound is on, crossed-out speaker while muted. */
+.sound-toggle {
+  display: grid;
+  place-items: center;
+  background: none;
+  border: none;
+  padding: var(--size-1);
+  cursor: pointer;
+  color: var(--color-text);
+  border-radius: var(--radius-box);
+
+  & > svg {
+    grid-area: 1 / 1;
+  }
+
+  &[aria-pressed="true"] > .sound-on,
+  &[aria-pressed="false"] > .sound-off {
+    visibility: hidden;
+  }
+}
+
+.sound-toggle:hover {
+  background-color: var(--color-primary-fill-softer);
+}
+
+.sound-toggle:focus-visible {
+  outline: var(--outline);
+  outline-offset: 2px;
 }
 
 /* Mobile menu button */

@@ -12,23 +12,23 @@ export interface LofiOptions {
 // Options for a single press() / release() trigger.
 export interface TriggerOptions {
   // Play one specific sample instead of a random one. Indexes into the sound’s samples for this variant (0-based); out-of-range values wrap around.
-  sampleIndex?: number;
+  sampleIndex?: number | undefined;
   // Volume, from 0 (silent) to 1 (full). Defaults to 1.
-  volume?: number;
+  volume?: number | undefined;
   // Play the sample faster/slower. 1 is normal speed.
-  playbackRate?: number;
+  playbackRate?: number | undefined;
   // When true, run the sample through a bitcrusher for a retro, NES-like crunch. Defaults to false.
-  lofi?: boolean;
+  lofi?: boolean | undefined;
   // Bitcrusher settings, used when `lofi` is true.
-  lofiOptions?: LofiOptions;
+  lofiOptions?: LofiOptions | undefined;
 }
 
 // Instead of calling `.press()` and `.release()`, we can also use the declarative "wireUp" method. It shares some of the options but also allows us to randomize the pitch on every click.
 export interface WireUpOptions {
-  volume?: number;
-  lofi?: boolean;
-  lofiOptions?: LofiOptions;
+  volume?: number | undefined;
+  lofi?: boolean | undefined;
+  lofiOptions?: LofiOptions | undefined;
   // Randomize pitch on each press/release so repeats feel distinct.
   // A number `n` picks a random playbackRate in [1 - n, 1 + n] (e.g. 0.3 → between 0.7 and 1.3). A tuple [min, max] picks a random playbackRate in that range.
-  pitchVariation?: number | [number, number];
+  pitchVariation?: number | [number, number] | undefined;
 }

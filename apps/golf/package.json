@@ -8,6 +8,7 @@
   },
   "dependencies": {
     "@maxhill/stdx": "workspace:*",
+    "@maxhill/button-sounds": "workspace:*",
     "@maxhill/components": "workspace:*",
     "@maxhill/css": "workspace:*",
     "@maxhill/syncdb": "workspace:*",
