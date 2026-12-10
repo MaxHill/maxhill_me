@@ -1,0 +1,14 @@
+diff --git a/dist/transitions/router.js b/dist/transitions/router.js
+index 1afade579aaf08cb972388536e5320bb9a9aa014..1c73c8117bdc7112d0c2aa0317e7ca2647bf22c5 100644
+--- a/dist/transitions/router.js
++++ b/dist/transitions/router.js
+@@ -299,6 +299,9 @@ async function transition(direction, from, to, options, historyState) {
+   async function abortAndRecreateMostRecentTransition() {
+     if (mostRecentTransition) {
+       if (mostRecentTransition.viewTransition) {
++        // Backport of withastro/astro#18517 (astro 7.4.3): skipTransition()
++        // rejects `ready` with an AbortError instead of throwing.
++        mostRecentTransition.viewTransition.ready.catch(() => {});
+         try {
+           mostRecentTransition.viewTransition.skipTransition();
+         } catch {

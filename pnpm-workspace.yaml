@@ -1,3 +1,6 @@
 packages:
-  - 'packages/*'
-  - 'apps/*'
+  - packages/*
+  - apps/*
+
+patchedDependencies:
+  astro@5.14.8: patches/astro@5.14.8.patch

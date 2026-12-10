@@ -26,7 +26,11 @@ ${css}
 
     {
         js && (
-            <script is:inline set:html={js} />
+            // Example scripts bind to the page's freshly swapped elements, so
+            // they must run on every ClientRouter visit (data-astro-rerun).
+            // Reruns share one global scope; the block keeps each run's
+            // top-level const and let names from clashing.
+            <script is:inline data-astro-rerun set:html={`{\n${js}\n}`} />
         )
     }
 

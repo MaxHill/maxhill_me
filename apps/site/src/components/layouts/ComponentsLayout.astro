@@ -319,6 +319,14 @@ const allComponents = getAllComponentTagNames();
   import { SECTIONS } from "./sections";
 
   function init() {
+    // Astro can fire astro:page-load twice for one page when navigations
+    // overlap. A swap brings a new <body>, so a marker on it runs init once
+    // per page instead of registering every command and listener twice.
+    if (document.body.dataset.componentsLayoutReady !== undefined) {
+      return;
+    }
+    document.body.dataset.componentsLayoutReady = "";
+
     const paletteDialog = document.getElementById(
       "palette-dialog",
     ) as HTMLDialogElement | null;

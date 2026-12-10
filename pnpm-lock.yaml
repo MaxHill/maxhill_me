@@ -4,6 +4,11 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+patchedDependencies:
+  astro@5.14.8:
+    hash: 87b09126df6ebdad2e40cdf88fec071d99251bef4986c72af2fc6bfad999c7e3
+    path: patches/astro@5.14.8.patch
+
 importers:
 
   .:
@@ -121,10 +126,10 @@ importers:
     dependencies:
       '@astrojs/mdx':
         specifier: ^4.3.7
-        version: 4.3.7(astro@5.14.8(@types/node@24.9.1)(aws4fetch@1.0.20)(rollup@4.52.5)(tsx@4.22.4)(typescript@5.9.3)(yaml@2.8.1))
+        version: 4.3.7(astro@5.14.8(patch_hash=87b09126df6ebdad2e40cdf88fec071d99251bef4986c72af2fc6bfad999c7e3)(@types/node@24.9.1)(aws4fetch@1.0.20)(rollup@4.52.5)(tsx@4.22.4)(typescript@5.9.3)(yaml@2.8.1))
       '@lucide/astro':
         specifier: ^0.546.0
-        version: 0.546.0(astro@5.14.8(@types/node@24.9.1)(aws4fetch@1.0.20)(rollup@4.52.5)(tsx@4.22.4)(typescript@5.9.3)(yaml@2.8.1))
+        version: 0.546.0(astro@5.14.8(patch_hash=87b09126df6ebdad2e40cdf88fec071d99251bef4986c72af2fc6bfad999c7e3)(@types/node@24.9.1)(aws4fetch@1.0.20)(rollup@4.52.5)(tsx@4.22.4)(typescript@5.9.3)(yaml@2.8.1))
       '@maxhill/components':
         specifier: workspace:*
         version: link:../../packages/components
@@ -136,7 +141,7 @@ importers:
         version: link:../../packages/web-component-utils
       astro:
         specifier: ^5.14.4
-        version: 5.14.8(@types/node@24.9.1)(aws4fetch@1.0.20)(rollup@4.52.5)(tsx@4.22.4)(typescript@5.9.3)(yaml@2.8.1)
+        version: 5.14.8(patch_hash=87b09126df6ebdad2e40cdf88fec071d99251bef4986c72af2fc6bfad999c7e3)(@types/node@24.9.1)(aws4fetch@1.0.20)(rollup@4.52.5)(tsx@4.22.4)(typescript@5.9.3)(yaml@2.8.1)
       marked:
         specifier: ^16.4.1
         version: 16.4.1
@@ -272,7 +277,6 @@ importers:
       typescript:
         specifier: ^5.9.3
         version: 5.9.3
-
 
   packages/web-component-utils:
     devDependencies:
@@ -5120,12 +5124,12 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@astrojs/mdx@4.3.7(astro@5.14.8(@types/node@24.9.1)(aws4fetch@1.0.20)(rollup@4.52.5)(tsx@4.22.4)(typescript@5.9.3)(yaml@2.8.1))':
+  '@astrojs/mdx@4.3.7(astro@5.14.8(patch_hash=87b09126df6ebdad2e40cdf88fec071d99251bef4986c72af2fc6bfad999c7e3)(@types/node@24.9.1)(aws4fetch@1.0.20)(rollup@4.52.5)(tsx@4.22.4)(typescript@5.9.3)(yaml@2.8.1))':
     dependencies:
       '@astrojs/markdown-remark': 6.3.8
       '@mdx-js/mdx': 3.1.1
       acorn: 8.15.0
-      astro: 5.14.8(@types/node@24.9.1)(aws4fetch@1.0.20)(rollup@4.52.5)(tsx@4.22.4)(typescript@5.9.3)(yaml@2.8.1)
+      astro: 5.14.8(patch_hash=87b09126df6ebdad2e40cdf88fec071d99251bef4986c72af2fc6bfad999c7e3)(@types/node@24.9.1)(aws4fetch@1.0.20)(rollup@4.52.5)(tsx@4.22.4)(typescript@5.9.3)(yaml@2.8.1)
       es-module-lexer: 1.7.0
       estree-util-visit: 2.0.0
       hast-util-to-html: 9.0.5
@@ -5755,9 +5759,9 @@ snapshots:
     dependencies:
       '@lit-labs/ssr-dom-shim': 1.4.0
 
-  '@lucide/astro@0.546.0(astro@5.14.8(@types/node@24.9.1)(aws4fetch@1.0.20)(rollup@4.52.5)(tsx@4.22.4)(typescript@5.9.3)(yaml@2.8.1))':
+  '@lucide/astro@0.546.0(astro@5.14.8(patch_hash=87b09126df6ebdad2e40cdf88fec071d99251bef4986c72af2fc6bfad999c7e3)(@types/node@24.9.1)(aws4fetch@1.0.20)(rollup@4.52.5)(tsx@4.22.4)(typescript@5.9.3)(yaml@2.8.1))':
     dependencies:
-      astro: 5.14.8(@types/node@24.9.1)(aws4fetch@1.0.20)(rollup@4.52.5)(tsx@4.22.4)(typescript@5.9.3)(yaml@2.8.1)
+      astro: 5.14.8(patch_hash=87b09126df6ebdad2e40cdf88fec071d99251bef4986c72af2fc6bfad999c7e3)(@types/node@24.9.1)(aws4fetch@1.0.20)(rollup@4.52.5)(tsx@4.22.4)(typescript@5.9.3)(yaml@2.8.1)
 
   '@mdn/browser-compat-data@4.2.1': {}
 
@@ -6783,7 +6787,7 @@ snapshots:
 
   astring@1.9.0: {}
 
-  astro@5.14.8(@types/node@24.9.1)(aws4fetch@1.0.20)(rollup@4.52.5)(tsx@4.22.4)(typescript@5.9.3)(yaml@2.8.1):
+  astro@5.14.8(patch_hash=87b09126df6ebdad2e40cdf88fec071d99251bef4986c72af2fc6bfad999c7e3)(@types/node@24.9.1)(aws4fetch@1.0.20)(rollup@4.52.5)(tsx@4.22.4)(typescript@5.9.3)(yaml@2.8.1):
     dependencies:
       '@astrojs/compiler': 2.13.0
       '@astrojs/internal-helpers': 0.7.4
