@@ -23,7 +23,7 @@ Browse the sounds at <https://buttons.joshwcomeau.com>.
 - `setMuted(boolean)` and `isMuted()` silence every press and release, for a
   site-wide mute button.
 - `@maxhill/button-sounds/page` exports `installPageSounds()`, which plays a
-  sound for every button press on the page and wires `.sound-toggle` mute
+  sound for every button and link press on the page and wires `.sound-toggle` mute
   buttons to a setting saved in localStorage.
 - Optional option fields accept `undefined`, so the source type-checks under
   `exactOptionalPropertyTypes`.

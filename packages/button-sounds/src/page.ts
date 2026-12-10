@@ -8,7 +8,7 @@ import { press, release } from './index';
 const MUTED_KEY = 'sounds-muted';
 const SOUND_TARGETS = [
   'button',
-  'a.button',
+  'a[href]',
   'summary',
   '[role="button"]',
   '[role="option"]',
@@ -16,7 +16,6 @@ const SOUND_TARGETS = [
   'input[type="checkbox"]',
   'input[type="radio"]',
   'label:has(input[type="checkbox"], input[type="radio"])',
-  '[data-button-sound]',
 ].join(', ');
 
 // The pressed control, including controls inside open shadow roots, where
