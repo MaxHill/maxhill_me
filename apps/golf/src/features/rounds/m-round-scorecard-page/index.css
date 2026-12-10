@@ -1,0 +1,379 @@
+:host {
+  display: block;
+}
+
+.base-layout-content {
+  padding-block-start: 0;
+}
+
+.round-date {
+  font: var(--p2);
+  color: var(--color-text-softer);
+}
+
+/* ---- Course name ---- */
+
+.course-name {
+  display: block;
+  width: 100%;
+  border: none;
+  border-block-end: 1px solid var(--color-stroke);
+  background: transparent;
+  color: inherit;
+  font: var(--h2);
+  font-family: var(--ff-display);
+  padding: var(--size-2) var(--body-margin);
+}
+
+.course-name:focus-visible {
+  outline: var(--outline);
+  outline-offset: -2px;
+}
+
+/* ---- HUD ---- */
+
+.hud {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 1px;
+  background: var(--color-stroke);
+  border-block-end: 1px solid var(--color-stroke);
+}
+
+.hud-cell {
+  background: var(--color-background);
+  padding: var(--size-1) var(--size-2) var(--size-2);
+  text-align: center;
+}
+
+.hud-label {
+  display: block;
+  font: var(--p2);
+  font-family: var(--ff-display);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--color-text-softer);
+}
+
+.hud-value {
+  font: var(--h2);
+  font-family: var(--ff-display);
+}
+
+.hud-value--tiger {
+  color: var(--color-primary-text-colorful);
+}
+
+/* ---- Hole strip ---- */
+
+.hole-strip {
+  display: flex;
+  overflow-x: auto;
+  border-block-end: 1px solid var(--color-stroke);
+  scrollbar-width: none;
+}
+
+.hole-chip {
+  position: relative;
+  flex: 0 0 auto;
+  min-width: 3rem;
+  min-height: 3rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-inline-end: 1px solid var(--color-stroke);
+  background: transparent;
+  color: var(--color-text);
+  font-family: var(--ff-display);
+  cursor: pointer;
+}
+
+.hole-chip:focus-visible {
+  outline: var(--outline);
+  outline-offset: -2px;
+}
+
+.hole-chip[aria-current="true"] {
+  box-shadow: inset 0 -3px 0 currentColor;
+}
+
+.hole-chip-number {
+  font: var(--p2);
+  font-family: var(--ff-display);
+  color: inherit;
+  opacity: 0.7;
+}
+
+.hole-chip-score {
+  font: var(--p);
+  font-family: var(--ff-display);
+}
+
+.hole-chip-mistakes {
+  position: absolute;
+  inset-block-start: 3px;
+  inset-inline-end: 3px;
+  min-width: 0.9rem;
+  padding-inline: 2px;
+  font-size: 0.6rem;
+  line-height: 0.9rem;
+  border-radius: 999px;
+  background: var(--color-primary-fill-loud);
+  color: var(--color-primary-text-on-loud);
+}
+
+.hole-chip--add {
+  font: var(--h2);
+  color: var(--color-text-softer);
+}
+
+.score--under {
+  background: var(--color-constructive-fill-mid);
+  color: var(--color-constructive-text-on-mid);
+}
+.score--par {
+  background: var(--color-constructive-fill-soft);
+  color: var(--color-constructive-text-on-soft);
+}
+.score--bogey {
+  background: var(--color-destructive-fill-soft);
+  color: var(--color-destructive-text-on-soft);
+}
+.score--double {
+  background: var(--color-destructive-fill-mid);
+  color: var(--color-destructive-text-on-mid);
+}
+
+/* ---- Hole card ---- */
+
+.hole-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4);
+  padding: var(--size-4) var(--body-margin);
+  border-block-end: 1px solid var(--color-stroke);
+}
+
+.hole-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.hole-header h2 {
+  font: var(--h2);
+  font-family: var(--ff-display);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-2);
+}
+
+.field-label {
+  font: var(--p2);
+  font-family: var(--ff-display);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--color-text-softer);
+}
+
+/* Shared pressed-button look for par, score, and toggles. */
+.segmented button,
+.score-option,
+.tiger-row {
+  border: 1px solid var(--color-stroke);
+  background: var(--color-background);
+  color: var(--color-text);
+  font-family: var(--ff-display);
+  cursor: pointer;
+}
+
+.segmented button:focus-visible,
+.score-option:focus-visible,
+.tiger-row:focus-visible {
+  outline: var(--outline);
+  outline-offset: 2px;
+}
+
+.segmented {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--size-2);
+}
+
+.segmented button {
+  min-height: 2.75rem;
+  text-align: center;
+  font: var(--h2);
+  font-family: var(--ff-display);
+}
+
+.segmented button[aria-pressed="true"],
+.score-option[aria-pressed="true"] {
+  background: var(--color-primary-fill-loud);
+  border-color: var(--color-primary-fill-loud);
+  color: var(--color-primary-text-on-loud);
+}
+
+.score-picker {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(3.5rem, 1fr));
+  gap: var(--size-2);
+}
+
+.score-option {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: var(--size-2) var(--size-1);
+}
+
+.score-option--par {
+  border-width: 2px;
+}
+
+.score-option--more {
+  color: var(--color-text-softer);
+}
+
+.score-option-value {
+  font: var(--h2);
+  font-family: var(--ff-display);
+}
+
+.score-option-name {
+  font-size: 0.7rem;
+  opacity: 0.75;
+}
+
+/* ---- Tiger Five ---- */
+
+.tiger-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-2);
+}
+
+.tiger-row {
+  display: grid;
+  grid-template-columns: 1.5rem 1fr auto;
+  align-items: center;
+  gap: var(--size-2);
+  width: 100%;
+  min-height: 3rem;
+  padding: var(--size-2) var(--size-3);
+  text-align: start;
+}
+
+.tiger-row--auto {
+  cursor: default;
+  border-style: dashed;
+}
+
+.tiger-row:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.tiger-row[data-on] {
+  background: var(--color-destructive-fill-soft);
+  border-color: var(--color-destructive-fill-mid);
+  color: var(--color-destructive-text-on-soft);
+}
+
+.tiger-mark {
+  font: var(--h2);
+  text-align: center;
+}
+
+.tiger-text {
+  display: flex;
+  flex-direction: column;
+}
+
+.tiger-label {
+  font: var(--p);
+  font-family: var(--ff-display);
+}
+
+.tiger-hint {
+  font: var(--p2);
+  opacity: 0.7;
+}
+
+.tiger-state {
+  font: var(--p2);
+  font-family: var(--ff-display);
+  text-transform: uppercase;
+}
+
+.hole-nav {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--size-2);
+}
+
+/* ---- Round breakdown ---- */
+
+.breakdown {
+  padding: var(--size-4) var(--body-margin);
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-2);
+}
+
+.breakdown h2 {
+  font: var(--p);
+  font-family: var(--ff-display);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--color-text-softer);
+}
+
+.breakdown-total {
+  color: var(--color-primary-text-colorful);
+}
+
+.breakdown-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
+  gap: 1px;
+  margin: 0;
+  padding: 1px;
+}
+
+.breakdown-cell {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--size-2);
+  padding: var(--size-2) var(--size-3);
+  box-shadow: 0 0 0 1px var(--color-stroke);
+}
+
+.breakdown-cell dt {
+  font: var(--p2);
+  color: var(--color-text-softer);
+}
+
+.breakdown-cell dd {
+  margin: 0;
+  font: var(--h2);
+  font-family: var(--ff-display);
+}
+
+.breakdown-cell[data-on] dd {
+  color: var(--color-destructive-text-colorful);
+}
+
+.danger {
+  padding: 0 var(--body-margin) var(--size-6);
+}

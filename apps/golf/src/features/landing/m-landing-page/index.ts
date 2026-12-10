@@ -113,6 +113,19 @@ export class MLandingPage extends MElement {
           </section>
 
           <section class="actions" aria-label="Next actions">
+            <a class="action-card box" href="/rounds">
+              <div class="art" data-art="golfer" aria-hidden="true"></div>
+              <div class="action-body">
+                <p class="action-kicker">On the course</p>
+                <h2>Tiger Five rounds</h2>
+                <p>
+                  Score any number of holes and count the mistakes that cost
+                  you strokes.
+                </p>
+              </div>
+              <span class="action-link">Play a round →</span>
+            </a>
+
             <a class="action-card box" href="/lag-putting">
               <div class="art" data-art="golfball-big" aria-hidden="true"></div>
               <div class="action-body">

@@ -24,6 +24,9 @@ import {
   MCreateLagPuttingGameForm,
 } from "./features/pratice-games/lag-putting/m-create-lag-putting-game-form";
 
+import { MRoundsListingPage } from "./features/rounds/m-rounds-listing-page";
+import { MRoundScorecardPage } from "./features/rounds/m-round-scorecard-page";
+
 // Register app components
 MShotTypeList.define();
 MAddShotTypeForm.define();
@@ -38,6 +41,8 @@ MBagListPage.define();
 MBagAddPage.define();
 MBagEditPage.define();
 MLagPuttingListingPage.define();
+MRoundsListingPage.define();
+MRoundScorecardPage.define();
 
 // Register service worker only in production builds. In dev, Vite serves modules
 // directly and the service worker file isn't emitted.

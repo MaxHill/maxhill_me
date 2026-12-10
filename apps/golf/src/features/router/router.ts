@@ -63,6 +63,22 @@ const routes = [
     },
   },
   {
+    path: "/rounds",
+    action: () => {
+      document.title = "Rounds";
+      return html` <m-rounds-listing-page></m-rounds-listing-page> `;
+    },
+  },
+  {
+    path: "/rounds/:key",
+    action: (context: RouteContext) => {
+      document.title = "Round";
+      return html`
+        <m-round-scorecard-page round-key="${context["params"].key}"></m-round-scorecard-page>
+      `;
+    },
+  },
+  {
     path: "/bag",
     action: () => {
       document.title = "Golf Bag Tracker";

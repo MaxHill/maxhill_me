@@ -132,6 +132,11 @@
   mask-image: url("/clubs.svg");
 }
 
+.art[data-art="golfer"] {
+  -webkit-mask-image: url("/golfer.svg");
+  mask-image: url("/golfer.svg");
+}
+
 .ascii {
   margin: 0;
   padding: var(--size-2) var(--size-3);
