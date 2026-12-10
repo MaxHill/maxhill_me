@@ -19,7 +19,7 @@ pub fn listen(
     code: *[]u8,
     state: *const [64]u8,
     result: *anyerror!void,
-) !void {
+) void {
     while (true) {
         const stream = server.accept(io) catch |err| {
             log.err("failed to accept connection: {s}", .{@errorName(err)});

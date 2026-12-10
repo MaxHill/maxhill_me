@@ -675,13 +675,14 @@ test "lint project sources" {
     var errors: std.ArrayList(LintError) = .empty;
     defer freeErrors(gpa, &errors);
 
-    var iterator = src_dir.iterate();
-    while (try iterator.next(io)) |entry| {
+    var walker = try src_dir.walk(gpa);
+    defer walker.deinit();
+    while (try walker.next(io)) |entry| {
         if (entry.kind != .file) continue;
-        if (!std.mem.endsWith(u8, entry.name, ".zig")) continue;
-        if (std.mem.eql(u8, entry.name, "lint.zig")) continue;
+        if (!std.mem.endsWith(u8, entry.path, ".zig")) continue;
+        if (std.mem.eql(u8, entry.path, "lint.zig")) continue;
 
-        const path = try std.fmt.allocPrint(gpa, "src/{s}", .{entry.name});
+        const path = try std.fmt.allocPrint(gpa, "src/{s}", .{entry.path});
         defer gpa.free(path);
         try lintFile(gpa, io, path, &errors);
     }
