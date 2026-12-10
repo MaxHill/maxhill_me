@@ -6,7 +6,26 @@ import type { WireUpOptions } from './core/types';
 import { press, release } from './index';
 
 const MUTED_KEY = 'sounds-muted';
-const SOUND_TARGETS = 'button, [data-button-sound]';
+const SOUND_TARGETS = [
+  'button',
+  'a.button',
+  'summary',
+  '[role="button"]',
+  '[role="option"]',
+  '[role="tab"]',
+  'input[type="checkbox"]',
+  'input[type="radio"]',
+  'label:has(input[type="checkbox"], input[type="radio"])',
+  '[data-button-sound]',
+].join(', ');
+
+// The pressed control, including controls inside open shadow roots, where
+// event.target is retargeted to the shadow host.
+function pressedControl(event: Event): Element | undefined {
+  return event
+    .composedPath()
+    .find((node): node is Element => node instanceof Element && node.matches(SOUND_TARGETS));
+}
 
 function storedMuted(): boolean {
   try {
@@ -31,10 +50,11 @@ function syncToggles(): void {
 }
 
 /**
- * Play `name` when any button or `[data-button-sound]` element is pressed,
- * including elements added later. Every `.sound-toggle` button mutes and
- * unmutes; its `aria-pressed` is true while muted. The setting persists in
- * localStorage and syncs across tabs.
+ * Play `name` when a control in SOUND_TARGETS is pressed, including controls
+ * added later and controls in open shadow roots. Every `.sound-toggle` button
+ * mutes and unmutes, clicking only when it turns sound on; its `aria-pressed`
+ * is true while muted. The setting persists in localStorage and syncs across
+ * tabs.
  */
 export function installPageSounds(
   name: SoundName,
@@ -43,21 +63,21 @@ export function installPageSounds(
   setMuted(storedMuted());
   load(name);
 
+  const play = (variant: typeof press): void =>
+    variant(name, { volume, playbackRate: pitchToRate(pitchVariation) });
+
   document.addEventListener('pointerdown', (event) => {
-    const target = (event.target as Element | null)?.closest<HTMLElement>(SOUND_TARGETS);
-    if (!target || target.matches(':disabled')) {
+    const target = pressedControl(event);
+    // The mute toggle plays its own click, and only when it turns sound on.
+    if (!target || target.matches(':disabled, .sound-toggle')) {
       return;
     }
-    press(name, { volume, playbackRate: pitchToRate(pitchVariation) });
-    window.addEventListener(
-      'pointerup',
-      () => release(name, { volume, playbackRate: pitchToRate(pitchVariation) }),
-      { once: true },
-    );
+    play(press);
+    window.addEventListener('pointerup', () => play(release), { once: true });
   });
 
   document.addEventListener('click', (event) => {
-    if (!(event.target as Element | null)?.closest('.sound-toggle')) {
+    if (!pressedControl(event)?.matches('.sound-toggle')) {
       return;
     }
     setMuted(!isMuted());
@@ -67,6 +87,10 @@ export function installPageSounds(
       // Keep the in-memory setting when storage is unavailable.
     }
     syncToggles();
+    if (!isMuted()) {
+      play(press);
+      setTimeout(() => play(release), 80);
+    }
   });
 
   window.addEventListener('storage', (event) => {

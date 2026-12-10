@@ -221,6 +221,11 @@ const { title, bodyClass } = Astro.props;
         @media (width > 768px) {
             display: none;
         }
+
+        /* Mute first, menu last */
+        @media (width <= 768px) {
+            order: 1;
+        }
     }
 
     /* Desktop theme button */
