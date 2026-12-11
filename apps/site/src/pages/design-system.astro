@@ -175,13 +175,23 @@ const navHierarchy = buildNavHierarchy(sortedDocs);
 
   function init() {
     const state = getInitState();
-    if (!state) {
+    if (!state || document.body.dataset.designSystemReady !== undefined) {
       return;
     }
+    // Overlapping navigations can fire astro:page-load twice for one page;
+    // a swap brings a new <body>, so this marker runs init once per page.
+    document.body.dataset.designSystemReady = "";
 
-    initMenuToggle(state);
+    // document outlives client-side navigation, so its listeners must go
+    // when this page is swapped out, or they pile up and act on other pages.
+    const controller = new AbortController();
+    document.addEventListener("astro:before-swap", () => controller.abort(), {
+      once: true,
+    });
+
+    initMenuToggle(state, controller.signal);
     initVisibilityObserver(state);
-    initKeyboardNavigation(state);
+    initKeyboardNavigation(state, controller.signal);
   }
 
   function getInitState(): InitState | null {
@@ -216,7 +226,7 @@ const navHierarchy = buildNavHierarchy(sortedDocs);
     };
   }
 
-  function initMenuToggle(state: InitState) {
+  function initMenuToggle(state: InitState, signal: AbortSignal) {
     document.addEventListener("click", (e) => {
       if (!(e.target instanceof Node)) {
         return;
@@ -233,7 +243,7 @@ const navHierarchy = buildNavHierarchy(sortedDocs);
       ) {
         closeAnchorMenu(state);
       }
-    });
+    }, { signal });
   }
 
   function toggleAnchorMenu(state: InitState) {
@@ -311,11 +321,19 @@ const navHierarchy = buildNavHierarchy(sortedDocs);
     history.replaceState(null, "", `#${targetId}`);
   }
 
-  function initKeyboardNavigation(state: InitState) {
+  function initKeyboardNavigation(state: InitState, signal: AbortSignal) {
     document.addEventListener("keydown", (e) => {
+      // composedPath()[0] sees through shadow roots, such as the command
+      // palette's search field; defaultPrevented skips keys a control handled.
+      const target = e.composedPath()[0];
       if (
-        e.target instanceof HTMLInputElement ||
-        e.target instanceof HTMLTextAreaElement
+        e.defaultPrevented ||
+        e.ctrlKey ||
+        e.metaKey ||
+        e.altKey ||
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        (target instanceof HTMLElement && target.isContentEditable)
       ) {
         return;
       }
@@ -350,7 +368,7 @@ const navHierarchy = buildNavHierarchy(sortedDocs);
         e.preventDefault();
         scrollToChild(state.children[currentIndex + 1]);
       }
-    });
+    }, { signal });
   }
 
   function scrollActiveDocumentBy(top: number) {
