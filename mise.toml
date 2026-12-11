@@ -4,7 +4,7 @@ monorepo_root = true
 config_roots = [".", "apps/*", "packages/*"]
 
 [tools]
-opam = "2.5.1"
+opam = "2.6.1"
 1password = "latest"
 # Pinned to LTS — Playwright's browser extraction hangs on Node 26.x.
 node = "22"
@@ -25,18 +25,37 @@ VPS_HOST = "164.132.64.112"
 description = "Provision (or re-provision) the VPS from /vps/. Runs as root."
 run = "pnpm exec tsx vps/bootstrap.ts"
 
-[tasks.generate]
-description = "Run plop code-gen (templates in ./plop)."
-run = "pnpm exec plop"
-
 [tasks.integrate]
 description = "Validate the current branch, then merge it into main."
 run = "pnpm exec tsx scripts/integrate.ts"
 
-[tasks.setup]
-description = "One-time local dev setup after clone (Playwright browsers, etc)."
-dir = "packages/web-component-utils"
-run = "pnpm exec playwright install --only-shell chromium"
+[tasks."bootstrap:local"]
+description = "Install what a fresh clone needs to run every other task. Safe to rerun."
+run = '''
+mise install
+mise --cd apps/syncdb-compaction install
+pnpm install
+mise --cd packages/web-component-utils exec -- pnpm exec playwright install --only-shell chromium
+
+# The sync server builds against Homebrew's OpenSSL and its own opam switch.
+brew list openssl@3 >/dev/null 2>&1 || brew install openssl@3
+mise --cd apps/syncdb-server exec -- sh -e -c '
+  opam var root >/dev/null 2>&1 || opam init --bare --no-setup --yes
+  test -d _opam || opam switch create . ocaml-base-compiler.5.2.0 --no-install --jobs=2 --yes
+  if ! opam pin list --switch=. --short | grep -qx ppx_hegel_test; then
+    opam pin add --switch=. hegel git+https://github.com/hegeldev/hegel-ocaml.git#main --jobs=2 -y
+    HEGEL_SRC="$(pwd)/_opam/.opam-switch/sources/hegel"
+    opam exec --switch=. -- dune build --root "$HEGEL_SRC" ppx_hegel_compat.opam ppx_hegel_test.opam
+    opam pin add --switch=. ppx_hegel_compat "$HEGEL_SRC" --jobs=2 -y
+    opam pin add --switch=. ppx_hegel_test "$HEGEL_SRC" --jobs=2 -y
+  fi
+  opam install --switch=. . --deps-only --with-test --jobs=2 -y
+  opam install --switch=. ocaml-lsp-server ocamlformat merlin --jobs=2 -y
+'
+
+# Build the shared packages, which apps consume as build output.
+mise run //packages/...:deploy
+'''
 
 # --- test / fuzz — fan out the canonical verbs across every workspace project ---
 
@@ -47,7 +66,7 @@ depends = ["test:root", "//apps/...:test", "//packages/...:test"]
 [tasks."test:root"]
 description = "Lint root scripts and test the deployment commands locally."
 run = """
-pnpm exec oxlint oxlint.config.ts plopfile.js scripts vps
+pnpm exec oxlint oxlint.config.ts scripts vps
 pnpm exec tsx vps/deploy-commands.test.ts
 """
 

@@ -12,8 +12,8 @@ installing dependencies and executing local binaries (`pnpm install`,
 At the repo root, `mise.toml` holds workspace-wide orchestration:
 `dev:all` (mprocs), `deploy:<app>` (delegating to per-project
 `deploy`), `test` and `fuzz` (fanning out across every project),
-`bootstrap` (VPS provisioning), `setup` (one-time local dev prep like
-Playwright browsers), and `generate` (plop).
+`bootstrap` (VPS provisioning), and `bootstrap:local` (installs what a
+fresh clone needs).
 
 Every `apps/*/mise.toml` and `packages/*/mise.toml` defines exactly
 four tasks:

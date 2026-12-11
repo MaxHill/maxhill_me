@@ -3,6 +3,13 @@
 Read `CONTEXT.md` before you change code or docs.
 It is the durable source for repo vocabulary and domain language.
 
+## Local setup
+
+On a fresh clone, or when tools, dependencies, or the sync server's opam
+switch are missing, run `mise trust` and then `mise run bootstrap:local`
+from the repository root. It installs everything the other tasks need,
+builds the shared packages, and is safe to rerun.
+
 ## Planning and issue tracking
 
 Use GitHub Issues for actionable work: bugs, scoped implementation tasks,

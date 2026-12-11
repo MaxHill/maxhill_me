@@ -24,12 +24,6 @@ export default defineConfig({
       rules: { 'maxhill/assertions-per-function': 'off' },
     },
     {
-      // Plop owns prompt validation; registration, predicates, and template mapping
-      // do not each own two data invariants. Keep the prompt validators explicit.
-      files: ['plopfile.js'],
-      rules: { 'maxhill/assertions-per-function': 'off' },
-    },
-    {
       // Geometry boundaries have explicit assertions. Regex callbacks, color
       // predicates, formatting, and CLI I/O do not each own two invariants.
       files: ['scripts/dither-svg/index.ts'],

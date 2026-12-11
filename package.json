@@ -13,7 +13,6 @@
     "dax": "latest",
     "oxlint": "^1.80.0",
     "oxlint-tsgolint": ">=7.0.2001",
-    "plop": "^4.0.4",
     "tsx": "^4.22.4"
   },
   "dependencies": {

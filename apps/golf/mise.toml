@@ -11,7 +11,7 @@ run = "pnpm exec vite"
 
 [tasks.test]
 depends = ["//packages/components:deploy", "//packages/syncdb:deploy"]
-wait_for = ["//:setup"]
+wait_for = ["//:bootstrap:local"]
 description = "Oxlint, type-checks, unit tests, and browser suites."
 run = """
 pnpm exec oxlint .

@@ -14,14 +14,14 @@ The repository vocabulary and deploy model are defined in [`CONTEXT.md`](CONTEXT
 
 ## Prerequisites
 
-Install the versions configured by Mise and the pinned pnpm version from the root `package.json`. Native projects may need the tools listed in their local `mise.toml` files. Then install workspace dependencies:
+Install [Mise](https://mise.jdx.dev) and Homebrew, trust the repository, and bootstrap it:
 
 ```sh
-pnpm install
-mise run setup   # one-time Playwright Chromium setup for browser tests
+mise trust
+mise run bootstrap:local
 ```
 
-Some workflows also require project-specific setup. For the OCaml sync server, follow [`docs/runbooks/bootstrap-sync.md`](docs/runbooks/bootstrap-sync.md).
+`bootstrap:local` installs the Mise tools, workspace dependencies, Playwright's Chromium, and the sync server's opam switch, then builds the shared packages. Every other task works after it. It is safe to rerun; if the opam step fails, see [`docs/runbooks/bootstrap-sync.md`](docs/runbooks/bootstrap-sync.md).
 
 ## Common workflows
 
@@ -41,7 +41,6 @@ At the repository root:
 mise run run        # start configured workspace projects together
 mise run test       # build shared artifacts and run project checks
 mise run fuzz       # run project fuzz tasks
-mise run generate   # run Plop generators
 mise run integrate  # test and fuzz this clean branch, then merge it into local main
 ```
 

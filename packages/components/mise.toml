@@ -8,7 +8,7 @@ run = "pnpm exec vite build --watch & pnpm exec cem analyze --watch"
 
 [tasks.test]
 depends = ["//packages/css:deploy", "//packages/web-component-utils:deploy"]
-wait_for = ["//:setup"]
+wait_for = ["//:bootstrap:local"]
 description = "Oxlint + web-test-runner suites."
 run = "pnpm exec oxlint . && pnpm exec web-test-runner"
 

@@ -6,7 +6,7 @@ description = "Watch-build + type decls."
 run = "pnpm exec vite build --watch & pnpm exec tsc --emitDeclarationOnly --watch"
 
 [tasks.test]
-wait_for = ["//:setup"]
+wait_for = ["//:bootstrap:local"]
 description = "Oxlint + web-test-runner suites."
 run = "pnpm exec oxlint . && pnpm exec web-test-runner"
 
