@@ -8,7 +8,8 @@ _.file = "../../vps/auth/auth.dev.env"
 #   deploy — publish
 
 [tasks.run]
-description = "Run auth locally with hot reload."
+description = "Run auth locally with hot reload. Sign-in is one click as dev@example.invalid (DEV_LOGIN)."
+env = { DEV_LOGIN = "true" }
 run = "bun --watch src/index.ts run"
 
 [tasks.test]

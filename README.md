@@ -31,7 +31,7 @@ Run a project from its directory with its standard Mise tasks:
 cd apps/site
 mise run run       # local development server
 mise run test      # bounded checks
-mise run fuzz      # browser exploration (requires the app to be running)
+mise run fuzz      # explore production builds with Bombadil (golf needs local auth and sync)
 mise run deploy    # deploy; some package deploy tasks only build artifacts
 ```
 

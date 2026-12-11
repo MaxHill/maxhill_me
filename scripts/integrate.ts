@@ -43,7 +43,9 @@ async function main(): Promise<void> {
 
   console.log(`Integrating branch '${branch}' into main.`);
   run("mise", ["run", "test"]);
-  run("mise", ["run", "fuzz"]);
+  // One fuzzer at a time: the browser fuzzers check page timing, which other
+  // fuzzers would skew by competing for the CPU.
+  run("mise", ["run", "--jobs", "1", "fuzz"]);
 
   run("git", ["checkout", "main"]);
   run("git", ["merge", "--no-edit", branch]);

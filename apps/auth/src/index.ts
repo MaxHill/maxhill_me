@@ -1,4 +1,5 @@
 import { issuer } from "@openauthjs/openauth";
+import type { Provider } from "@openauthjs/openauth/provider/provider";
 import { PasswordProvider } from "@openauthjs/openauth/provider/password";
 import { PasswordUI } from "@openauthjs/openauth/ui/password";
 import type { Database } from "bun:sqlite";
@@ -74,20 +75,36 @@ async function sendVerificationEmail(config: Config, email: string, code: string
   }
 }
 
-function buildIssuer(config: Config, db: Database) {
+/** The account every dev sign-in uses (see DEV_LOGIN in config.ts). */
+export const DEV_LOGIN_EMAIL = "dev@example.invalid";
+
+// With one provider, OpenAuth's /authorize redirects straight to
+// /__dev/authorize, which signs in DEV_LOGIN_EMAIL without a form.
+const devLoginProvider = {
+  type: "__dev",
+  init(routes, ctx) {
+    routes.get("/authorize", (c) => ctx.success(c, {}));
+  },
+} satisfies Provider<Record<string, never>>;
+
+export function buildIssuer(config: Config, db: Database) {
+  const passwordProvider = PasswordProvider(
+    PasswordUI({
+      sendCode: async (email, code) => {
+        await sendVerificationEmail(config, email, code);
+      },
+    }),
+  );
   return issuer({
     subjects,
     storage: SqliteStorage(db),
-    providers: {
-      password: PasswordProvider(
-        PasswordUI({
-          sendCode: async (email, code) => {
-            await sendVerificationEmail(config, email, code);
-          },
-        }),
-      ),
-    },
+    providers: config.devLogin
+      ? { __dev: devLoginProvider }
+      : { password: passwordProvider },
     success: async (ctx, value) => {
+      if (value.provider === "__dev" && config.devLogin) {
+        return ctx.subject("user", { userID: getOrCreateUser(db, DEV_LOGIN_EMAIL) });
+      }
       if (value.provider === "password") {
         const userID = getOrCreateUser(db, value.email);
         return ctx.subject("user", { userID });
@@ -168,7 +185,9 @@ async function main() {
   });
 }
 
-main().catch((error) => {
-  console.error(error);
-  process.exit(1);
-});
+if (import.meta.main) {
+  main().catch((error) => {
+    console.error(error);
+    process.exit(1);
+  });
+}

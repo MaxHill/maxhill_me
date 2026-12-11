@@ -1,7 +1,7 @@
 # Canonical verbs (O(1) build interface):
 #   run    — start the local built-from-source copy
 #   test   — bounded automated checks
-#   fuzz   — Bombadil against the running app
+#   fuzz   — Bombadil against a production build
 #   deploy — publish
 
 [tasks.run]
@@ -15,8 +15,15 @@ description = "Oxlint + Astro check."
 run = "pnpm exec oxlint . && pnpm exec astro check"
 
 [tasks.fuzz]
-description = "Explore the running Astro site with Bombadil for BOMBADIL_TIME_LIMIT (default 5m)."
-run = 'pnpm exec bombadil browser test --headless --time-limit "${BOMBADIL_TIME_LIMIT:-5m}" "${BOMBADIL_URL:-http://localhost:4321/}"'
+depends = ["//packages/components:deploy"]
+description = "Build the site for production and explore it with Bombadil for BOMBADIL_TIME_LIMIT (default 5m)."
+run = """
+pnpm exec astro build
+node_modules/.bin/astro preview --port 4174 &
+trap "kill $!" EXIT
+until curl -sf http://localhost:4174/ > /dev/null; do sleep 0.2; done
+pnpm exec bombadil browser test --headless --time-limit "${BOMBADIL_TIME_LIMIT:-5m}" http://localhost:4174/ bombadil.ts
+"""
 
 [tasks.deploy]
 wait_for = ["//:bootstrap"]

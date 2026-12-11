@@ -1,7 +1,7 @@
 # Canonical verbs (O(1) build interface):
 #   run    — start the local built-from-source copy
 #   test   — bounded automated checks (web-test-runner)
-#   fuzz   — Bombadil against the running app
+#   fuzz   — Bombadil against a production build
 #   deploy — publish
 
 [tasks.run]
@@ -22,8 +22,18 @@ pnpm exec web-test-runner
 """
 
 [tasks.fuzz]
-description = "Explore the running Golf app with Bombadil (excluding sign-in) for BOMBADIL_TIME_LIMIT (default 5m)."
-run = 'pnpm exec bombadil browser test --headless --time-limit "${BOMBADIL_TIME_LIMIT:-5m}" "${BOMBADIL_URL:-http://localhost:8080/}" bombadil.ts'
+depends = ["//packages/components:deploy", "//packages/syncdb:deploy"]
+description = "Build Golf for production and explore it with Bombadil, signed in, for BOMBADIL_TIME_LIMIT (default 5m). Needs local auth and sync (mise run run)."
+run = """
+curl -sf http://localhost:3002/.well-known/jwks.json > /dev/null && curl -sf http://localhost:3001/health > /dev/null \
+  || { echo "Start local auth and sync first: mise run run" >&2; exit 1; }
+pnpm exec vite build
+node_modules/.bin/vite preview --port 4173 --strictPort &
+trap "kill $!" EXIT
+until curl -sf http://localhost:4173/ > /dev/null; do sleep 0.2; done
+pnpm exec bombadil browser test --headless --time-limit "${BOMBADIL_TIME_LIMIT:-5m}" \
+  --allow-url "http://localhost:4173/*" --allow-url "http://localhost:3002/*" http://localhost:4173/ bombadil.ts
+"""
 
 [tasks.deploy]
 wait_for = ["//:bootstrap"]
