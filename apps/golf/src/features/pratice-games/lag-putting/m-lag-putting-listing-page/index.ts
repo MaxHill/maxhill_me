@@ -23,6 +23,8 @@ import { renderDangerZone } from "../../../shared/templates/danger-zone";
 const baseStyleSheet = new CSSStyleSheet();
 baseStyleSheet.replaceSync(styles);
 
+import { goTo, PageCommands } from "../../../shared/page-commands";
+import { formatDate } from "../../../rounds/format";
 /**
  * Listing page for the lag putting game
  *
@@ -39,6 +41,7 @@ export class MLagPuttingListingPage extends MElement {
   private unsubscribe: (() => void) | undefined;
   private hasGames = false;
   private selectedGame: LagPuttingGame | null = null;
+  private commands = new PageCommands();
 
   constructor() {
     super();
@@ -74,9 +77,42 @@ export class MLagPuttingListingPage extends MElement {
   private async refreshHasGames() {
     const games = await this.lagPuttingGameService.listGames();
     this.hasGames = games.length > 0;
+    if (!this.isConnected) {
+      return;
+    }
+    const group = "Lag putting";
+    this.commands.set([
+      {
+        id: "new-game",
+        label: "New lag putting game",
+        group,
+        keywords: "start create",
+        run: this.handleOpenCreateDialog,
+      },
+      ...games.flatMap((game) => {
+        const name = `${formatDate(game.createdAt)} · ${game.courseName || "Unnamed course"}`;
+        return [
+          {
+            id: `open-${game._key}`,
+            label: `Open ${name}`,
+            group,
+            keywords: "scorecard",
+            run: () => goTo(`/lag-putting/${game._key}`),
+          },
+          {
+            id: `edit-${game._key}`,
+            label: `Edit ${name}`,
+            group,
+            keywords: "change settings",
+            run: () => this.handleOpenEditDialog(game),
+          },
+        ];
+      }),
+    ]);
   }
 
   disconnectedCallback() {
+    this.commands.clear();
     this.unsubscribe?.();
     this.unsubscribe = undefined;
   }

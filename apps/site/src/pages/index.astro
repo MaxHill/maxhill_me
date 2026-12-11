@@ -1,6 +1,7 @@
 ---
 import BaseLayout from "../components/layouts/BaseLayout.astro";
 import SoundToggle from "../components/SoundToggle.astro";
+import CommandPaletteButton from "../components/CommandPaletteButton.astro";
 ---
 
 <BaseLayout title="Home">
@@ -9,7 +10,7 @@ import SoundToggle from "../components/SoundToggle.astro";
     <a href="/design-system" class="design-system" title="Design tokens, patterns, and systematic guidelines"><span>Design System</span></a>
     <a href="/components" class="components" title="Web component library and documentation"><span>Components</span></a>
     <m-fit-text font-display>Max <br/> Hill</m-fit-text>
-    <div class="sound"><SoundToggle /></div>
+    <div class="sound"><CommandPaletteButton /><SoundToggle /></div>
   </main>
 </BaseLayout>
 
@@ -130,6 +131,8 @@ import SoundToggle from "../components/SoundToggle.astro";
   }
 
   .sound {
+    display: flex;
+    gap: var(--size-1);
     position: fixed;
     inset-block-end: var(--size-2);
     inset-inline-end: var(--size-2);

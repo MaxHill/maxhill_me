@@ -35,7 +35,7 @@ body {
     grid-template-columns: minmax(0, 1fr) auto auto;
     justify-content: initial;
 
-    & > .sound-toggle {
+    & > .menu-icons {
       grid-column: 2;
       order: 2;
     }
@@ -88,7 +88,7 @@ body {
     order: 2;
   }
 
-  & > .sound-toggle {
+  & > .menu-icons {
     order: 3;
   }
 
@@ -97,7 +97,15 @@ body {
   }
 }
 
-/* Mute toggle: speaker icon while sound is on, crossed-out speaker while muted. */
+.menu-icons {
+  display: flex;
+  align-items: center;
+  gap: var(--size-1);
+}
+
+/* Icon buttons. The mute toggle shows a speaker while sound is on and a
+   crossed-out speaker while muted. */
+.command-palette-button,
 .sound-toggle {
   display: grid;
   place-items: center;
@@ -118,10 +126,12 @@ body {
   }
 }
 
+.command-palette-button:hover,
 .sound-toggle:hover {
   background-color: var(--color-primary-fill-softer);
 }
 
+.command-palette-button:focus-visible,
 .sound-toggle:focus-visible {
   outline: var(--outline);
   outline-offset: 2px;

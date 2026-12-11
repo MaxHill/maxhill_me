@@ -45,10 +45,15 @@
 
       <m-notifications></m-notifications>
 
-      <button class="sound-toggle" type="button" aria-label="Mute sounds" aria-pressed="false" title="Mute sounds">
-        <svg class="sound-on" xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"/><path d="M16 9a5 5 0 0 1 0 6"/><path d="M19.364 18.364a9 9 0 0 0 0-12.728"/></svg>
-        <svg class="sound-off" xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"/><line x1="22" x2="16" y1="9" y2="15"/><line x1="16" x2="22" y1="9" y2="15"/></svg>
-      </button>
+      <div class="menu-icons">
+        <button class="command-palette-button" type="button" commandfor="command-palette" command="--show" aria-label="Open command palette" aria-keyshortcuts="Control+K Meta+K" title="Commands (Ctrl+K or ⌘K)">
+          <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.34-4.34"/></svg>
+        </button>
+        <button class="sound-toggle" type="button" aria-label="Mute sounds" aria-pressed="false" title="Mute sounds">
+          <svg class="sound-on" xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"/><path d="M16 9a5 5 0 0 1 0 6"/><path d="M19.364 18.364a9 9 0 0 0 0-12.728"/></svg>
+          <svg class="sound-off" xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"/><line x1="22" x2="16" y1="9" y2="15"/><line x1="16" x2="22" y1="9" y2="15"/></svg>
+        </button>
+      </div>
 
       <!-- Desktop theme button -->
       <div class="desktop-theme">
@@ -127,6 +132,21 @@
         <input class="crt-slider" type="range" min="0" max="1" step="0.1" value="0" aria-label="CRT effect strength" />
       </div>
     </m-popover-menu>
+
+    <!-- One palette, opened with Cmd+K / Ctrl+K or the search button. -->
+    <m-command-palette id="command-palette" placeholder="Search actions, pages, and settings…"></m-command-palette>
+    <!-- The current page's actions, listed before the commands every page has. -->
+    <div id="page-commands" hidden></div>
+    <m-command command="navigate" commandfor="/" data-group="Pages" data-label="Home" data-keywords="start maxhill"></m-command>
+    <m-command command="navigate" commandfor="/rounds" data-group="Pages" data-label="Rounds" data-keywords="all rounds tiger five score scorecard"></m-command>
+    <m-command command="navigate" commandfor="/lag-putting" data-group="Pages" data-label="Lag putting" data-keywords="all games putt practice"></m-command>
+    <m-command command="navigate" commandfor="/lag-putting/regler" data-group="Pages" data-label="Lag putting rules" data-keywords="regler"></m-command>
+    <m-command command="navigate" commandfor="/bag" data-group="Pages" data-label="Bag" data-keywords="clubs shot types"></m-command>
+    <m-command command="click" commandfor='.theme-switcher input[value="system"]' data-group="Settings" data-label="Use system theme" data-keywords="theme appearance color mode"></m-command>
+    <m-command command="click" commandfor='.theme-switcher input[value="light"]' data-group="Settings" data-label="Use light theme" data-keywords="theme appearance color mode"></m-command>
+    <m-command command="click" commandfor='.theme-switcher input[value="dark"]' data-group="Settings" data-label="Use dark theme" data-keywords="theme appearance color mode"></m-command>
+    <m-command command="click" commandfor=".sound-toggle" data-group="Settings" data-label="Mute or unmute sounds" data-keywords="sound audio click"></m-command>
+    <m-command id="command_account" command="click" commandfor="#auth-status-desktop button" data-group="Account" data-label="Sign in" data-keywords="account login logout sync"></m-command>
 
     <main id="app">
       <!-- Router will inject page components here -->

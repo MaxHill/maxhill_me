@@ -1,3 +1,4 @@
+import { goTo, PageCommands } from "../../../shared/page-commands";
 import { MElement, BindAttribute } from "@maxhill/web-component-utils";
 import styles from "./index.css?inline";
 import { ClubService } from "../../club-service";
@@ -38,6 +39,7 @@ export class MClubList extends MElement {
 
   private clubService!: ClubService;
   private clubs: Club[] = [];
+  private commands = new PageCommands();
   private unsubscribe!: () => void;
 
   constructor() {
@@ -73,6 +75,7 @@ export class MClubList extends MElement {
 
   async disconnectedCallback() {
     this.unsubscribe?.();
+    this.commands.clear();
   }
 
   private async loadAndRender() {
@@ -82,6 +85,18 @@ export class MClubList extends MElement {
     }
     this.clubs = sortClubs(this.clubs);
     this.render();
+    if (this.interactive && this.isConnected) {
+      this.commands.set([
+        { id: "add-club", label: "Add club", group: "Bag", run: () => goTo("/bag/add") },
+        ...this.clubs.map((club) => ({
+          id: `edit-club-${club._key}`,
+          label: `Edit ${club.name}`,
+          group: "Bag",
+          keywords: "club",
+          run: () => goTo(`/bag/edit/${club._key}`),
+        })),
+      ]);
+    }
   }
 
   private renderAddClubCard() {

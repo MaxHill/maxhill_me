@@ -11,6 +11,7 @@ import {
 import { get_DB } from "../../../db";
 import { type Round, type RoundSummary, RoundService, summarizeRound } from "../round-service";
 import { formatDate, formatToPar } from "../format";
+import { goTo, PageCommands } from "../../shared/page-commands";
 
 const baseStyleSheet = new CSSStyleSheet();
 baseStyleSheet.replaceSync(styles);
@@ -28,6 +29,7 @@ export class MRoundsListingPage extends MElement {
   private service!: RoundService;
   private unsubscribe: (() => void) | undefined;
   private rounds: Array<{ round: Round; summary: RoundSummary }> = [];
+  private commands = new PageCommands();
   private dialogRef = createRef<HTMLDialogElement>();
   private formRef = createRef<HTMLFormElement>();
 
@@ -52,6 +54,7 @@ export class MRoundsListingPage extends MElement {
   }
 
   disconnectedCallback() {
+    this.commands.clear();
     this.unsubscribe?.();
     this.unsubscribe = undefined;
   }
@@ -66,6 +69,22 @@ export class MRoundsListingPage extends MElement {
     );
     if (this.isConnected) {
       this.render();
+      this.commands.set([
+        {
+          id: "new-round",
+          label: "New round",
+          group: "Rounds",
+          keywords: "start create",
+          run: this.openDialog,
+        },
+        ...this.rounds.map(({ round }) => ({
+          id: `open-${round._key}`,
+          label: `Open ${formatDate(round.startedAt)} · ${round.courseName || "Unnamed course"}`,
+          group: "Rounds",
+          keywords: "round scorecard",
+          run: () => goTo(`/rounds/${round._key}`),
+        })),
+      ]);
     }
   }
 

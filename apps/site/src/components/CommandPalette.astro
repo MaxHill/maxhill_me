@@ -1,0 +1,45 @@
+---
+import { getAllComponentTagNames } from "../utils/get-component-data";
+
+const components = getAllComponentTagNames();
+const themes = [
+    { value: "system", label: "Use system theme" },
+    { value: "light", label: "Use light theme" },
+    { value: "dark", label: "Use dark theme" },
+];
+---
+
+<!--
+  One palette per page, opened with Cmd+K / Ctrl+K or a CommandPaletteButton.
+  Commands that act on an element (theme, sound) only show on pages that have it.
+-->
+<m-command-palette id="command-palette" placeholder="Go to a page, component, or setting…"></m-command-palette>
+
+<m-command command="navigate" commandfor="/" keys="<C-b>1" data-group="Pages" data-label="Home" data-keywords="start maxhill"></m-command>
+<m-command command="navigate" commandfor="/design-system" keys="<C-b>2" data-group="Pages" data-label="Design system" data-keywords="tokens colors typography spacing"></m-command>
+<m-command command="navigate" commandfor="/components" keys="<C-b>3" data-group="Pages" data-label="Components" data-keywords="library web components"></m-command>
+
+{
+    components.map((tagName) => (
+        <m-command
+            command="navigate"
+            commandfor={`/components/${tagName}`}
+            data-group="Components"
+            data-label={tagName}
+            data-keywords={tagName.replace(/^m-/, "").replace(/-/g, " ")}
+        />
+    ))
+}
+
+{
+    themes.map(({ value, label }) => (
+        <m-command
+            command="click"
+            commandfor={`.theme-switcher input[value="${value}"]`}
+            data-group="Settings"
+            data-label={label}
+            data-keywords="theme appearance color mode"
+        />
+    ))
+}
+<m-command command="click" commandfor=".sound-toggle" data-group="Settings" data-label="Mute or unmute sounds" data-keywords="sound audio click"></m-command>

@@ -16,6 +16,7 @@ import {
   tigerFiveMistakes,
 } from "../round-service";
 import { formatDate, formatToPar, scoreName } from "../format";
+import { type PageCommand, PageCommands } from "../../shared/page-commands";
 
 const baseStyleSheet = new CSSStyleSheet();
 baseStyleSheet.replaceSync(styles);
@@ -69,6 +70,7 @@ export class MRoundScorecardPage extends MElement {
   private holes: RoundHole[] = [];
   private activeHoleNumber: number | null = null;
   private loaded = false;
+  private commands = new PageCommands();
 
   constructor() {
     super();
@@ -88,6 +90,7 @@ export class MRoundScorecardPage extends MElement {
   disconnectedCallback() {
     this.unsubscribe?.();
     this.unsubscribe = undefined;
+    this.commands.clear();
   }
 
   /** Reload from IndexedDB so local writes and synced edits render the same way. */
@@ -158,6 +161,125 @@ export class MRoundScorecardPage extends MElement {
       void this.service.setCourseName(this.round._key, value);
     }
   };
+
+  /** Everything the scorecard does, for the command palette and keyboard. */
+  private updateCommands() {
+    if (!this.round || !this.isConnected) {
+      this.commands.clear();
+      return;
+    }
+    const hole = this.activeHole;
+    this.commands.set([...(hole ? this.holeCommands(hole) : []), ...this.roundCommands()]);
+  }
+
+  private holeCommands(hole: RoundHole): PageCommand[] {
+    const commands: PageCommand[] = [];
+    const group = `Hole ${hole.holeNumber}`;
+    for (let score = 1; score <= 9; score++) {
+      commands.push({
+        id: `score-${score}`,
+        label: `Score ${score}: ${scoreName(score, hole.par)}`,
+        group,
+        keywords: "strokes",
+        keys: String(score),
+        run: () => this.set(hole, "score", score),
+      });
+    }
+    if (typeof hole.score === "number") {
+      commands.push({
+        id: "clear-score",
+        label: "Clear score",
+        group,
+        keys: "0",
+        run: () => this.set(hole, "score", null),
+      });
+    }
+    for (const par of PARS.filter((option) => option !== hole.par)) {
+      commands.push({
+        id: `par-${par}`,
+        label: `Par ${par}`,
+        group,
+        run: () => this.set(hole, "par", par),
+      });
+    }
+    for (const { category, label } of TIGER_FIVE) {
+      const manual = MANUAL[category];
+      if (manual) {
+        commands.push({
+          id: `tiger-${category}`,
+          label: `${hole[manual.input] ? "Unmark" : "Mark"} ${label.toLowerCase()}`,
+          group,
+          keywords: `tiger five mistake ${manual.hint}`,
+          run: () => this.set(hole, manual.input, !hole[manual.input]),
+        });
+      }
+    }
+    return commands;
+  }
+
+  private roundCommands(): PageCommand[] {
+    const index = this.holes.findIndex((h) => h.holeNumber === this.activeHoleNumber);
+    const previous = this.holes[index - 1];
+    const next = this.holes[index + 1];
+    const commands: PageCommand[] = [];
+    commands.push(
+      next
+        ? {
+            id: "next-hole",
+            label: `Next hole (${next.holeNumber})`,
+            group: "Round",
+            keys: "n",
+            run: () => this.selectHole(next.holeNumber),
+          }
+        : {
+            id: "next-hole",
+            label: `Add hole ${(this.holes.at(-1)?.holeNumber ?? 0) + 1}`,
+            group: "Round",
+            keys: "n",
+            run: () => void this.addHole(),
+          },
+    );
+    if (previous) {
+      commands.push({
+        id: "previous-hole",
+        label: `Previous hole (${previous.holeNumber})`,
+        group: "Round",
+        keys: "p",
+        run: () => this.selectHole(previous.holeNumber),
+      });
+    }
+    for (const other of this.holes) {
+      if (other.holeNumber !== this.activeHoleNumber) {
+        commands.push({
+          id: `hole-${other.holeNumber}`,
+          label: `Go to hole ${other.holeNumber}`,
+          group: "Round",
+          run: () => this.selectHole(other.holeNumber),
+        });
+      }
+    }
+    commands.push({
+      id: "course-name",
+      label: "Edit course name",
+      group: "Round",
+      run: () => this.shadowRoot!.querySelector<HTMLInputElement>(".course-name")?.focus(),
+    });
+    if (this.holes.length > 1) {
+      commands.push({
+        id: "remove-last-hole",
+        label: `Remove hole ${this.holes.at(-1)!.holeNumber}`,
+        group: "Round",
+        run: () => void this.removeLastHole(),
+      });
+    }
+    commands.push({
+      id: "delete-round",
+      label: "Delete round",
+      group: "Round",
+      run: () => void this.handleDeleteRound(),
+    });
+    return commands;
+  }
 
   private handleDeleteRound = async () => {
     if (!this.round || !confirm("Delete this round and all its holes?")) {
@@ -415,6 +537,7 @@ export class MRoundScorecardPage extends MElement {
       }),
       this.shadowRoot!,
     );
+    this.updateCommands();
   }
 }
 

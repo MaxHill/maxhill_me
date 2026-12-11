@@ -1,0 +1,39 @@
+---
+import { Search } from "@lucide/astro";
+
+// Astro's button types predate invoker commands (commandfor/command).
+const invoker = { commandfor: "command-palette", command: "--show" };
+---
+
+<button
+    class="command-palette-button"
+    type="button"
+    {...invoker}
+    aria-label="Open command palette"
+    aria-keyshortcuts="Control+K Meta+K"
+    title="Commands (Ctrl+K or ⌘K)"
+>
+    <Search size={20} aria-hidden="true" />
+</button>
+
+<style>
+    .command-palette-button {
+        display: grid;
+        place-items: center;
+        background: none;
+        border: none;
+        padding: var(--size-1);
+        cursor: pointer;
+        color: var(--color-text);
+        border-radius: var(--radius-box);
+
+        &:hover {
+            background-color: var(--color-surface);
+        }
+
+        &:focus-visible {
+            outline: var(--outline);
+            outline-offset: 2px;
+        }
+    }
+</style>

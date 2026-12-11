@@ -11,10 +11,26 @@ import { get_DB } from "../../../../db";
 import { LagPuttingGameService } from "../lag-putting-service";
 import type { LagPuttingGame, PuttResult } from "../lag-putting-service";
 import type { MListboxChangeEvent } from "@maxhill/components/m-listbox";
+import { PageCommands } from "../../../shared/page-commands";
 
 const baseStyleSheet = new CSSStyleSheet();
 baseStyleSheet.replaceSync(styles);
 
+
+/** Result picker rows: value, CSS class, distance label, score name. */
+const RESULT_OPTIONS = [
+  ["+3m-long","tripple-bogey","↑ 3m","Triple Bogey"],
+  ["2-3m-long","double-bogey","↑ 2-3m","Double Bogey"],
+  ["1-2m-long","bogey","↑ 1-2m","Bogey"],
+  ["0.5-1m-long","par","↑ 0.5-1m","Par"],
+  ["0-0.5m-long","birdie","↑ 0-0.5m","Birdie"],
+  ["holed","holed","Holed","Eagle"],
+  ["0-0.5m-short","birdie","↓ 0-0.5m","Birdie"],
+  ["0.5-1m-short","par","↓ 0.5-1m","Par"],
+  ["1-2m-short","bogey","↓ 1-2m","Bogey"],
+  ["2-3m-short","double-bogey","↓ 2-3m","Double Bogey"],
+  ["+3m-short","tripple-bogey","↓ 3m","Triple Bogey"],
+];
 /**
  * Record score for a specific game
  *
@@ -27,6 +43,7 @@ export class MLagPuttingScorecardPage extends MElement {
   @BindAttribute({ attribute: "game-key" })
   gameKey: string = "";
   currentGame: LagPuttingGame | null = null;
+  private commands = new PageCommands();
 
   lagPuttingGameService!: LagPuttingGameService;
   private unsubscribe!: () => void;
@@ -61,6 +78,7 @@ export class MLagPuttingScorecardPage extends MElement {
   disconnectedCallback() {
     this.unsubscribe?.();
     this.scrollObserver?.disconnect();
+    this.commands.clear();
   }
 
   /** Reload from IDB so local writes and remote sync both refresh the HUD. */
@@ -168,9 +186,13 @@ export class MLagPuttingScorecardPage extends MElement {
       return;
     }
 
-    const puttIndex = parseInt(puttIndexStr, 10);
-    const optionValue = e.detail.option.value;
+    await this.recordResult(parseInt(puttIndexStr, 10), e.detail.option.value);
+  };
 
+  private async recordResult(puttIndex: number, optionValue: string) {
+    if (!this.currentGame) {
+      return;
+    }
     const result = this.parsePuttResult(optionValue);
     if (!result) {
       return;
@@ -199,7 +221,51 @@ export class MLagPuttingScorecardPage extends MElement {
       // Re-load authoritative state if the write failed.
       await this.handleGameChanged();
     }
-  };
+  }
+
+  private goToPutt(index: number) {
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    this.shadowRoot?.getElementById(`putt-${index + 1}`)?.scrollIntoView({
+      behavior: reducedMotion ? "instant" : "smooth",
+      block: "nearest",
+      inline: "start",
+    });
+  }
+
+  /** Record results and move between putts from the command palette. */
+  private updateCommands() {
+    const putts = this.currentGame?.putts ?? [];
+    const open = putts.findIndex((putt) => putt.result === null);
+    const current = open === -1 ? putts.length - 1 : open;
+    if (!this.isConnected || current < 0) {
+      this.commands.clear();
+      return;
+    }
+    const group = `Putt ${current + 1}`;
+    this.commands.set([
+      ...RESULT_OPTIONS.map(([value, , label, scoreName]) => ({
+        id: `result-${value}`,
+        label: `${label}: ${scoreName}`,
+        group,
+        keywords: `record result ${value.includes("long") ? "long past" : ""}${
+          value.includes("short") ? "short" : ""
+        }`,
+        run: async () => {
+          await this.recordResult(current, value);
+          const next = this.currentGame?.putts.findIndex((putt) => putt.result === null) ?? -1;
+          if (next !== -1) {
+            this.goToPutt(next);
+          }
+        },
+      })),
+      ...putts.map((_, index) => ({
+        id: `go-to-putt-${index + 1}`,
+        label: `Go to putt ${index + 1}`,
+        group: "Lag putting game",
+        run: () => this.goToPutt(index),
+      })),
+    ]);
+  }
 
   private parsePuttResult(optionValue: string): PuttResult | undefined {
     let result: PuttResult;
@@ -315,24 +381,11 @@ export class MLagPuttingScorecardPage extends MElement {
   }
 
   private renderResultPicker(putt: LagPuttingGame["putts"][0], index: number) {
-    const options = [
-      ["+3m-long","tripple-bogey","↑ 3m","Triple Bogey"],
-      ["2-3m-long","double-bogey","↑ 2-3m","Double Bogey"],
-      ["1-2m-long","bogey","↑ 1-2m","Bogey"],
-      ["0.5-1m-long","par","↑ 0.5-1m","Par"],
-      ["0-0.5m-long","birdie","↑ 0-0.5m","Birdie"],
-      ["holed","holed","Holed","Eagle"],
-      ["0-0.5m-short","birdie","↓ 0-0.5m","Birdie"],
-      ["0.5-1m-short","par","↓ 0.5-1m","Par"],
-      ["1-2m-short","bogey","↓ 1-2m","Bogey"],
-      ["2-3m-short","double-bogey","↓ 2-3m","Double Bogey"],
-      ["+3m-short","tripple-bogey","↓ 3m","Triple Bogey"],
-    ];
     return html`<m-listbox
       data-putt-index="${index}"
       @m-listbox-change="${this.handleChange}"
     >
-      ${options.map(([value, className, label, scoreName]) => html`
+      ${RESULT_OPTIONS.map(([value, className, label, scoreName]) => html`
         <m-option value=${value} class=${className}
           ?selected=${this.getListboxValue(putt) === value}>
           <span>${label}</span><span class="score-name">${scoreName}</span>
@@ -433,6 +486,7 @@ export class MLagPuttingScorecardPage extends MElement {
       }),
       this.shadowRoot!,
     );
+    this.updateCommands();
   }
 }
 

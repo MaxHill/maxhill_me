@@ -21,6 +21,11 @@ function renderAuthStatus() {
       return;
     }
 
+    const accountCommand = document.getElementById("command_account");
+    if (accountCommand) {
+      accountCommand.dataset.label = token ? "Sign out" : "Sign in";
+    }
+
     for (const container of containers) {
       container.replaceChildren();
       if (token) {

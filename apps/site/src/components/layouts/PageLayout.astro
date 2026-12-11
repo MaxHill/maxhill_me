@@ -4,6 +4,8 @@ import ThemeHead from "../ThemeHead.astro";
 import { ClientRouter } from "astro:transitions";
 import ThemeSwitcher from "../ThemeSwitcher.astro";
 import SoundToggle from "../SoundToggle.astro";
+import CommandPalette from "../CommandPalette.astro";
+import CommandPaletteButton from "../CommandPaletteButton.astro";
 
 interface Props {
     title: string;
@@ -72,15 +74,13 @@ const { title, bodyClass } = Astro.props;
             <!-- Desktop navigation -->
             <nav class="desktop-nav">
                 <a href="/">maxhill.me</a>
-                <m-command command="navigate" commandfor="/" keys="<C-b>1" data-label="Navigate to Home"></m-command>
                 <a href="/design-system">/design-system</a>
-                <m-command command="navigate" commandfor="/design-system" keys="<C-b>2" data-label="Navigate to Design System"></m-command>
                 <a href="/components">/components</a>
-                <m-command command="navigate" commandfor="/components" keys="<C-b>3" data-label="Navigate to Components"></m-command>
             </nav>
 
-            <!-- Sound toggle (all widths) and desktop theme button -->
+            <!-- Command palette and sound toggle (all widths), desktop theme button -->
             <div class="desktop-theme">
+                <CommandPaletteButton />
                 <SoundToggle />
                 <button 
                     id="desktop-theme-trigger" 
@@ -125,6 +125,8 @@ const { title, bodyClass } = Astro.props;
                 <input class="crt-slider" type="range" min="0" max="1" step="0.1" value="0" aria-label="CRT effect strength" />
             </div>
         </m-popover-menu>
+
+        <CommandPalette />
 
         <slot />
         

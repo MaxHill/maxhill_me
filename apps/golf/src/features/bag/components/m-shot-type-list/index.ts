@@ -1,4 +1,5 @@
 import { MElement, BindAttribute } from "@maxhill/web-component-utils";
+import { goTo, PageCommands } from "../../../shared/page-commands";
 import styles from "./index.css?inline";
 import { html, render } from "lit-html";
 import { createRef, "ref" as reference } from "lit-html/directives/ref.js";
@@ -28,6 +29,7 @@ export class MShotTypeList extends MElement {
   private shotTypes: ShotType[] = [];
   private unsubscribe!: () => void;
   private createDialogRef = createRef<HTMLDialogElement>();
+  private commands = new PageCommands();
 
   constructor() {
     super();
@@ -48,6 +50,7 @@ export class MShotTypeList extends MElement {
 
   async disconnectedCallback() {
     this.unsubscribe?.();
+    this.commands.clear();
   }
 
   private openCreateDialog = () => {
@@ -72,6 +75,22 @@ export class MShotTypeList extends MElement {
     </dialog>`;
   }
 
+  private updateCommands() {
+    if (!this.interactive || !this.isConnected) {
+      return;
+    }
+    this.commands.set([
+      { id: "add-shot-type", label: "Add shot type", group: "Bag", run: this.openCreateDialog },
+      ...this.shotTypes.map((shotType) => ({
+        id: `edit-shot-type-${shotType._key}`,
+        label: `Edit ${shotType.name}`,
+        group: "Bag",
+        keywords: "shot type",
+        run: () => goTo(`/bag/shot-type/edit/${shotType._key}`),
+      })),
+    ]);
+  }
+
   private async renderComponent() {
     this.shotTypes = [];
     for await (const shotType of this.shot_type_repository.table.query()) {
@@ -79,6 +98,7 @@ export class MShotTypeList extends MElement {
     }
     
     this.shotTypes.sort((a, b) => a.name.localeCompare(b.name));
+    this.updateCommands();
 
     render(html`
       <div class="shot-type-container">

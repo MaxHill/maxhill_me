@@ -1,6 +1,7 @@
 ---
 import "@maxhill/css";
 import ThemeHead from "../ThemeHead.astro";
+import CommandPalette from "../CommandPalette.astro";
 import { ClientRouter } from "astro:transitions";
 
 interface Props {
@@ -72,6 +73,7 @@ const { title, bodyClass } = Astro.props;
         <ClientRouter />
     </head>
     <body class={bodyClass}>
+        <CommandPalette />
         <slot />
         
         <script>
