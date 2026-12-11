@@ -58,6 +58,8 @@ depends = ["//apps/...:fuzz", "//packages/...:fuzz"]
 # Build once before mprocs starts the watchers in separate mise processes.
 
 [tasks."run"]
+# mprocs needs direct terminal access for its interactive UI.
+raw = true
 depends = ["//packages/components:deploy", "//packages/syncdb:deploy"]
 description = "Run every workspace project's `run` task in parallel (dekit mprocs)."
 run = """
