@@ -1,7 +1,7 @@
 const std = @import("std");
 const stdx = @import("stdx");
 const assert = std.debug.assert;
-const FRNG = @import("testing/FRNG.zig");
+const FRNG = @import("FRNG");
 const syncdb_compaction = @import("syncdb_compaction");
 const constants = @import("config").constants;
 

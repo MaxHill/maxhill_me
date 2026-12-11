@@ -1,7 +1,7 @@
 const std = @import("std");
 const stdx = @import("stdx");
 const Io = std.Io;
-const Driver = @import("testing/FRNG.zig").Driver;
+const Driver = @import("FRNG").Driver;
 const syncdb_compaction = @import("syncdb_compaction");
 const Fuzzers = @import("./fuzz_sut.zig").Fuzzers;
 

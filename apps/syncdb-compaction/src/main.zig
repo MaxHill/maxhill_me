@@ -35,7 +35,7 @@ const Db = struct {
         //  TODO(max): Not sure we need the auto-incrementing id here.
         //  I added it so i would be able to get the latest credentials
         try self.conn.exec(
-            \\create table if not exists auth
+            \\create table if not exists auth_tokens
             \\(
             \\  id INTEGER PRIMARY KEY AUTOINCREMENT,
             \\  access_token TEXT UNIQUE,
@@ -70,7 +70,14 @@ const Db = struct {
             \\  :access_token, :refresh_token, :token_type,
             \\  :expires_in, :issued_at, :scope
             \\)
-        , token);
+        , .{
+            .access_token = token.access_token,
+            .refresh_token = token.refresh_token,
+            .token_type = token.token_type,
+            .expires_in = token.expires_in,
+            .issued_at = token.issued_at.toSeconds(),
+            .scope = token.scope,
+        });
         // TODO(max): update the below assertion
         assert(self.conn.changes() == 1);
     }
@@ -121,7 +128,7 @@ pub fn main(init: std.process.Init) !void {
     // In order to do I/O operations need an `Io` instance.
     const io = init.io;
 
-    try syncdb_compaction.cli_auth.main(io);
+    try syncdb_compaction.cli_auth.main(io, db);
 
     // Stdout is for the actual output of your application, for example if you
     // are implementing gzip, then only the compressed bytes should be sent to

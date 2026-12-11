@@ -64,6 +64,7 @@ apps/golf/main
 *.db-wal
 
 # Zig artifacts
+zig-pkg/
 ssg/zine
 **/build_zcu.o
 

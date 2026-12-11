@@ -280,7 +280,12 @@ pub fn open_browser(io: std.Io, url: []const u8) !void {
 }
 
 // https://whit3rabbit.github.io/zig-bbq-cookbook/04-specialized/11-network-web/12-oauth2-authentication.html
-pub fn main(io: std.Io) !void {
+const InsertAuthTokenFN = fn (token: OAuth2Token) anyerror!void;
+
+pub fn main(
+    io: std.Io,
+    db: anytype,
+) !void {
     const config = OAuth2Config{
         .client_id = "my_client_id",
         .authorization_endpoint = "http://localhost:3002/authorize",
@@ -352,6 +357,7 @@ pub fn main(io: std.Io) !void {
 
     // Step 4: Store the refresh tokens in the database
     // TODO(max): implement this
+    try db.insert_auth_token(token);
 
     // Step 4: Use token for API requests
     var auth_header_buffer: [4 * KiB]u8 = undefined;

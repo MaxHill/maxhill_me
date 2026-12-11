@@ -1,7 +1,7 @@
 const std = @import("std");
 const Io = std.Io;
-const FRNG = @import("testing/FRNG.zig");
-const crdt_fuzz = @import("crdt_fuzz.zig");
+const FRNG = @import("FRNG");
+const crdt_fuzz = @import("crdt_fuzz");
 
 const syncdb_compaction = @import("syncdb_compaction");
 

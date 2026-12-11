@@ -141,11 +141,30 @@ pub fn build(b: *std.Build) void {
     // command itself, like this: `zig build run -- arg1 arg2 etc`
     run_cmd.addPassthruArgs();
 
+    const frng = b.createModule(.{
+        .root_source_file = b.path("src/testing/FRNG.zig"),
+        .target = target,
+        .imports = &.{
+            .{ .name = "stdx", .module = stdx },
+        },
+    });
+    const crdt_fuzz = b.createModule(.{
+        .root_source_file = b.path("src/crdt_fuzz.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{
+            .{ .name = "FRNG", .module = frng },
+            .{ .name = "syncdb_compaction", .module = mod },
+            .{ .name = "stdx", .module = stdx },
+            .{ .name = "config", .module = config },
+        },
+    });
+
     const fuzz_sut = b.addExecutable(.{
         .name = "syncdb_compaction_fuzzer_sut",
         .use_llvm = use_llvm,
         .root_module = b.createModule(.{
-            .root_source_file = b.path("src/fuzz_sut.zig"),
+            .root_source_file = b.path("src/testing/fuzz_sut.zig"),
             .target = target,
             .optimize = optimize,
             .imports = &.{
@@ -155,13 +174,15 @@ pub fn build(b: *std.Build) void {
             },
         }),
     });
+    fuzz_sut.root_module.addImport("FRNG", frng);
+    fuzz_sut.root_module.addImport("crdt_fuzz", crdt_fuzz);
     b.installArtifact(fuzz_sut);
 
     const fuzz = b.addExecutable(.{
         .name = "syncdb_compaction_fuzzer",
         .use_llvm = use_llvm,
         .root_module = b.createModule(.{
-            .root_source_file = b.path("src/fuzz.zig"),
+            .root_source_file = b.path("src/testing/fuzz.zig"),
             .target = target,
             .optimize = optimize,
             .imports = &.{
@@ -170,6 +191,8 @@ pub fn build(b: *std.Build) void {
             },
         }),
     });
+    fuzz.root_module.addImport("FRNG", frng);
+    fuzz.root_module.addImport("crdt_fuzz", crdt_fuzz);
     b.installArtifact(fuzz);
 
     const fuzz_step = b.step("fuzz", "Fuzz the app");
