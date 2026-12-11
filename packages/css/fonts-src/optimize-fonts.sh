@@ -4,9 +4,11 @@
 # Font Optimization Script (optimized for Departure Mono + IBM Plex Mono)
 # -------------------------------
 
-# Relative folders
-RAW_FOLDER="public/fonts/raw"
-OPTIMIZED_FOLDER="public/fonts/optimized"
+# Folders relative to this script. The site and golf both serve the
+# optimized fonts from @maxhill/css (packages/css/public/fonts).
+cd "$(dirname "$0")" || exit 1
+RAW_FOLDER="raw"
+OPTIMIZED_FOLDER="../public/fonts/optimized"
 
 # Create output folder if it doesn't exist
 mkdir -p "$OPTIMIZED_FOLDER"
