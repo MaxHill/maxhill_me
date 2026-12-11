@@ -2,11 +2,6 @@ import { MElement, generateUUID } from "@maxhill/web-component-utils";
 import { BindAttribute } from "@maxhill/web-component-utils";
 import styles from "./index.css?inline";
 import {
-  MCommandRegisterEvent,
-  MCommandUnRegisterEvent,
-  MCommandTriggerEvent,
-} from "./events";
-import {
   keyboardManager,
   UnregisterCommandFn,
 } from "../utils/keyboard-manager";
@@ -88,13 +83,6 @@ export function registerCommand(
  * @attr {string} data-group - Command palette group heading
  * @attr {string} data-keywords - Extra words the command palette matches
  * @attr {boolean} hidden - Leave the command out of the command palette
- *
- * @fires m-command-trigger - Fired when the command is triggered (detail: { command:
- * CommandDefinition })
- * @fires m-command-register - Fired when the command registers its keyboard shortcut (detail: {
- * command: CommandDefinition })
- * @fires m-command-unregister - Fired when the command unregisters its keyboard shortcut (detail:
- * { command: CommandDefinition })
  */
 const COMMAND_ACTIONS: Record<string, string> = {
   "show-modal": "showModal",
@@ -157,32 +145,9 @@ export class MCommand extends MElement {
     }
 
     this.render();
-    if (this.keys) {
-      try {
-        this.unregister = keyboardManager.register(
-          this.keys,
-          this.handleChange,
-          this.preventDefault,
-        );
-        this.dispatchEvent(
-          new MCommandRegisterEvent({
-            command: {
-              command: this.command,
-              id: this.id,
-              commandfor: this.commandfor,
-              keys: this.keys,
-              customCommand: this.customCommand,
-            },
-          }),
-        );
-      } catch (error) {
-        console.error(
-          `Failed to register keyboard shortcut for command "${this.id}":`,
-          error,
-        );
-      }
-    }
+    this.registerKeys();
   }
+
   disconnectedCallback() {
     if (this.unregister) {
       this.unregister();
@@ -196,45 +161,28 @@ export class MCommand extends MElement {
     newValue: unknown,
   ): void {
     super.attributeChangedCallback(name, oldValue, newValue);
-    if (name === "keys" && newValue) {
-      if (this.unregister) {
-        this.unregister();
-        this.dispatchEvent(
-          new MCommandUnRegisterEvent({
-            command: {
-              command: this.command,
-              id: this.id,
-              commandfor: this.commandfor,
-              keys: this.keys,
-              customCommand: this.customCommand,
-            },
-          }),
-        );
-      }
+    if (name === "keys" && newValue && this.isConnected) {
+      this.registerKeys();
+    }
+  }
 
-      try {
-        this.unregister = keyboardManager.register(
-          newValue as string,
-          this.handleChange,
-          this.preventDefault,
-        );
-        this.dispatchEvent(
-          new MCommandRegisterEvent({
-            command: {
-              command: this.command,
-              id: this.id,
-              commandfor: this.commandfor,
-              keys: this.keys,
-              customCommand: this.customCommand,
-            },
-          }),
-        );
-      } catch (error) {
-        console.error(
-          `Failed to register keyboard shortcut for command "${this.id}":`,
-          error,
-        );
-      }
+  private registerKeys() {
+    this.unregister?.();
+    this.unregister = undefined;
+    if (!this.keys) {
+      return;
+    }
+    try {
+      this.unregister = keyboardManager.register(
+        this.keys,
+        this.handleChange,
+        this.preventDefault,
+      );
+    } catch (error) {
+      console.error(
+        `Failed to register keyboard shortcut for command "${this.id}":`,
+        error,
+      );
     }
   }
 
@@ -244,18 +192,6 @@ export class MCommand extends MElement {
   }
 
   private handleChange = (e: KeyboardEvent) => {
-    this.dispatchEvent(
-      new MCommandTriggerEvent({
-        command: {
-          command: this.command,
-          id: this.id,
-          commandfor: this.commandfor,
-          keys: this.keys,
-          customCommand: this.customCommand,
-        },
-      }),
-    );
-
     if (this.command === "custom") {
       if (!this.customCommand) {
         console.error(

@@ -7,6 +7,8 @@ import styles from "./index.css?inline";
 const baseStyleSheet = new CSSStyleSheet();
 baseStyleSheet.replaceSync(styles);
 
+type SearchState = "initial" | "match" | "empty";
+
 /**
  * A search list component that filters items based on user input using fuzzy search.
  * Filters items by matching against their text content and data-keywords attribute.
@@ -37,8 +39,7 @@ baseStyleSheet.replaceSync(styles);
 export class MSearchList extends MElement {
   static tagName = "m-search-list";
 
-  private state: "initial" | "searching" | "empty" = "initial";
-  private resultsMessage: string = "";
+  private state: SearchState = "initial";
   private resultsTimeout?: ReturnType<typeof setTimeout>;
   private debounceTimeout?: ReturnType<typeof setTimeout>;
 
@@ -66,7 +67,7 @@ export class MSearchList extends MElement {
   }
 
   @queryElement("#results")
-  #ariaLiveRegion!: HTMLDivElement;
+  private ariaLiveRegion!: HTMLDivElement;
 
   get input(): HTMLInputElement | null {
     let input = this.querySelector("input");
@@ -171,52 +172,29 @@ export class MSearchList extends MElement {
       }
     }
 
-    const hasMatch = matchCount > 0;
-
-    if (hasMatch === true && !!query) {
-      this._internals.states.add("match");
-      this._internals.states.delete("empty");
-      this._internals.states.delete("initial");
-      this.state = "searching";
-    } else if (hasMatch === false && !!query) {
-      this._internals.states.delete("match");
-      this._internals.states.add("empty");
-      this._internals.states.delete("initial");
-      this.state = "empty";
+    if (!query) {
+      this.setState("initial");
     } else {
-      this._internals.states.delete("match");
-      this._internals.states.delete("empty");
-      this._internals.states.add("initial");
-      this.state = "initial";
+      this.setState(matchCount > 0 ? "match" : "empty");
     }
 
     this.toggleSlots();
-    this.updateAriaLive(query, matchCount, totalCount);
+    this.updateAriaLive(matchCount, totalCount);
   }
 
-  private updateAriaLive(
-    query: string,
-    matchCount: number,
-    totalCount: number,
-  ) {
-    if (this.resultsTimeout) {
-      clearTimeout(this.resultsTimeout);
-    }
+  private setState(state: SearchState) {
+    this._internals.states.delete(this.state);
+    this._internals.states.add(state);
+    this.state = state;
+  }
 
+  private updateAriaLive(matchCount: number, totalCount: number) {
+    clearTimeout(this.resultsTimeout);
     this.resultsTimeout = setTimeout(() => {
-      if (this.state === "initial") {
-        this.resultsMessage = "";
-      } else if (query && matchCount > 0) {
-        this.resultsMessage = `Showing ${matchCount} of ${totalCount} items`;
-      } else if (!query && totalCount > 0) {
-        this.resultsMessage = `Showing all ${totalCount} items`;
-      } else {
-        this.resultsMessage = "";
-      }
-
-      if (this.#ariaLiveRegion) {
-        this.#ariaLiveRegion.textContent = this.resultsMessage;
-      }
+      this.ariaLiveRegion.textContent =
+        this.state === "match"
+          ? `Showing ${matchCount} of ${totalCount} items`
+          : "";
     }, 1000);
   }
 
@@ -237,7 +215,7 @@ export class MSearchList extends MElement {
 
     const showDefault =
       (this.state === "initial" && !this.initialSlotHasContent) ||
-      this.state === "searching" ||
+      this.state === "match" ||
       (this.state === "empty" && !this.emptySlotHasContent);
 
     this.defaultSlot.hidden = !showDefault;

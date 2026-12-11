@@ -1,5 +1,5 @@
 export default {
-    globs: ['src/m-*/**/*.ts', 'src/vendored/**/*.ts'],
-    exclude: ['src/vendored/**/index.ts', '**/*.test.ts', '**/*.spec.ts'],
+    globs: ['src/m-*/**/*.ts'],
+    exclude: ['**/*.test.ts', '**/*.spec.ts'],
     outdir: 'dist'
 };

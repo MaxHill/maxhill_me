@@ -106,13 +106,6 @@ class MBgPattern extends MElement {
     this.spot = this.shadowRoot.querySelector(".spot");
     this.updatePattern();
   }
-
-  static define(tag = "m-bg-pattern", registry = customElements) {
-    if (!registry.get(tag)) {
-      registry.define(tag, this);
-    }
-    return this;
-  }
 }
 
 MBgPattern.define();

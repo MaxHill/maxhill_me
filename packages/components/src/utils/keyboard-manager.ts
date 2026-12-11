@@ -1,5 +1,3 @@
-import { MKeyboardMangerChangeEvent } from "./keyboard-manager-events";
-
 /**
  * Trie data structure for commands
  */
@@ -34,24 +32,14 @@ const specialKeyNotation: Record<string, string> = {
   "\\": "Bslash",
 };
 
-class KeyboardManager extends EventTarget {
-  pressed: Set<string> = new Set();
-  static instance: KeyboardManager;
+class KeyboardManager {
   private comboTimeout?: ReturnType<typeof setTimeout>;
-  combo?: string;
 
   commands: Commands = { children: {}, preventDefault: false };
   currentSequence: string[] = [];
   comboTimeoutDuration = 1000;
 
   constructor() {
-    super();
-    if (KeyboardManager.instance) {
-      return KeyboardManager.instance;
-    }
-    KeyboardManager.instance = this;
-
-    this.pressed = new Set();
     document.addEventListener("keydown", (e) => this.onKeyDown(e));
   }
 
@@ -78,12 +66,6 @@ class KeyboardManager extends EventTarget {
     }
 
     leafNode._handler = handler;
-
-    document.dispatchEvent(
-      new MKeyboardMangerChangeEvent({
-        commands: this.commands,
-      }),
-    );
     return () => this.unregister(command);
   }
 
@@ -121,18 +103,11 @@ class KeyboardManager extends EventTarget {
         break;
       }
     }
-
-    document.dispatchEvent(
-      new MKeyboardMangerChangeEvent({
-        commands: this.commands,
-      }),
-    );
   }
 
   clear() {
     this.commands = { children: {}, preventDefault: false };
     this.currentSequence = [];
-    this.pressed.clear();
     clearTimeout(this.comboTimeout);
   }
 

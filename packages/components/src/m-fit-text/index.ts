@@ -36,6 +36,8 @@ try {
  * @cssprop --max-font-size - Maximum font size constraint (default: infinity)
  */
 class MFitText extends MElement {
+  static tagName = "m-fit-text";
+
   @BindAttribute({ attribute: "font-display" }) fontDisplay: boolean = false;
 
   constructor() {
@@ -65,16 +67,8 @@ class MFitText extends MElement {
             </span>
         `;
   }
-
-  static define(tag = "m-fit-text", registry = customElements) {
-    if (!registry.get(tag)) {
-      registry.define(tag, this);
-    }
-    return this;
-  }
 }
 
-// Auto-define when using default import
 // Auto-define when using default import
 MFitText.define();
 

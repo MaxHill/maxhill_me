@@ -42,6 +42,8 @@ const DEFAULT_COPY_ICON = `
  * @csspart feedback - Feedback tooltip
  */
 class MCopyButton extends MElement {
+  static tagName = "m-copy-button";
+
   @BindAttribute() value: string = "";
   @BindAttribute({ attribute: "show-icon" }) showIcon: boolean = true;
   @BindAttribute() feedback: string = "Copied!";
@@ -118,16 +120,8 @@ class MCopyButton extends MElement {
       }
     });
   }
-
-  static define(tag = "m-copy-button", registry = customElements) {
-    if (!registry.get(tag)) {
-      registry.define(tag, this);
-    }
-    return this;
-  }
 }
 
-// Auto-define when using default import
 // Auto-define when using default import
 MCopyButton.define();
 

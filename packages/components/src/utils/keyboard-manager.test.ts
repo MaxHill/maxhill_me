@@ -79,361 +79,130 @@ describe("keyboard-manager", () => {
 
   // Suite registration groups independent tests, not runtime logic.
   // oxlint-disable-next-line max-lines-per-function
-  describe("Trie creation", () => {
-    it("single value", () => {
-      const handler = () => console.log("a pressed");
-      const unregister = keyboardManager.register("a", handler);
-
-      expect(keyboardManager.commands).to.deep.equal({
-        children: { a: { _handler: handler, preventDefault: false } },
-        preventDefault: false,
-      });
-
-      unregister();
-    });
-
-    it("double value", () => {
-      const handler = () => console.log("a pressed");
-      const unregister = keyboardManager.register("ab", handler);
-
-      expect(keyboardManager.commands).to.deep.equal({
-        children: {
-          a: {
-            children: { b: { _handler: handler, preventDefault: false } },
-            preventDefault: false,
-          },
-        },
-        preventDefault: false,
-      });
-
-      unregister();
-    });
-
-    it("multiple entry points", () => {
-      const handler = () => console.log("a pressed");
-      const unregister1 = keyboardManager.register("ab", handler);
-      const unregister2 = keyboardManager.register("bb", handler);
-
-      expect(keyboardManager.commands).to.deep.equal({
-        children: {
-          a: {
-            children: { b: { _handler: handler, preventDefault: false } },
-            preventDefault: false,
-          },
-          b: {
-            children: { b: { _handler: handler, preventDefault: false } },
-            preventDefault: false,
-          },
-        },
-        preventDefault: false,
-      });
-
-      unregister1();
-      unregister2();
-    });
-
-    it("multiple endings", () => {
-      const handler = () => console.log("a pressed");
-      const unregister1 = keyboardManager.register("ab", handler);
-      const unregister2 = keyboardManager.register("ac", handler);
-
-      expect(keyboardManager.commands).to.deep.equal({
-        children: {
-          a: {
-            children: {
-              b: { _handler: handler, preventDefault: false },
-              c: { _handler: handler, preventDefault: false },
-            },
-            preventDefault: false,
-          },
-        },
-        preventDefault: false,
-      });
-
-      unregister1();
-      unregister2();
-    });
-
-    it("overlapping commands - prefix and extension", () => {
-      const handler1 = () => console.log("a pressed");
-      const handler2 = () => console.log("ab pressed");
-      keyboardManager.register("a", handler1);
-      keyboardManager.register("ab", handler2);
-
-      expect(keyboardManager.commands).to.deep.equal({
-        children: {
-          a: {
-            _handler: handler1,
-            children: {
-              b: { _handler: handler2, preventDefault: false },
-            },
-            preventDefault: false,
-          },
-        },
-        preventDefault: false,
-      });
-    });
-
-    it("same command registered twice throws error", () => {
-      const handler1 = () => console.log("first");
-      const handler2 = () => console.log("second");
-      keyboardManager.register("a", handler1);
-
-      expect(() => keyboardManager.register("a", handler2)).to.throw(
-        /Keymap conflict/,
+  describe("registered commands", () => {
+    type Modifiers = { ctrlKey?: boolean; altKey?: boolean; shiftKey?: boolean };
+    const press = (key: string, modifiers: Modifiers = {}) =>
+      document.dispatchEvent(
+        new KeyboardEvent("keydown", { key, cancelable: true, ...modifiers }),
       );
+    const counter = () => {
+      const handler = () => {
+        handler.calls++;
+      };
+      handler.calls = 0;
+      return handler;
+    };
 
-      expect(keyboardManager.commands).to.deep.equal({
-        children: { a: { _handler: handler1, preventDefault: false } },
-        preventDefault: false,
-      });
-    });
-
-    it("different handlers for different commands", () => {
-      const handler1 = () => console.log("a pressed");
-      const handler2 = () => console.log("b pressed");
-      keyboardManager.register("a", handler1);
-      keyboardManager.register("b", handler2);
-
-      expect(keyboardManager.commands).to.deep.equal({
-        children: {
-          a: { _handler: handler1, preventDefault: false },
-          b: { _handler: handler2, preventDefault: false },
-        },
-        preventDefault: false,
-      });
-    });
-
-    it("with modifiers", () => {
-      const handler = () => {};
-      const unregister = keyboardManager.register("<C-a>", handler);
-
-      expect(keyboardManager.commands).to.deep.equal({
-        children: { "<C-a>": { _handler: handler, preventDefault: false } },
-        preventDefault: false,
-      });
-
-      unregister();
-    });
-
-    it("complex command with special key in middle", () => {
-      const handler = () => {};
-      const unregister = keyboardManager.register("a<CR>b", handler);
-
-      expect(keyboardManager.commands).to.deep.equal({
-        children: {
-          a: {
-            children: {
-              "<CR>": {
-                children: {
-                  b: { _handler: handler, preventDefault: false },
-                },
-                preventDefault: false,
-              },
-            },
-            preventDefault: false,
-          },
-        },
-        preventDefault: false,
-      });
-
-      unregister();
-    });
-
-    it("complex command with multiple special keys", () => {
-      const handler = () => {};
-      const unregister = keyboardManager.register("a<CR>b<Esc>", handler);
-
-      expect(keyboardManager.commands).to.deep.equal({
-        children: {
-          a: {
-            children: {
-              "<CR>": {
-                children: {
-                  b: {
-                    children: {
-                      "<Esc>": { _handler: handler, preventDefault: false },
-                    },
-                    preventDefault: false,
-                  },
-                },
-                preventDefault: false,
-              },
-            },
-            preventDefault: false,
-          },
-        },
-        preventDefault: false,
-      });
-
-      unregister();
-    });
-
-    it("command starting with special key", () => {
-      const handler = () => {};
-      const unregister = keyboardManager.register("<CR>abc", handler);
-
-      expect(keyboardManager.commands).to.deep.equal({
-        children: {
-          "<CR>": {
-            children: {
-              a: {
-                children: {
-                  b: {
-                    children: {
-                      c: { _handler: handler, preventDefault: false },
-                    },
-                    preventDefault: false,
-                  },
-                },
-                preventDefault: false,
-              },
-            },
-            preventDefault: false,
-          },
-        },
-        preventDefault: false,
-      });
-
-      unregister();
-    });
-
-    it("command with multiple modifiers", () => {
-      const handler = () => {};
-      const unregister = keyboardManager.register("a<C-S-x>b", handler);
-
-      expect(keyboardManager.commands).to.deep.equal({
-        children: {
-          a: {
-            children: {
-              "<C-S-x>": {
-                children: {
-                  b: { _handler: handler, preventDefault: false },
-                },
-                preventDefault: false,
-              },
-            },
-            preventDefault: false,
-          },
-        },
-        preventDefault: false,
-      });
-
-      unregister();
-    });
-  });
-
-  // Suite registration groups independent tests, not runtime logic.
-  // oxlint-disable-next-line max-lines-per-function
-  describe("unregister", () => {
-    it("unregister simple command", () => {
-      const handler = () => {};
-      const unregister = keyboardManager.register("a", handler);
-
-      expect(keyboardManager.commands).to.deep.equal({
-        children: { a: { _handler: handler, preventDefault: false } },
-        preventDefault: false,
-      });
-
-      unregister();
-
-      expect(keyboardManager.commands).to.deep.equal({
-        children: {},
-        preventDefault: false,
-      });
-    });
-
-    it("unregister command with special key", () => {
-      const handler = () => {};
-      const unregister = keyboardManager.register("<C-a>", handler);
-
-      expect(keyboardManager.commands).to.deep.equal({
-        children: { "<C-a>": { _handler: handler, preventDefault: false } },
-        preventDefault: false,
-      });
-
-      unregister();
-
-      expect(keyboardManager.commands).to.deep.equal({
-        children: {},
-        preventDefault: false,
-      });
-    });
-
-    it("unregister complex command with special keys", () => {
-      const handler = () => {};
-      const unregister = keyboardManager.register("a<CR>b", handler);
-
-      expect(
-        keyboardManager.commands.children?.["a"]?.children?.["<CR>"]
-          ?.children?.["b"],
-      ).to.deep.equal({ _handler: handler, preventDefault: false });
-
-      unregister();
-
-      expect(keyboardManager.commands).to.deep.equal({
-        children: {},
-        preventDefault: false,
-      });
-
-      unregister();
-
-      expect(keyboardManager.commands).to.deep.equal({
-        children: {},
-        preventDefault: false,
-      });
-    });
-
-    it("unregister preserves other branches", () => {
-      const handler1 = () => {};
-      const handler2 = () => {};
-      const unregister1 = keyboardManager.register("a<CR>", handler1);
-      const _unregister2 = keyboardManager.register("a<Esc>", handler2);
-
-      unregister1();
-
-      expect(keyboardManager.commands).to.deep.equal({
-        children: {
-          a: {
-            children: {
-              "<Esc>": { _handler: handler2, preventDefault: false },
-            },
-            preventDefault: false,
-          },
-        },
-        preventDefault: false,
-      });
-    });
-
-    it("unregister preserves parent handlers", () => {
-      const handler1 = () => {};
-      const handler2 = () => {};
-      const _unregister1 = keyboardManager.register("a", handler1);
-      const unregister2 = keyboardManager.register("a<CR>", handler2);
-
-      unregister2();
-
-      expect(keyboardManager.commands).to.deep.equal({
-        children: {
-          a: {
-            _handler: handler1,
-            children: {},
-            preventDefault: false,
-          },
-        },
-        preventDefault: false,
-      });
-    });
-
-    it("unregister non-existent command does nothing", () => {
-      const handler = () => {};
+    it("runs a single-key command", () => {
+      const handler = counter();
       keyboardManager.register("a", handler);
+      press("a");
+      expect(handler.calls).to.equal(1);
+    });
 
-      const commands = keyboardManager.commands;
-      const unregister = keyboardManager.register("b", () => {});
+    it("runs a sequence only when it is complete", () => {
+      const handler = counter();
+      keyboardManager.register("ab", handler);
+      press("a");
+      expect(handler.calls).to.equal(0);
+      press("b");
+      expect(handler.calls).to.equal(1);
+    });
+
+    it("runs the command whose ending matches a shared prefix", () => {
+      const ab = counter();
+      const ac = counter();
+      keyboardManager.register("ab", ab);
+      keyboardManager.register("ac", ac);
+      press("a");
+      press("c");
+      expect([ab.calls, ac.calls]).to.deep.equal([0, 1]);
+    });
+
+    it("runs a prefix command after the timeout, and the longer one at once", async () => {
+      const previous = keyboardManager.comboTimeoutDuration;
+      keyboardManager.comboTimeoutDuration = 20;
+      const a = counter();
+      const ab = counter();
+      keyboardManager.register("a", a);
+      keyboardManager.register("ab", ab);
+
+      press("a");
+      press("b");
+      expect([a.calls, ab.calls]).to.deep.equal([0, 1]);
+
+      press("a");
+      expect(a.calls).to.equal(0);
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      expect([a.calls, ab.calls]).to.deep.equal([1, 1]);
+      keyboardManager.comboTimeoutDuration = previous;
+    });
+
+    it("throws when the same command is registered twice", () => {
+      keyboardManager.register("a", () => {});
+      expect(() => keyboardManager.register("a", () => {})).to.throw(
+        /already registered/,
+      );
+    });
+
+    it("matches modifiers exactly", () => {
+      const save = counter();
+      const both = counter();
+      keyboardManager.register("<C-s>", save);
+      keyboardManager.register("<C-M-p>", both);
+      press("s");
+      expect(save.calls).to.equal(0);
+      press("s", { ctrlKey: true });
+      press("p", { ctrlKey: true, altKey: true });
+      expect([save.calls, both.calls]).to.deep.equal([1, 1]);
+    });
+
+    it("runs sequences that start with or contain special keys", () => {
+      const middle = counter();
+      const start = counter();
+      keyboardManager.register("a<CR>b<Esc>", middle);
+      keyboardManager.register("<CR>ab", start);
+      for (const key of ["a", "Enter", "b", "Escape"]) {
+        press(key);
+      }
+      for (const key of ["Enter", "a", "b"]) {
+        press(key);
+      }
+      expect([middle.calls, start.calls]).to.deep.equal([1, 1]);
+    });
+
+    it("stops running a command once it is unregistered", () => {
+      const handler = counter();
+      const unregister = keyboardManager.register("a<CR>b", handler);
       unregister();
+      unregister();
+      for (const key of ["a", "Enter", "b"]) {
+        press(key);
+      }
+      expect(handler.calls).to.equal(0);
+      expect(() => keyboardManager.register("a<CR>b", handler)).not.to.throw();
+    });
 
-      expect(keyboardManager.commands).to.deep.equal(commands);
+    it("keeps sibling commands when one is unregistered", () => {
+      const enter = counter();
+      const escape = counter();
+      const unregister = keyboardManager.register("a<CR>", enter);
+      keyboardManager.register("a<Esc>", escape);
+      unregister();
+      press("a");
+      press("Enter");
+      press("a");
+      press("Escape");
+      expect([enter.calls, escape.calls]).to.deep.equal([0, 1]);
+    });
+
+    it("runs a prefix command at once after its extension is unregistered", () => {
+      const a = counter();
+      keyboardManager.register("a", a);
+      const unregister = keyboardManager.register("a<CR>", () => {});
+      unregister();
+      press("a");
+      expect(a.calls).to.equal(1);
     });
   });
 

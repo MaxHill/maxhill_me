@@ -54,10 +54,6 @@ export default {
     }),
     cssInlinePlugin(),
   ],
-  coverageConfig: {
-    report: true,
-    reportDir: "coverage",
-  },
   testFramework: {
     config: {
       ui: "bdd",
@@ -80,13 +76,4 @@ export default {
   },
   testsFinishTimeout: 60000,
   browserStartTimeout: 30000,
-  testRunnerHtml: (testFramework) => `
-    <!DOCTYPE html>
-    <html>
-      <head></head>
-      <body>
-        <script type="module" src="${testFramework}"></script>
-      </body>
-    </html>
-  `,
 };

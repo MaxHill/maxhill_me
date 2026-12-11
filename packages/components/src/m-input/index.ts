@@ -48,7 +48,6 @@ baseStyleSheet.replaceSync(styles);
  */
 export class MInput extends MFormAssociatedElement {
   static tagName = "m-input";
-  static formAssociated = true;
 
   @query("input")
   private inputElement!: HTMLInputElement;
@@ -88,9 +87,6 @@ export class MInput extends MFormAssociatedElement {
 
   @query('slot[name="clear"]')
   private clearSlot!: HTMLSlotElement;
-  get clearSlotHasContent() {
-    return this.clearSlot?.assignedElements().length > 0;
-  }
 
   get selectionStart(): number | null {
     return this.inputElement?.selectionStart ?? null;
@@ -265,10 +261,6 @@ export class MInput extends MFormAssociatedElement {
   //  ------------------------------------------------------------------------
   //  Event handlers
   //  ------------------------------------------------------------------------
-  handleKeydown = (e: KeyboardEvent) => {
-    console.log("hello", e.key);
-  };
-
   handleBlur = (_e: Event) => {
     this.hasInteracted = true;
     this.updateValidity();

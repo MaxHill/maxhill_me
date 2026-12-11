@@ -1,4 +1,4 @@
-import { MElement, BindAttribute, query } from "@maxhill/web-component-utils";
+import { MElement, BindAttribute } from "@maxhill/web-component-utils";
 import styles from "./index.css?inline";
 
 const baseStyleSheet = new CSSStyleSheet();
@@ -24,29 +24,31 @@ export class MEmptyState extends MElement {
   @BindAttribute()
   message: string = "";
 
-  @query('slot[name="action"]')
-  private actionSlot?: HTMLSlotElement;
-
-  private hasAction = false;
   private hasWarnedMissingContent = false;
 
   constructor() {
     super();
     this.attachShadow({ mode: "open" });
     this.shadowRoot!.adoptedStyleSheets = [baseStyleSheet];
+    this.shadowRoot!.innerHTML = `
+      <div class="empty-state">
+        <p class="title"></p>
+        <p class="message"></p>
+        <div class="action" hidden>
+          <slot name="action"></slot>
+        </div>
+      </div>
+    `;
+    const slot = this.shadowRoot!.querySelector("slot")!;
+    slot.addEventListener("slotchange", () => {
+      this.shadowRoot!.querySelector<HTMLElement>(".action")!.hidden =
+        slot.assignedElements().length === 0;
+    });
   }
 
   connectedCallback() {
     this.render();
-    this.updateActionPresence();
     this.warnIfMissingContent();
-  }
-
-  disconnectedCallback() {
-    this.actionSlot?.removeEventListener(
-      "slotchange",
-      this.handleActionSlotChange,
-    );
   }
 
   attributeChangedCallback(
@@ -55,24 +57,7 @@ export class MEmptyState extends MElement {
     newValue: unknown,
   ): void {
     super.attributeChangedCallback(name, oldValue, newValue);
-    if (oldValue === newValue) {
-      return;
-    }
     this.render();
-    this.updateActionPresence();
-    this.warnIfMissingContent();
-  }
-
-  private handleActionSlotChange = () => {
-    this.updateActionPresence();
-  };
-
-  private updateActionPresence() {
-    const nextHasAction = (this.actionSlot?.assignedElements().length || 0) > 0;
-    if (nextHasAction !== this.hasAction) {
-      this.hasAction = nextHasAction;
-      this.render();
-    }
   }
 
   private warnIfMissingContent() {
@@ -95,28 +80,8 @@ export class MEmptyState extends MElement {
   }
 
   private render() {
-    if (!this.shadowRoot) {
-      return;
-    }
-
-    this.shadowRoot.innerHTML = `
-      <div class="empty-state">
-        <p class="title">${this.title}</p>
-        <p class="message">${this.message}</p>
-        <div class="action" ${this.hasAction ? "" : "hidden"}>
-          <slot name="action"></slot>
-        </div>
-      </div>
-    `;
-
-    this.actionSlot?.removeEventListener(
-      "slotchange",
-      this.handleActionSlotChange,
-    );
-    this.actionSlot?.addEventListener(
-      "slotchange",
-      this.handleActionSlotChange,
-    );
+    this.shadowRoot!.querySelector(".title")!.textContent = this.title;
+    this.shadowRoot!.querySelector(".message")!.textContent = this.message;
   }
 }
 

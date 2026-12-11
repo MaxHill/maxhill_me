@@ -48,7 +48,6 @@ baseStyleSheet.replaceSync(styles);
  */
 export class MTextarea extends MFormAssociatedElement {
   static tagName = "m-textarea";
-  static formAssociated = true;
 
   @query("textarea")
   private textareaElement!: HTMLTextAreaElement;
@@ -85,9 +84,6 @@ export class MTextarea extends MFormAssociatedElement {
 
   @query('slot[name="clear"]')
   private clearSlot!: HTMLSlotElement;
-  get clearSlotHasContent() {
-    return this.clearSlot?.assignedElements().length > 0;
-  }
 
   get selectionStart(): number | null {
     return this.textareaElement?.selectionStart ?? null;
