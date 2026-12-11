@@ -77,6 +77,13 @@ class CrtEffect {
     this.overlay.setAttribute("aria-hidden", "true");
     this.overlay.style.display = "contents";
     this.overlay.innerHTML = OVERLAY_MARKUP;
+    // iOS Safari stops repainting content under full-screen backdrop-filter
+    // layers: a new page stays blank until the next touch. Keep only the
+    // scanlines and vignette there. -webkit-touch-callout exists only on iOS.
+    if (CSS.supports("-webkit-touch-callout", "none")) {
+      this.layer("aberration").style.display = "none";
+      this.layer("grade").style.display = "none";
+    }
     const options = { signal: this.controller.signal };
     document.addEventListener("input", (event) => this.input(event), options);
     document.addEventListener("astro:page-load", () => this.render(), options);
