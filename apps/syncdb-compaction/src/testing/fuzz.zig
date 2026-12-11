@@ -66,7 +66,5 @@ pub fn main(init: std.process.Init) !void {
     );
     const stdout_writer = &stdout_file_writer.interface;
 
-    try syncdb_compaction.printAnotherMessage(stdout_writer);
-
     try stdout_writer.flush(); // Don't forget to flush!
 }

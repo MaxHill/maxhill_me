@@ -26,12 +26,11 @@ pub const OAuth2Token = struct {
     scope: ?[]const u8 = null,
 
     // Not part of token response
-    issued_at: std.Io.Timestamp = .zero,
+    issued_at: i64 = 0,
 
-    pub fn is_expired(self: *const OAuth2Token) bool {
+    pub fn is_expired(self: *const OAuth2Token, io: std.Io) bool {
         if (self.expires_in) |expires| {
-            // TODO(max): this is not how you get the time
-            const now = std.time.timestamp();
+            const now = std.Io.Timestamp.now(io, .real).toSeconds();
             const elapsed = now - self.issued_at;
             return elapsed >= expires;
         }
@@ -69,7 +68,7 @@ pub const PKCE = struct {
 //  ------------------------------------------------------------------------
 //  Actions
 //  ------------------------------------------------------------------------
-pub fn write_authorization_url(
+fn write_authorization_url(
     config: OAuth2Config,
     writer: *std.Io.Writer,
     state: ?[]const u8,
@@ -126,7 +125,7 @@ fn write_url_encoded(
     }
 }
 
-pub fn write_token_exchange_body(
+fn write_token_exchange_body(
     config: OAuth2Config,
     writer: *std.Io.Writer,
     code: []const u8,
@@ -149,7 +148,25 @@ pub fn write_token_exchange_body(
     }
 }
 
-pub fn exchange_authorization_code(
+fn write_token_refresh_body(
+    config: OAuth2Config,
+    writer: *std.Io.Writer,
+    refresh_token: []const u8,
+) !void {
+    try writer.writeAll("grant_type=refresh_token");
+    try writer.writeAll("&client_id=");
+    try write_url_encoded(writer, config.client_id);
+
+    try writer.writeAll("&refresh_token=");
+    try write_url_encoded(writer, refresh_token);
+
+    if (config.client_secret) |secret| {
+        try writer.writeAll("&client_secret=");
+        try write_url_encoded(writer, secret);
+    }
+}
+
+fn exchange_authorization_code(
     config: OAuth2Config,
     code: []const u8,
     pkce: ?*const PKCE,
@@ -205,9 +222,70 @@ pub fn exchange_authorization_code(
             .ignore_unknown_fields = true,
         },
     );
-    token.issued_at = std.Io.Timestamp.now(io, .real);
+    token.issued_at = std.Io.Timestamp.now(io, .real).toSeconds();
 
-    assert(!std.meta.eql(token.issued_at, std.Io.Timestamp.zero));
+    assert(token.issued_at != 0);
+    return token;
+}
+
+fn exchange_refresh_token(
+    config: OAuth2Config,
+    refresh_token: []const u8,
+    io: std.Io,
+    token_allocator: std.mem.Allocator,
+) !OAuth2Token {
+    var scratch_buffer: [16 * KiB]u8 = undefined;
+    var scratch_allocator = std.heap.FixedBufferAllocator.init(&scratch_buffer);
+
+    var client = std.http.Client{ .allocator = scratch_allocator.allocator(), .io = io };
+    defer client.deinit();
+
+    // Build request body
+    var body_buffer: [1 * KiB]u8 = undefined;
+    var body_writer: std.Io.Writer = .fixed(&body_buffer);
+    try write_token_refresh_body(config, &body_writer, refresh_token);
+    const body = body_writer.buffered();
+
+    // Make POST request to token endpoint
+    const token_endpoint = try std.Uri.parse(config.token_endpoint);
+    var req = try client.request(.POST, token_endpoint, .{
+        .extra_headers = &.{
+            .{ .name = "Content-Type", .value = "application/x-www-form-urlencoded" },
+        },
+    });
+    defer req.deinit();
+
+    req.transfer_encoding = .{ .content_length = body.len };
+    try req.sendBodyComplete(body);
+
+    var redirect_buffer: [1 * KiB]u8 = undefined;
+    var response = try req.receiveHead(&redirect_buffer);
+
+    const received_body = try response.reader(&.{}).allocRemaining(
+        scratch_allocator.allocator(),
+        .limited(16 * KiB),
+    );
+
+    if (response.head.status != .ok) {
+        std.debug.print("Token exchange failed: {d}\n{s}\n", .{
+            @backingInt(response.head.status),
+            received_body,
+        });
+        return error.StatusNotOk;
+    }
+
+    var token = try std.json.parseFromSliceLeaky(
+        OAuth2Token,
+        token_allocator,
+        received_body,
+        .{
+            .allocate = .alloc_always,
+            .ignore_unknown_fields = true,
+        },
+    );
+    token.issued_at = std.Io.Timestamp.now(io, .real).toSeconds();
+
+    assert(token.issued_at != 0);
     return token;
 }
 
@@ -218,7 +296,7 @@ test "authorization_url writer" {
         .client_id = "my_client_id",
         .authorization_endpoint = "http://localhost:3002/authorize",
         .token_endpoint = "http://localhost:3002/token",
-        .redirect_uri = "http://localhost:9999/callback",
+        .redirect_uri = "http://localhost:49173/callback",
         .scope = null,
         .client_secret = null,
     };
@@ -237,7 +315,7 @@ test "authorization_url writer" {
     var expected_url_buf: [4096]u8 = undefined;
     const expected_url = try std.mem.print(
         &expected_url_buf,
-        "http://localhost:3002/authorize?response_type=code&client_id={s}&redirect_uri=http%3A%2F%2Flocalhost%3A9999%2Fcallback&state={s}&code_challenge={s}&code_challenge_method=S256",
+        "http://localhost:3002/authorize?response_type=code&client_id={s}&redirect_uri=http%3A%2F%2Flocalhost%3A49173%2Fcallback&state={s}&code_challenge={s}&code_challenge_method=S256",
         .{
             config.client_id,
             "random_state_123",
@@ -248,7 +326,7 @@ test "authorization_url writer" {
     try std.testing.expectEqualStrings(expected_url, auth_url);
 }
 
-pub fn write_authorization_header(
+fn write_authorization_header(
     token: OAuth2Token,
     writer: *std.Io.Writer,
 ) !void {
@@ -257,7 +335,7 @@ pub fn write_authorization_header(
     try writer.writeAll(token.access_token);
 }
 
-pub fn open_browser(io: std.Io, url: []const u8) !void {
+fn open_browser(io: std.Io, url: []const u8) !void {
     const argv: []const []const u8 = switch (@import("builtin").os.tag) {
         .linux => &.{ "xdg-open", url },
         .macos => &.{ "open", url },
@@ -279,9 +357,39 @@ pub fn open_browser(io: std.Io, url: []const u8) !void {
     }
 }
 
-// https://whit3rabbit.github.io/zig-bbq-cookbook/04-specialized/11-network-web/12-oauth2-authentication.html
-const InsertAuthTokenFN = fn (token: OAuth2Token) anyerror!void;
+pub fn acquire_token(
+    io: std.Io,
+    db: anytype,
+    token_buffer: *[2 * KiB]u8,
+) !?OAuth2Token {
+    // TODO: this is duplicated here and in main below, no bueno
+    const config = OAuth2Config{
+        .client_id = "my_client_id",
+        .authorization_endpoint = "http://localhost:3002/authorize",
+        .token_endpoint = "http://localhost:3002/token",
+        .redirect_uri = "http://localhost:49173/callback",
+        .scope = null,
+        .client_secret = null,
+    };
 
+    var token_allocator = std.heap.FixedBufferAllocator.init(token_buffer);
+    const token: OAuth2Token =
+        try db.get_latest_auth_token(token_allocator.allocator()) orelse return null;
+    if (!token.is_expired(io)) {
+        return token;
+    } else if (token.refresh_token != null) {
+        const refreshed = try exchange_refresh_token(
+            config,
+            token.refresh_token.?,
+            io,
+            token_allocator.allocator(),
+        );
+        try db.insert_auth_token(refreshed);
+        return refreshed;
+    } else {
+        return null;
+    }
+}
 pub fn main(
     io: std.Io,
     db: anytype,
@@ -290,7 +398,7 @@ pub fn main(
         .client_id = "my_client_id",
         .authorization_endpoint = "http://localhost:3002/authorize",
         .token_endpoint = "http://localhost:3002/token",
-        .redirect_uri = "http://localhost:9999/callback",
+        .redirect_uri = "http://localhost:49173/callback",
         .scope = null,
         .client_secret = null,
     };
@@ -323,7 +431,7 @@ pub fn main(
     var code: []u8 = &code_buffer;
     var result: anyerror!void = {};
     {
-        var server = try auth_callback_server.bind(io, 9999);
+        var server = try auth_callback_server.bind(io, 49173);
         defer server.deinit(io);
 
         const server_thread = try std.Thread.spawn(
@@ -366,5 +474,5 @@ pub fn main(
     const auth_header: []const u8 = auth_header_writer.buffered();
     std.debug.print("Auth Header:{s}\n", .{auth_header});
 
-    // // Authorization: Bearer access_token_12345
+    // Authorization: Bearer access_token_12345
 }

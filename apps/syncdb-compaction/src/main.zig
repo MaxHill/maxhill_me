@@ -1,10 +1,12 @@
 const std = @import("std");
+const stdx = @import("stdx");
 const Io = std.Io;
 const assert = std.debug.assert;
 const http = std.http;
 const zqlite = @import("zqlite");
-
 const syncdb_compaction = @import("syncdb_compaction");
+
+const KiB = stdx.KiB;
 
 const Db = struct {
     conn: zqlite.Conn,
@@ -37,8 +39,7 @@ const Db = struct {
         try self.conn.exec(
             \\create table if not exists auth_tokens
             \\(
-            \\  id INTEGER PRIMARY KEY AUTOINCREMENT,
-            \\  access_token TEXT UNIQUE,
+            \\  access_token TEXT UNIQUE PRIMARY KEY,
             \\  refresh_token TEXT UNIQUE,
             \\  token_type TEXT NOT NULL,
             \\  expires_in INTEGER NOT NULL,
@@ -75,60 +76,74 @@ const Db = struct {
             .refresh_token = token.refresh_token,
             .token_type = token.token_type,
             .expires_in = token.expires_in,
-            .issued_at = token.issued_at.toSeconds(),
+            .issued_at = token.issued_at,
             .scope = token.scope,
         });
         // TODO(max): update the below assertion
         assert(self.conn.changes() == 1);
     }
+
+    pub fn get_latest_auth_token(self: @This(), token_allocator: std.mem.Allocator) !?syncdb_compaction.cli_auth.OAuth2Token {
+        if (try self.conn.row("select * from auth_tokens order by issued_at desc limit 1;", .{})) |row| {
+            defer row.deinit();
+
+            var token: syncdb_compaction.cli_auth.OAuth2Token = undefined;
+            token.access_token = try token_allocator.dupe(u8, row.text(0));
+            token.refresh_token = try token_allocator.dupe(u8, row.text(1));
+            token.token_type = try token_allocator.dupe(u8, row.text(2));
+            token.expires_in = row.nullableInt(3);
+            token.issued_at = row.int(4);
+            token.scope = try token_allocator.dupe(u8, row.text(5));
+
+            return token;
+        }
+
+        // TODO(max): dont return
+        return null;
+        // TODO(max): update the below assertion
+        // const changes = self.conn.changes();
+        // assert(changes == 0);
+    }
 };
 
 pub fn main(init: std.process.Init) !void {
-    // Prints to stderr, unbuffered, ignoring potential errors.
-    // std.debug.print("All your {s} are belong to us.\n", .{"codebase"});
-
-    // This is appropriate for anything that lives as long as the process.
     const arena: std.mem.Allocator = init.arena.allocator();
 
     var env = init.environ_map;
-
     const data_home = env.get("XDG_DATA_HOME") orelse blk: {
         const home = env.get("HOME") orelse return error.MissingHomeEnvironmentVariable;
         break :blk try std.fmt.allocPrint(arena, "{s}/.local/share", .{home});
     };
-    std.debug.print("data_home: {s}\n", .{data_home});
 
-    var db = try Db.init("/tmp/test.sqlite");
+    const db_path = try std.fmt.allocPrintSentinel(
+        arena,
+        "{s}/test.sqlite",
+        .{data_home},
+        0, // null-terminated because that's what DB.init requires
+    );
+    std.debug.print("db_path: {s}\n", .{db_path});
+    var db = try Db.init(db_path);
     defer db.deinit();
 
     try db.migrate();
     try db.insert_names(.{ "Leto", "Ghanima" });
-    {
-        // if (try db.conn.row("select * from test order by name limit 1", .{})) |row| {
-        //     defer row.deinit();
-        //     std.debug.print("name: {s}\n", .{row.text(0)});
-        // }
-    }
-
-    {
-        var rows = try db.conn.rows("select * from test order by name", .{});
-        defer rows.deinit();
-        // while (rows.next()) |row| {
-        //     std.debug.print("name: {s}\n", .{row.text(0)});
-        // }
-        if (rows.err) |err| return err;
-    }
-
-    // Accessing command line arguments:
-    // const arguments = try init.minimal.args.toSlice(arena);
-    // for (arguments) |arg| {
-    //     std.log.info("arg: {s}", .{arg});
-    // }
 
     // In order to do I/O operations need an `Io` instance.
     const io = init.io;
 
-    try syncdb_compaction.cli_auth.main(io, db);
+    // Accessing command line arguments:
+    var arguments = try init.minimal.args.iterateAllocator(arena);
+    // Program is the first argument and should always be there
+    assert(arguments.next() != null);
+
+    const argument = arguments.next() orelse "help";
+    if (std.mem.eql(u8, argument, "login")) {
+        try syncdb_compaction.cli_auth.main(io, db);
+    } else if (std.mem.eql(u8, argument, "auth-status")) {
+        var token_buffer: [2 * KiB]u8 = undefined;
+        const token = try syncdb_compaction.cli_auth.acquire_token(io, db, &token_buffer);
+        std.debug.print("Existing token: {?}", .{token});
+    }
 
     // Stdout is for the actual output of your application, for example if you
     // are implementing gzip, then only the compressed bytes should be sent to
@@ -136,8 +151,6 @@ pub fn main(init: std.process.Init) !void {
     var stdout_buffer: [1024]u8 = undefined;
     var stdout_file_writer: Io.File.Writer = .init(.stdout(), io, &stdout_buffer);
     const stdout_writer = &stdout_file_writer.interface;
-
-    try syncdb_compaction.printAnotherMessage(stdout_writer);
 
     try stdout_writer.flush(); // Don't forget to flush!
 }
