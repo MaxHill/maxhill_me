@@ -5,6 +5,7 @@ export type ShotType = {
     _key?: string; // This will be automatically managed by syncdb
     name: string,
     description: string,
+    archived?: boolean, // Hidden from lists and new clubs; existing clubs keep it
 }
 
 export class ShotTypeService {

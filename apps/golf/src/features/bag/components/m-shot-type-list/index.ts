@@ -94,7 +94,9 @@ export class MShotTypeList extends MElement {
   private async renderComponent() {
     this.shotTypes = [];
     for await (const shotType of this.shot_type_repository.table.query()) {
-      this.shotTypes.push(shotType as ShotType);
+      if (!shotType.archived) {
+        this.shotTypes.push(shotType as ShotType);
+      }
     }
     
     this.shotTypes.sort((a, b) => a.name.localeCompare(b.name));

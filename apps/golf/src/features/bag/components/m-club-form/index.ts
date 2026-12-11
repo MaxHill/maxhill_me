@@ -275,8 +275,10 @@ export class MClubForm extends MElement {
         placeholder="Select available shot types"
         aria-required="true"
       >
-        ${this.shotTypes.map(
-          (shotType) => html`
+        ${this.shotTypes
+          .filter((shotType) =>
+            !shotType.archived || selectedShotTypeKeys.has(shotType._key!))
+          .map((shotType) => html`
             <m-option
               value=${shotType._key}
               ?selected=${selectedShotTypeKeys.has(shotType._key!)}
