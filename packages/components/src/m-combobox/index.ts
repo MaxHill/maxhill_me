@@ -2,12 +2,7 @@ import { MFormAssociatedElement } from "../utils/m-form-associated-element";
 import { BindAttribute } from "@maxhill/web-component-utils";
 import { query } from "@maxhill/web-component-utils";
 import { OutsideClickController } from "@maxhill/web-component-utils";
-import {
-  OptionListManager,
-  type OptionLike,
-  type SelectionResult,
-  type SelectionMode,
-} from "../utils/option-list-manager";
+import { OptionListController } from "../utils/option-list-controller";
 import styles from "./index.css?inline";
 import MOption from "../m-option";
 import {
@@ -57,7 +52,6 @@ baseStyleSheet.replaceSync(styles);
  */
 export class MCombobox extends MFormAssociatedElement {
   static tagName = "m-combobox";
-  static formAssociated = true;
 
   @BindAttribute()
   multiple: boolean = false;
@@ -82,7 +76,7 @@ export class MCombobox extends MFormAssociatedElement {
 
   private popoverCleanup?: () => void;
   private outsideClickController?: OutsideClickController;
-  private optionListManager!: OptionListManager;
+  private list: OptionListController;
 
   @query("#popover")
   private popoverElement!: HTMLDivElement;
@@ -97,87 +91,59 @@ export class MCombobox extends MFormAssociatedElement {
   private searchListElement!: HTMLElement & { filter: () => void };
 
   /*** ----------------------------
-   *  OptionListManager Setup
-   * ----------------------------- */
-  private createOptionListManager(): OptionListManager {
-    // Build selector that excludes hidden, disabled, and non-matching items
-    const baseSelector = "m-option:not([hidden]):not([disabled])";
-    const skipSelector = "[data-match='false']"; // inline from getItemsSkipSelector
-    const selector = `${baseSelector}:not(${skipSelector})`;
-
-    // Combobox uses "single-focus" mode: arrow keys move focus only, Enter/Space selects
-    const selectionMode: SelectionMode = this.multiple
-      ? "multiple"
-      : "single-focus";
-    return new OptionListManager(
-      this,
-      selector,
-      {
-        selectCallback: (result: SelectionResult) =>
-          this.handleSelectCallback(result),
-        focusCallback: (option: OptionLike) => this.handleFocusCallback(option),
-      },
-      selectionMode,
-      { dom: "light" }, // m-options are in light DOM
-    );
-  }
-
-  /*** ----------------------------
    *  Property Getters
    * ----------------------------- */
-  // Delegate to OptionListManager
   get options(): MOption[] {
-    return (this.optionListManager?.options as MOption[]) ?? [];
+    return this.list.options;
   }
 
   get selectedOptions(): MOption[] {
-    return (this.optionListManager?.selectedOptions as MOption[]) ?? [];
+    return this.list.selectedOptions;
   }
 
   get selectedValues(): string[] {
-    return this.optionListManager?.selectedValues ?? [];
+    return this.list.selectedValues;
   }
 
   /*** ----------------------------
-   *  Focus Management - Delegated to OptionListManager
+   *  Focus Management
    * ----------------------------- */
   setFocus(option: MOption | null): void {
     if (!option) {
       return;
     }
-    this.optionListManager.focus(option);
+    this.list.manager.focus(option);
   }
 
   focusFirst(): void {
-    this.optionListManager.focusFirst();
+    this.list.manager.focusFirst();
   }
 
   focusLast(): void {
-    this.optionListManager.focusLast();
+    this.list.manager.focusLast();
   }
 
   focusNext(): void {
-    this.optionListManager.focusNext();
+    this.list.manager.focusNext();
   }
 
   focusPrev(): void {
-    this.optionListManager.focusPrev();
+    this.list.manager.focusPrev();
   }
 
   focusBlur(): void {
-    this.optionListManager.focusBlur();
+    this.list.manager.focusBlur();
   }
 
-  // Provide focusedElement getter/setter for backward compatibility
   get focusedElement(): MOption | null {
-    return this.optionListManager.focusedElement as MOption | null;
+    return this.list.manager.focusedElement as MOption | null;
   }
 
   set focusedElement(el: MOption | null) {
     if (el) {
-      this.optionListManager.focus(el);
+      this.list.manager.focus(el);
     } else {
-      this.optionListManager.focusBlur();
+      this.list.manager.focusBlur();
     }
   }
 
@@ -185,15 +151,31 @@ export class MCombobox extends MFormAssociatedElement {
     super();
     this.attachShadow({ mode: "open", delegatesFocus: true });
     this.shadowRoot!.adoptedStyleSheets = [baseStyleSheet];
+    this.list = new OptionListController(this, {
+      selector: () =>
+        "m-option:not([hidden]):not([disabled]):not([data-match='false'])",
+      // Arrow keys move focus only; Enter or Space selects.
+      mode: () => (this.multiple ? "multiple" : "single-focus"),
+      events: {
+        select: (option) => new MComboboxSelectEvent({ option, selected: true }),
+        unselect: (option) => new MComboboxUnselectedEvent({ option, selected: false }),
+        change: (_option, selected) => new MComboboxChangeEvent({ selected }),
+        focus: (option) => new MComboboxFocusChangeEvent({ option }),
+      },
+      afterSelect: () => {
+        this.syncInputFromSelection();
+        if (!this.multiple) {
+          this._hidePopover();
+        }
+      },
+      afterFocus: () => this._showPopover(),
+    });
   }
 
   connectedCallback() {
     super.connectedCallback(); // Initialize form association
 
     this.render();
-
-    // Initialize OptionListManager after DOM is ready
-    this.optionListManager = this.createOptionListManager();
 
     this.setAttribute("role", "combobox");
     this.setAttribute("aria-haspopup", "listbox");
@@ -214,13 +196,7 @@ export class MCombobox extends MFormAssociatedElement {
 
     this.addEventListener("keydown", this.handleKeydown);
     this.addEventListener("input", this.handleInput);
-    this.addEventListener("click", this.handleClick);
-    this.addEventListener("mouseover", this.handleMouseOver);
-    this.addEventListener("mouseout", this.handleMouseOut);
-    this.addEventListener(
-      "m-option-selected-change",
-      this.handleOptionSelectedChange,
-    );
+    this.list.connect();
 
     this.addEventListener("focus", this.handleFocus, true);
     this.addEventListener("blur", this.handleBlur, true);
@@ -236,31 +212,11 @@ export class MCombobox extends MFormAssociatedElement {
   }
 
   private initializeSelection() {
-    // Initialize value from either the value attribute or pre-selected options
-    const valueAttr = this.getAttribute("value");
-    if (valueAttr) {
-      // If value attribute is set, select the matching option
-      const matchingOption = this.options.find(
-        (option) => option.value === valueAttr,
-      );
-      if (matchingOption && !matchingOption.selected) {
-        this.select(matchingOption);
-      }
-    } else {
-      // Otherwise, sync value from any pre-selected options
-      const selectedOptions = this.options.filter((option) => option.selected);
-      if (selectedOptions.length > 0) {
-        const selectedValues = selectedOptions.map((option) => option.value);
-        this.value = this.multiple ? selectedValues : selectedValues[0];
-        // Sync the input field to display the selected option(s)
-        this.syncInputFromSelection();
-      } else if (this.multiple) {
-        // Initialize to empty array in multiple mode when nothing is selected
-        this.value = [];
-      }
+    this.list.initialize();
+    if (this.multiple && this.selectedValues.length === 0) {
+      this.value = [];
     }
-
-    // Update validity after initialization
+    this.syncInputFromSelection();
     this.updateValidity();
   }
 
@@ -269,13 +225,7 @@ export class MCombobox extends MFormAssociatedElement {
 
     this.removeEventListener("keydown", this.handleKeydown);
     this.removeEventListener("input", this.handleInput);
-    this.removeEventListener("click", this.handleClick);
-    this.removeEventListener("mouseover", this.handleMouseOver);
-    this.removeEventListener("mouseout", this.handleMouseOut);
-    this.removeEventListener(
-      "m-option-selected-change",
-      this.handleOptionSelectedChange,
-    );
+    this.list.disconnect();
 
     this.removeEventListener("focus", this.handleFocus, true);
     this.removeEventListener("blur", this.handleBlur, true);
@@ -328,11 +278,14 @@ export class MCombobox extends MFormAssociatedElement {
     }
 
     // Handle multiple attribute changes
-    if (name === "multiple" && this.optionListManager) {
-      // Clear selections when toggling mode
-      this.options.forEach((option) => (option.selected = false));
-      // Rebuild the manager with updated multiple setting
-      this.optionListManager = this.createOptionListManager();
+    if (name === "multiple") {
+      this.list.rebuild();
+      // Before the first render, connectedCallback sets up selection instead.
+      if (this.inputElement) {
+        this.list.clear();
+        this.value = this.multiple ? [] : null;
+        this.syncInputFromSelection();
+      }
     }
   }
 
@@ -391,66 +344,6 @@ export class MCombobox extends MFormAssociatedElement {
   }
 
   /*** ----------------------------
-   *  OptionListManager Callbacks
-   * ----------------------------- */
-  private handleSelectCallback(result: SelectionResult): void {
-    // Dispatch unselect events for deselected options
-    result.itemsToDeselect.forEach((i) => {
-      this.dispatchEvent(
-        new MComboboxUnselectedEvent({ option: i as MOption, selected: false }),
-      );
-    });
-
-    // Dispatch select or unselect event for the target option
-    const option = result.itemToSelect as MOption;
-    const EventClass = option.selected
-      ? MComboboxSelectEvent
-      : MComboboxUnselectedEvent;
-    this.dispatchEvent(
-      new EventClass({ option: option, selected: option.selected! }),
-    );
-
-    // Get selected values once and reuse
-    const selectedValues = this.optionListManager.selectedValues;
-
-    // Dispatch change events
-    this.dispatchEvent(new MComboboxChangeEvent({ selected: selectedValues }));
-    this.dispatchEvent(new Event("change", { bubbles: true }));
-
-    // Update form value via base class setter
-    this.value = this.multiple ? selectedValues : (selectedValues[0] ?? null);
-
-    // Sync input field with selection
-    this.syncInputFromSelection();
-
-    // Hide popover in single-select mode
-    if (!this.multiple) {
-      this._hidePopover();
-    }
-  }
-
-  private handleFocusCallback(option: OptionLike): void {
-    const mOption = option as MOption | null;
-
-    if (!mOption) {
-      this.removeAttribute("aria-activedescendant");
-      this.dispatchEvent(new MComboboxFocusChangeEvent({ option: null }));
-      return;
-    }
-
-    if (!mOption.id) {
-      console.error("MOption missing required id attribute", mOption);
-      return;
-    }
-
-    this.setAttribute("aria-activedescendant", mOption.id);
-    this.dispatchEvent(new MComboboxFocusChangeEvent({ option: mOption }));
-
-    // Combobox-specific: Open popover when an option is focused
-    this._showPopover();
-  }
-
-  /*** ----------------------------
    *  Selection Management
    * ----------------------------- */
   private syncInputFromSelection(): void {
@@ -465,43 +358,27 @@ export class MCombobox extends MFormAssociatedElement {
   }
 
   select(item: MOption): void {
-    if (!item) {
-      return;
-    }
-
-    if (!this.options.includes(item)) {
-      console.error("Attempted to select option not in this combobox", item);
-      return;
-    }
-
-    if (item.disabled) {
-      console.warn("Attempted to select disabled option", item);
-      return;
-    }
-
-    // Delegate to OptionListManager - callbacks will handle the rest
-    this.optionListManager.select(item);
+    this.list.select(item);
   }
 
-  // Add these helper methods for consistency with m-listbox
   selectFocused(): void {
-    this.optionListManager.selectFocused();
+    this.list.change((manager) => manager.selectFocused());
   }
 
   selectFirst(): void {
-    this.optionListManager.selectFirst();
+    this.list.change((manager) => manager.selectFirst());
   }
 
   selectLast(): void {
-    this.optionListManager.selectLast();
+    this.list.change((manager) => manager.selectLast());
   }
 
   selectNext(): void {
-    this.optionListManager.selectNext();
+    this.list.change((manager) => manager.selectNext());
   }
 
   selectPrev(): void {
-    this.optionListManager.selectPrev();
+    this.list.change((manager) => manager.selectPrev());
   }
 
   /*** ----------------------------
@@ -509,8 +386,7 @@ export class MCombobox extends MFormAssociatedElement {
    * ----------------------------- */
   override formResetCallback(): void {
     super.formResetCallback(); // Reset value and hasInteracted
-    this.options.forEach((option) => (option.selected = false));
-    this.optionListManager.focusedElement = null;
+    this.list.clear();
     this.inputElement.value = "";
   }
 
@@ -532,10 +408,6 @@ export class MCombobox extends MFormAssociatedElement {
   //  ------------------------------------------------------------------------
   //  Event Handlers
   //  ------------------------------------------------------------------------
-  private handleOptionSelectedChange = (_e: Event) => {
-    this.syncInputFromSelection();
-  };
-
   private handleFocus = (_e: Event) => {
     this._showPopover();
   };
@@ -545,52 +417,6 @@ export class MCombobox extends MFormAssociatedElement {
   };
   private handleInput = (_e: Event) => {
     this._showPopover();
-  };
-
-  private handleClick = (event: MouseEvent) => {
-    const item = event
-      .composedPath()
-      .find((el) => (el as HTMLElement).tagName === "M-OPTION") as
-      MOption | undefined;
-
-    if (item && !item.disabled) {
-      if (!this.multiple) {
-        this.select(item);
-      } else {
-        this.setFocus(item);
-        this.select(item);
-      }
-    }
-  };
-
-  private handleMouseOver = (event: MouseEvent) => {
-    const option = event
-      .composedPath()
-      .find((el) => (el as HTMLElement).tagName === "M-OPTION") as
-      MOption | undefined;
-
-    if (
-      option &&
-      !option.disabled &&
-      this.optionListManager.focusedElement !== option
-    ) {
-      this.setFocus(option);
-    }
-  };
-
-  private handleMouseOut = (event: MouseEvent) => {
-    const option = event
-      .composedPath()
-      .find((el) => (el as HTMLElement).tagName === "M-OPTION") as
-      MOption | undefined;
-
-    if (
-      option &&
-      !option.disabled &&
-      this.optionListManager.focusedElement === option
-    ) {
-      this.focusBlur();
-    }
   };
 
   private handleKeydown = (e: Event) => {
@@ -613,7 +439,7 @@ export class MCombobox extends MFormAssociatedElement {
     // Delegate to OptionListManager for standard keyboard handling
     // This handles: ArrowUp, ArrowDown, Home, End, Space, Enter, Ctrl+N, Ctrl+P
     // The popover will open automatically via the focus callback when an option is focused
-    this.optionListManager.handleKeydown(event);
+    this.list.change((manager) => manager.handleKeydown(event));
   };
 
   private resetInputValue() {

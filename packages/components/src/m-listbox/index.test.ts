@@ -900,4 +900,90 @@ describe("m-listbox", () => {
       expect(appleOption.getAttribute("aria-selected")).to.equal("false");
     });
   });
+
+  // Suite registration groups independent tests, not runtime logic.
+  // oxlint-disable-next-line max-lines-per-function
+  describe("selection events", () => {
+    const EVENT_TYPES = [
+      "change", "m-listbox-change", "m-listbox-select", "m-listbox-unselected",
+    ];
+    const countEvents = (el: MListbox) => {
+      const counts: Record<string, number> = {};
+      for (const type of EVENT_TYPES) {
+        el.addEventListener(type, () => {
+          counts[type] = (counts[type] ?? 0) + 1;
+        });
+      }
+      return counts;
+    };
+    const option = (el: MListbox, value: string) =>
+      el.querySelector<MOption>(`m-option[value="${value}"]`)!;
+
+    it("sends each event once per click, after the value changes", async () => {
+      const el = await fixture<MListbox>(html`
+        <m-listbox>
+          <m-option value="a" selected>A</m-option>
+          <m-option value="b">B</m-option>
+        </m-listbox>
+      `);
+      const counts = countEvents(el);
+      let valueAtChange: unknown;
+      el.addEventListener("change", () => (valueAtChange = el.value));
+
+      option(el, "b").click();
+
+      expect(counts).to.deep.equal({
+        change: 1, "m-listbox-change": 1, "m-listbox-select": 1, "m-listbox-unselected": 1,
+      });
+      expect(valueAtChange).to.equal("b");
+    });
+
+    it("sends one change per keyboard selection", async () => {
+      const el = await fixture<MListbox>(html`
+        <m-listbox>
+          <m-option value="a" selected>A</m-option>
+          <m-option value="b">B</m-option>
+        </m-listbox>
+      `);
+      el.focus();
+      const counts = countEvents(el);
+
+      el.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+
+      expect(el.value).to.equal("b");
+      expect(counts.change).to.equal(1);
+    });
+
+    it("sends one change per toggle in multiple mode", async () => {
+      const el = await fixture<MListbox>(html`
+        <m-listbox mode="multiple">
+          <m-option value="a">A</m-option>
+          <m-option value="b">B</m-option>
+        </m-listbox>
+      `);
+      const counts = countEvents(el);
+
+      option(el, "a").click();
+      option(el, "b").click();
+
+      expect(el.value).to.deep.equal(["a", "b"]);
+      expect(counts.change).to.equal(2);
+    });
+
+    it("updates the value once when code selects an option", async () => {
+      const el = await fixture<MListbox>(html`
+        <m-listbox>
+          <m-option value="a" selected>A</m-option>
+          <m-option value="b">B</m-option>
+        </m-listbox>
+      `);
+      const counts = countEvents(el);
+
+      option(el, "b").selected = true;
+
+      expect(el.value).to.equal("b");
+      expect(option(el, "a").selected).to.equal(false);
+      expect(counts.change).to.equal(1);
+    });
+  });
 });

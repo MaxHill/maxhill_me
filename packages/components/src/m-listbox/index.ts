@@ -10,12 +10,7 @@ import {
   MListboxUnselectedEvent,
 } from "./events";
 import styles from "./index.css?inline";
-import {
-  type OptionLike,
-  OptionListManager,
-  type SelectionMode,
-  type SelectionResult,
-} from "../utils/option-list-manager";
+import { OptionListController } from "../utils/option-list-controller";
 
 // Re-export events for consumers
 export {
@@ -104,9 +99,6 @@ baseStyleSheet.replaceSync(styles);
  */
 export class MListbox extends MFormAssociatedElement {
   static tagName = "m-listbox";
-  static formAssociated = true;
-
-  private isReconcilingOptionSelection = false;
 
   @BindAttribute()
   mode: "single-select" | "single-focus" | "multiple" = "single-select";
@@ -117,7 +109,7 @@ export class MListbox extends MFormAssociatedElement {
   private tabIndexBeforeDisable: string | null = null;
 
   private outsideClickController?: OutsideClickController;
-  private optionListManager!: OptionListManager;
+  private list: OptionListController;
 
   @query("label")
   private labelElement?: HTMLLabelElement;
@@ -131,7 +123,7 @@ export class MListbox extends MFormAssociatedElement {
    * Excludes hidden and disabled options based on the skip attribute.
    */
   get options(): MOption[] {
-    return this.optionListManager.options as MOption[];
+    return this.list.options;
   }
 
   /**
@@ -140,7 +132,7 @@ export class MListbox extends MFormAssociatedElement {
    * In multiple-select mode, returns array with 0 or more elements.
    */
   get selectedOptions(): MOption[] {
-    return this.optionListManager.selectedOptions as MOption[];
+    return this.list.selectedOptions;
   }
 
   /**
@@ -149,15 +141,7 @@ export class MListbox extends MFormAssociatedElement {
    * In multiple-select mode, returns array with 0 or more strings.
    */
   get selectedValues(): string[] {
-    return this.optionListManager.selectedValues;
-  }
-
-  /**
-   * Returns the associated form element, if any.
-   * Returns null if the listbox is not inside a form.
-   */
-  get form(): HTMLFormElement | null {
-    return this.internals.form;
+    return this.list.selectedValues;
   }
 
   constructor() {
@@ -169,8 +153,21 @@ export class MListbox extends MFormAssociatedElement {
       this.tabIndex = 0;
     }
 
-    this.optionListManager = this.createOptionListManager();
+    this.list = new OptionListController(this, {
+      selector: () => {
+        const base = "m-option:not([hidden]):not([disabled])";
+        return this.skip ? `${base}:not(${this.skip})` : base;
+      },
+      mode: () => this.mode,
+      events: {
+        select: (option) => new MListboxSelectEvent({ option }),
+        unselect: (option) => new MListboxUnselectedEvent({ option }),
+        change: (option, selected) => new MListboxChangeEvent({ option, selected }),
+        focus: (option) => new MListboxFocusChangeEvent({ option }),
+      },
+    });
   }
+
   private render() {
     this.shadowRoot!.innerHTML = `
             ${this.label ? ` <label part="label">${this.label}</label>` : ""}
@@ -179,152 +176,7 @@ export class MListbox extends MFormAssociatedElement {
   }
 
   /*** ----------------------------
-   *  OptionListManager Setup
-   * ----------------------------- */
-
-  /**
-   * Creates and configures the OptionListManager instance.
-   * Builds the selector with skip support and sets up callbacks.
-   */
-  private createOptionListManager(): OptionListManager {
-    const baseSelector = "m-option:not([hidden]):not([disabled])";
-    const selector = this.skip
-      ? `${baseSelector}:not(${this.skip})`
-      : baseSelector;
-
-    // Map mode attribute directly to SelectionMode
-    const selectionMode: SelectionMode = this.mode;
-
-    return new OptionListManager(
-      this,
-      selector,
-      {
-        selectCallback: (result: SelectionResult) =>
-          this.handleSelectCallback(result),
-        focusCallback: (option: OptionLike) => this.handleFocusCallback(option),
-      },
-      selectionMode,
-      { dom: "light" },
-    );
-  }
-
-  /**
-   * Callback invoked when selection changes via OptionListManager.
-   * Dispatches selection events and updates form value.
-   */
-  private handleSelectCallback(result: SelectionResult): void {
-    result.itemsToDeselect.forEach((i) => {
-      this.dispatchEvent(new MListboxUnselectedEvent({ option: i as MOption }));
-    });
-
-    const option = result.itemToSelect as MOption;
-    const EventClass = option.selected
-      ? MListboxSelectEvent
-      : MListboxUnselectedEvent;
-    this.dispatchEvent(new EventClass({ option: option }));
-
-    const selectedValues = this.optionListManager.selectedValues;
-    this.value =
-      this.mode === "multiple" ? selectedValues : (selectedValues[0] ?? null);
-
-    this.dispatchEvent(
-      new MListboxChangeEvent({ option: option, selected: selectedValues }),
-    );
-    this.dispatchEvent(new Event("change", { bubbles: true }));
-  }
-
-  /**
-   * Keep listbox state in sync when options are selected programmatically.
-   * Example: option.selected = true from consumer code.
-   */
-  private handleOptionSelectedChange = (event: Event): void => {
-    if (this.isReconcilingOptionSelection) {
-      return;
-    }
-
-    const option = event.target as MOption;
-    if (!option || !this.options.includes(option)) {
-      return;
-    }
-
-    this.isReconcilingOptionSelection = true;
-    try {
-      const deselectedOptions: MOption[] = [];
-
-      // In single modes, selecting one option must deselect all others.
-      if (this.mode !== "multiple" && option.selected) {
-        for (const other of this.options) {
-          if (other !== option && other.selected) {
-            other.selected = false;
-            deselectedOptions.push(other);
-          }
-        }
-      }
-
-      for (const deselected of deselectedOptions) {
-        this.dispatchEvent(new MListboxUnselectedEvent({ option: deselected }));
-      }
-
-      const EventClass = option.selected
-        ? MListboxSelectEvent
-        : MListboxUnselectedEvent;
-      this.dispatchEvent(new EventClass({ option }));
-
-      const selectedValues = this.optionListManager.selectedValues;
-      const nextValue =
-        this.mode === "multiple" ? selectedValues : (selectedValues[0] ?? null);
-      const changed = this.hasValueChanged(nextValue);
-
-      this.value = nextValue;
-
-      if (changed) {
-        this.dispatchEvent(
-          new MListboxChangeEvent({ option, selected: selectedValues }),
-        );
-        this.dispatchEvent(new Event("change", { bubbles: true }));
-      }
-    } finally {
-      this.isReconcilingOptionSelection = false;
-    }
-  };
-
-  private hasValueChanged(nextValue: string | string[] | null): boolean {
-    const currentValue = this.value;
-
-    if (Array.isArray(currentValue) && Array.isArray(nextValue)) {
-      if (currentValue.length !== nextValue.length) {
-        return true;
-      }
-      return currentValue.some((value, index) => value !== nextValue[index]);
-    }
-
-    return currentValue !== nextValue;
-  }
-
-  /**
-   * Callback invoked when focus changes via OptionListManager.
-   * Updates aria-activedescendant and dispatches focus change event.
-   */
-  private handleFocusCallback(option: OptionLike): void {
-    const mOption = option as MOption | null;
-
-    if (!mOption) {
-      this.removeAttribute("aria-activedescendant");
-      this.dispatchEvent(new MListboxFocusChangeEvent({ option: null }));
-      return;
-    }
-
-    if (!mOption.id) {
-      console.error("MOption missing required id attribute", mOption);
-      return;
-    }
-
-    this.setAttribute("aria-activedescendant", mOption.id);
-    this.dispatchEvent(new MListboxFocusChangeEvent({ option: mOption }));
-  }
-
-  /*** ----------------------------
-   *  Focus Management - Delegated to OptionListManager
+   *  Focus Management
    * ----------------------------- */
   /**
    * Sets virtual focus to a specific option.
@@ -337,7 +189,7 @@ export class MListbox extends MFormAssociatedElement {
     if (!option) {
       return;
     }
-    this.optionListManager.focus(option);
+    this.list.manager.focus(option);
   }
 
   /**
@@ -345,7 +197,7 @@ export class MListbox extends MFormAssociatedElement {
    * Wraps to first if already at the end.
    */
   focusFirst(): void {
-    this.optionListManager.focusFirst();
+    this.list.manager.focusFirst();
   }
 
   /**
@@ -353,7 +205,7 @@ export class MListbox extends MFormAssociatedElement {
    * Wraps to last if already at the beginning.
    */
   focusLast(): void {
-    this.optionListManager.focusLast();
+    this.list.manager.focusLast();
   }
 
   /**
@@ -361,7 +213,7 @@ export class MListbox extends MFormAssociatedElement {
    * Wraps to the first option if currently on the last.
    */
   focusNext(): void {
-    this.optionListManager.focusNext();
+    this.list.manager.focusNext();
   }
 
   /**
@@ -369,7 +221,7 @@ export class MListbox extends MFormAssociatedElement {
    * Wraps to the last option if currently on the first.
    */
   focusPrev(): void {
-    this.optionListManager.focusPrev();
+    this.list.manager.focusPrev();
   }
 
   /**
@@ -377,11 +229,11 @@ export class MListbox extends MFormAssociatedElement {
    * Clears the aria-activedescendant attribute.
    */
   focusBlur(): void {
-    this.optionListManager.focusBlur();
+    this.list.manager.focusBlur();
   }
 
   /*** ----------------------------
-   *  Selection Management - Delegated to OptionListManager
+   *  Selection Management
    * ----------------------------- */
   /**
    * Selects the currently focused option.
@@ -389,7 +241,7 @@ export class MListbox extends MFormAssociatedElement {
    * In multiple-select mode, toggles the focused option's selection.
    */
   selectFocused(): void {
-    this.optionListManager.selectFocused();
+    this.list.change((manager) => manager.selectFocused());
   }
 
   /**
@@ -397,7 +249,7 @@ export class MListbox extends MFormAssociatedElement {
    * In single-select mode, deselects all other options.
    */
   selectFirst(): void {
-    this.optionListManager.selectFirst();
+    this.list.change((manager) => manager.selectFirst());
   }
 
   /**
@@ -405,7 +257,7 @@ export class MListbox extends MFormAssociatedElement {
    * In single-select mode, deselects all other options.
    */
   selectLast(): void {
-    this.optionListManager.selectLast();
+    this.list.change((manager) => manager.selectLast());
   }
 
   /**
@@ -414,7 +266,7 @@ export class MListbox extends MFormAssociatedElement {
    * Wraps to first if currently on last.
    */
   selectNext(): void {
-    this.optionListManager.selectNext();
+    this.list.change((manager) => manager.selectNext());
   }
 
   /**
@@ -423,13 +275,14 @@ export class MListbox extends MFormAssociatedElement {
    * Wraps to last if currently on first.
    */
   selectPrev(): void {
-    this.optionListManager.selectPrev();
+    this.list.change((manager) => manager.selectPrev());
   }
 
   /*** ----------------------------
    *  Lifecycle
    * ----------------------------- */
   connectedCallback(): void {
+    super.connectedCallback();
     this.setAttribute("role", "listbox");
 
     this.render();
@@ -447,13 +300,7 @@ export class MListbox extends MFormAssociatedElement {
     this.addEventListener("keydown", this.handleKeydown);
     this.addEventListener("focus", this.handleFocus, true);
     this.addEventListener("blur", this.handleBlur, true);
-    this.addEventListener("click", this.handleClick);
-    this.addEventListener("mouseover", this.handleMouseOver);
-    this.addEventListener("mouseout", this.handleMouseOut);
-    this.addEventListener(
-      "m-option-selected-change",
-      this.handleOptionSelectedChange,
-    );
+    this.list.connect();
 
     // Setup label click to focus the component
     if (this.labelElement) {
@@ -465,38 +312,15 @@ export class MListbox extends MFormAssociatedElement {
     });
     this.outsideClickController.connect();
 
-    // Initialize value from either the value attribute or pre-selected options
-    const valueAttr = this.getAttribute("value");
-    if (valueAttr) {
-      // If value attribute is set, select the matching option
-      const matchingOption = this.options.find(
-        (option) => option.value === valueAttr,
-      );
-      if (matchingOption && !matchingOption.selected) {
-        this.select(matchingOption);
-      }
-    } else {
-      // Otherwise, sync value from any pre-selected options
-      const selectedOptions = this.options.filter((option) => option.selected);
-      if (selectedOptions.length > 0) {
-        const selectedValues = selectedOptions.map((option) => option.value);
-        this.value =
-          this.mode === "multiple" ? selectedValues : selectedValues[0];
-      }
-    }
+    this.list.initialize();
   }
 
   disconnectedCallback(): void {
+    super.disconnectedCallback();
     this.removeEventListener("keydown", this.handleKeydown);
     this.removeEventListener("focus", this.handleFocus, true);
     this.removeEventListener("blur", this.handleBlur, true);
-    this.removeEventListener("click", this.handleClick);
-    this.removeEventListener("mouseover", this.handleMouseOver);
-    this.removeEventListener("mouseout", this.handleMouseOut);
-    this.removeEventListener(
-      "m-option-selected-change",
-      this.handleOptionSelectedChange,
-    );
+    this.list.disconnect();
 
     if (this.labelElement) {
       this.labelElement.removeEventListener("click", this.handleLabelClick);
@@ -521,16 +345,11 @@ export class MListbox extends MFormAssociatedElement {
       this.setAttribute("aria-label", newValue || "");
     }
     if (name === "skip") {
-      // Rebuild manager with new selector
-      this.optionListManager = this.createOptionListManager();
+      this.list.rebuild();
     }
     if (name === "mode") {
-      // Rebuild manager with new selection mode
-      this.optionListManager = this.createOptionListManager();
-      this.isReconcilingOptionSelection = true;
-      this.options.forEach((option) => (option.selected = false));
-      this.isReconcilingOptionSelection = false;
-      this.optionListManager.focusedElement = null;
+      this.list.rebuild();
+      this.list.clear();
       this.value = null;
       if (this.mode === "multiple") {
         this.setAttribute("aria-multiselectable", "true");
@@ -570,15 +389,7 @@ export class MListbox extends MFormAssociatedElement {
 
   formResetCallback(): void {
     super.formResetCallback(); // Reset value and hasInteracted
-    this.isReconcilingOptionSelection = true;
-    this.options.forEach((option) => (option.selected = false));
-    this.isReconcilingOptionSelection = false;
-    this.optionListManager.focusedElement = null;
-  }
-
-  formDisabledCallback(disabled: boolean): void {
-    super.formDisabledCallback(disabled);
-    // Additional listbox-specific disabled logic handled by base class
+    this.list.clear();
   }
 
   /**
@@ -608,20 +419,7 @@ export class MListbox extends MFormAssociatedElement {
    * @param option - The option to select or toggle
    */
   select(option: MOption | null): void {
-    if (!option) {
-      return;
-    }
-
-    if (!this.options.includes(option)) {
-      console.error("Attempted to select option not in this listbox", option);
-      return;
-    }
-
-    if (option.disabled) {
-      console.warn("Attempted to select disabled option", option);
-      return;
-    }
-    this.optionListManager.select(option);
+    this.list.select(option);
   }
 
   /*** ----------------------------
@@ -632,63 +430,17 @@ export class MListbox extends MFormAssociatedElement {
   };
 
   private handleKeydown = (event: KeyboardEvent) => {
-    this.optionListManager.handleKeydown(event);
+    this.list.change((manager) => manager.handleKeydown(event));
   };
 
   private handleFocus = () => {
-    if (!this.optionListManager.focusedElement) {
+    if (!this.list.manager.focusedElement) {
       this.focusFirst();
     }
   };
 
   private handleBlur = () => {
     this.focusBlur();
-  };
-
-  private handleClick = (event: MouseEvent) => {
-    const option = event
-      .composedPath()
-      .find((el) => (el as HTMLElement).tagName === "M-OPTION") as
-      MOption | undefined;
-
-    if (option && !option.disabled) {
-      if (this.mode !== "multiple") {
-        this.select(option);
-      } else {
-        this.setFocus(option);
-        this.select(option);
-      }
-    }
-  };
-
-  handleMouseOver = (event: MouseEvent) => {
-    const option = event
-      .composedPath()
-      .find((el) => (el as HTMLElement).tagName === "M-OPTION") as
-      MOption | undefined;
-
-    if (
-      option &&
-      !option.disabled &&
-      this.optionListManager.focusedElement !== option
-    ) {
-      this.setFocus(option);
-    }
-  };
-
-  handleMouseOut = (event: MouseEvent) => {
-    const option = event
-      .composedPath()
-      .find((el) => (el as HTMLElement).tagName === "M-OPTION") as
-      MOption | undefined;
-
-    if (
-      option &&
-      !option.disabled &&
-      this.optionListManager.focusedElement === option
-    ) {
-      this.focusBlur();
-    }
   };
 }
 

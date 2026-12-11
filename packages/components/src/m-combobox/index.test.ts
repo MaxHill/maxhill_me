@@ -212,45 +212,78 @@ describe("m-combobox", () => {
   // Suite registration groups independent tests, not runtime logic.
   // oxlint-disable-next-line max-lines-per-function
   describe("events", () => {
-    it("should dispatch m-combobox-change event on selection", async () => {
+    it("sends one change per click, after the value changes", async () => {
       const el = await fixture<MCombobox>(html`
         <m-combobox>
           <m-option value="1">Item 1</m-option>
           <m-option value="2">Item 2</m-option>
         </m-combobox>
       `);
-
-      await new Promise((resolve) => setTimeout(resolve, 50));
-
-      let eventFired = false;
-      let eventDetail: any;
-
-      el.addEventListener("m-combobox-change", (e: Event) => {
-        eventFired = true;
-        eventDetail = (e as CustomEvent).detail;
+      let changes = 0;
+      let valueAtChange: unknown;
+      let detail: unknown;
+      el.addEventListener("change", () => {
+        changes++;
+        valueAtChange = el.value;
+      });
+      el.addEventListener("m-combobox-change", (e) => {
+        detail = (e as CustomEvent).detail.selected;
       });
 
-      const option = el.querySelector('m-option[value="1"]') as MOption;
-      option.selected = true;
+      el.querySelector<MOption>('m-option[value="2"]')!.click();
 
-      const shadowRoot = el.shadowRoot!;
-      const popover = shadowRoot.querySelector("#popover") as HTMLDivElement;
-      popover.showPopover();
+      expect(changes).to.equal(1);
+      expect(valueAtChange).to.equal("2");
+      expect(detail).to.deep.equal(["2"]);
+    });
 
-      await new Promise((resolve) => setTimeout(resolve, 0));
+    it("selects several options when multiple is set after creation", async () => {
+      const el = document.createElement("m-combobox") as MCombobox;
+      el.setAttribute("multiple", "");
+      el.innerHTML = `
+        <m-option value="a">Apple</m-option>
+        <m-option value="b">Banana</m-option>
+      `;
+      (await fixture(html`<div></div>`)).append(el);
 
-      el.dispatchEvent(
-        new CustomEvent("m-combobox-change", {
-          detail: { selected: ["1"] },
-          bubbles: true,
-          composed: true,
-        }),
-      );
+      el.querySelector<MOption>('m-option[value="a"]')!.click();
+      el.querySelector<MOption>('m-option[value="b"]')!.click();
 
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(el.value).to.deep.equal(["a", "b"]);
+    });
 
-      expect(eventFired).to.equal(true);
-      expect(eventDetail.selected).to.deep.equal(["1"]);
+    it("keeps selections that the filter hides in multiple mode", async () => {
+      const el = await fixture<MCombobox>(html`
+        <m-combobox multiple>
+          <m-option value="a">Apple</m-option>
+          <m-option value="b">Banana</m-option>
+        </m-combobox>
+      `);
+      el.querySelector<MOption>('m-option[value="a"]')!.click();
+      const shadow = el.shadowRoot!;
+      shadow.querySelector<HTMLInputElement>("m-input")!.value = "Banana";
+      shadow.querySelector<HTMLElement & { filter(): void }>("m-search-list")!.filter();
+
+      el.querySelector<MOption>('m-option[value="b"]')!.click();
+
+      expect(el.value).to.deep.equal(["a", "b"]);
+    });
+
+    it("updates the value when code selects an option", async () => {
+      const el = await fixture<MCombobox>(html`
+        <m-combobox>
+          <m-option value="1" selected>Item 1</m-option>
+          <m-option value="2">Item 2</m-option>
+        </m-combobox>
+      `);
+      let changes = 0;
+      el.addEventListener("change", () => changes++);
+
+      el.querySelector<MOption>('m-option[value="2"]')!.selected = true;
+
+      expect(el.value).to.equal("2");
+      expect(el.querySelector<MOption>('m-option[value="1"]')!.selected).to.equal(false);
+      expect(changes).to.equal(1);
     });
 
     it("should dispatch m-combobox-select event when option is selected", async () => {

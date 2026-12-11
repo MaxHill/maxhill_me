@@ -1,3097 +1,545 @@
 import { expect, fixture, html } from "@open-wc/testing";
-import { OptionListManager } from "./option-list-manager";
+import {
+  OptionListManager,
+  type OptionLike,
+  type SelectionMode,
+  type SelectionResult,
+} from "./option-list-manager";
 import { MOption } from "../m-option";
 
 MOption.define();
+
+interface Setup {
+  container: HTMLElement;
+  manager: OptionListManager;
+  options: MOption[];
+  selections: SelectionResult[];
+  focuses: (OptionLike | null)[];
+}
+
+async function setup(mode?: SelectionMode, count = 3): Promise<Setup> {
+  const container = await fixture<HTMLElement>(html`
+    <div>
+      ${Array.from(
+        { length: count },
+        (_, i) => html`<m-option value=${String(i + 1)}>Option ${i + 1}</m-option>`,
+      )}
+    </div>
+  `);
+  const selections: SelectionResult[] = [];
+  const focuses: (OptionLike | null)[] = [];
+  const manager = new OptionListManager(
+    container,
+    "m-option",
+    {
+      selectCallback: (result) => selections.push(result),
+      focusCallback: (option) => focuses.push(option),
+    },
+    mode,
+  );
+  const options = Array.from(container.querySelectorAll<MOption>("m-option"));
+  return { container, manager, options, selections, focuses };
+}
+
+function press(
+  manager: OptionListManager,
+  key: string,
+  init: KeyboardEventInit = {},
+): KeyboardEvent {
+  const event = new KeyboardEvent("keydown", { key, cancelable: true, ...init });
+  manager.handleKeydown(event);
+  return event;
+}
+
+function selected(options: MOption[]): boolean[] {
+  return options.map((option) => option.selected);
+}
 
 // Suite registration groups independent tests, not runtime logic.
 // oxlint-disable-next-line max-lines-per-function
 describe("OptionListManager", () => {
   // Suite registration groups independent tests, not runtime logic.
   // oxlint-disable-next-line max-lines-per-function
-  describe("constructor", () => {
-    it("should create an instance with target element and selector", async () => {
+  describe("option getters", () => {
+    it("queries matching options from the target's light DOM", async () => {
       const container = await fixture<HTMLElement>(html`
         <div>
-          <m-option value="1">Option 1</m-option>
-          <m-option value="2">Option 2</m-option>
+          <m-option value="1" class="active">Option 1</m-option>
+          <div class="group">
+            <m-option value="2">Option 2</m-option>
+            <m-option value="3" class="active">Option 3</m-option>
+          </div>
         </div>
       `);
 
-      const manager = new OptionListManager(container, "m-option");
+      const all = new OptionListManager(container, "m-option");
+      const active = new OptionListManager(container, "m-option.active");
+      const none = new OptionListManager(container, "m-missing");
 
-      expect(manager).to.be.instanceOf(OptionListManager);
+      expect(all.options.map((o) => o.value)).to.deep.equal(["1", "2", "3"]);
+      expect(active.options.map((o) => o.value)).to.deep.equal(["1", "3"]);
+      expect(all.options[0]).to.be.instanceOf(MOption);
+      expect(none.options).to.deep.equal([]);
     });
 
-    it("should preserve the five-argument callback API", async () => {
-      const container = await fixture<HTMLElement>(html`
-        <div>
-          <m-option value="1">Option 1</m-option>
-          <m-option value="2">Option 2</m-option>
-        </div>
-      `);
-      const selections: string[] = [];
-      const focuses: string[] = [];
-      const manager = new OptionListManager(
-        container,
-        "m-option",
-        {
-          selectCallback: (result) => selections.push(result.itemToSelect.value!),
-          focusCallback: (option) => focuses.push(option.value!),
-        },
-        "multiple",
-        { dom: "light" },
-      );
+    it("reflects options added after construction", async () => {
+      const { container, manager } = await setup();
+      const added = document.createElement("m-option") as MOption;
+      added.value = "4";
+      container.appendChild(added);
 
-      expect(manager.options).to.have.lengthOf(2);
-      manager.focusFirst();
-      manager.selectFocused();
-      manager.focusNext();
-      manager.selectFocused();
-      expect(manager.selectedValues).to.deep.equal(["1", "2"]);
-      expect(selections).to.deep.equal(["1", "2"]);
-      expect(focuses).to.deep.equal(["1", "2"]);
+      expect(manager.options).to.have.lengthOf(4);
+      expect(manager.lastOption).to.equal(added);
     });
 
-    it("should default the mode with callbacks and a fifth-argument query", async () => {
-      const container = await fixture<HTMLElement>(html`
-        <div>
-          <m-option value="1">Option 1</m-option>
-          <m-option value="2">Option 2</m-option>
-        </div>
-      `);
-      const manager = new OptionListManager(
-        container,
-        "m-option",
-        { selectCallback: () => {}, focusCallback: () => {} },
-        undefined,
-        { dom: "light" },
-      );
+    it("returns first and last options", async () => {
+      const { manager, options } = await setup();
+      expect(manager.firstOption).to.equal(options[0]);
+      expect(manager.lastOption).to.equal(options[2]);
 
-      manager.selectFirst();
-      manager.selectLast();
-      expect(manager.selectedValues).to.deep.equal(["2"]);
+      const single = await setup(undefined, 1);
+      expect(single.manager.firstOption).to.equal(single.options[0]);
+      expect(single.manager.lastOption).to.equal(single.options[0]);
     });
 
-    it("should handle single-select vs multiple selection modes correctly", async () => {
-      const container = await fixture<HTMLElement>(html`
-        <div>
-          <m-option value="1">Option 1</m-option>
-          <m-option value="2">Option 2</m-option>
-          <m-option value="3">Option 3</m-option>
-        </div>
-      `);
-
-      // Test single-select mode: selecting new option deselects others
-      const managerSingle = new OptionListManager(
-        container,
-        "m-option",
-        "single-select",
-        { dom: "light" },
-      );
-      const option1 = container.querySelector<MOption>('m-option[value="1"]')!;
-      const option2 = container.querySelector<MOption>('m-option[value="2"]')!;
-
-      managerSingle.select(option1);
-      expect(option1.selected).to.equal(true);
-
-      managerSingle.select(option2);
-      expect(option1.selected).to.equal(false); // First option should be deselected
-      expect(option2.selected).to.equal(true);
-      expect(managerSingle.selectedOptions).to.have.lengthOf(1);
-
-      // Reset
-      option1.selected = false;
-      option2.selected = false;
-
-      // Test multiple mode: selecting new option keeps others selected
-      const managerMultiple = new OptionListManager(
-        container,
-        "m-option",
-        "multiple",
-        { dom: "light" },
-      );
-
-      managerMultiple.select(option1);
-      expect(option1.selected).to.equal(true);
-
-      managerMultiple.select(option2);
-      expect(option1.selected).to.equal(true); // First option should stay selected
-      expect(option2.selected).to.equal(true);
-      expect(managerMultiple.selectedOptions).to.have.lengthOf(2);
-
-      // Test default mode (should behave like single-select)
-      option1.selected = false;
-      option2.selected = false;
-      const managerDefault = new OptionListManager(
-        container,
-        "m-option",
-        undefined,
-        { dom: "light" },
-      );
-
-      managerDefault.select(option1);
-      managerDefault.select(option2);
-      expect(option1.selected).to.equal(false);
-      expect(option2.selected).to.equal(true);
-      expect(managerDefault.selectedOptions).to.have.lengthOf(1);
-    });
-  });
-
-  // Suite registration groups independent tests, not runtime logic.
-  // oxlint-disable-next-line max-lines-per-function
-  describe("options getter - light DOM", () => {
-    it("should query options from light DOM when specified", async () => {
-      const container = await fixture<HTMLElement>(html`
-        <div>
-          <m-option value="1">Option 1</m-option>
-          <m-option value="2">Option 2</m-option>
-          <m-option value="3">Option 3</m-option>
-        </div>
-      `);
-
-      const manager = new OptionListManager(
-        container,
-        "m-option",
-        "single-select",
-        { dom: "light" },
-      );
-      const options = manager.options;
-
-      expect(options).to.have.lengthOf(3);
+    it("returns null or nothing when there are no options", async () => {
+      const { manager } = await setup(undefined, 0);
+      expect(manager.firstOption).to.equal(null);
+      expect(manager.lastOption).to.equal(null);
+      expect(manager.nextOption).to.equal(null);
+      expect(manager.previousOption).to.equal(null);
+      expect(manager.selectedOptions).to.deep.equal([]);
+      expect(manager.selectedValues).to.deep.equal([]);
     });
 
-    it("should return correct options with specific selector in light DOM", async () => {
-      const container = await fixture<HTMLElement>(html`
-        <div>
-          <m-option value="1" class="selectable">Option 1</m-option>
-          <m-option value="2">Option 2</m-option>
-          <m-option value="3" class="selectable">Option 3</m-option>
-        </div>
-      `);
+    it("returns next/previous relative to focus, with wraparound", async () => {
+      const { manager, options } = await setup();
+      expect(manager.nextOption).to.equal(options[0]);
+      expect(manager.previousOption).to.equal(options[2]);
 
-      const manager = new OptionListManager(
-        container,
-        "m-option.selectable",
-        "single-select",
-        { dom: "light" },
-      );
-      const options = manager.options;
+      manager.focus(options[1]);
+      expect(manager.nextOption).to.equal(options[2]);
+      expect(manager.previousOption).to.equal(options[0]);
 
-      expect(options).to.have.lengthOf(2);
+      manager.focus(options[2]);
+      expect(manager.nextOption).to.equal(options[0]);
+
+      manager.focus(options[0]);
+      expect(manager.previousOption).to.equal(options[2]);
     });
 
-    it("should return empty array when no matching options exist", async () => {
-      const container = await fixture<HTMLElement>(html`
-        <div>
-          <span>Not an option</span>
-        </div>
-      `);
-
-      const manager = new OptionListManager(
-        container,
-        "m-option",
-        "single-select",
-        { dom: "light" },
-      );
-      const options = manager.options;
-
-      expect(options).to.have.lengthOf(0);
-    });
-  });
-
-  // Suite registration groups independent tests, not runtime logic.
-  // oxlint-disable-next-line max-lines-per-function
-  describe("options getter - shadow DOM", () => {
-    it("should return empty array when no shadow root exists", async () => {
-      const container = await fixture<HTMLElement>(html`
-        <div>
-          <m-option value="1">Option 1</m-option>
-        </div>
-      `);
-
-      const manager = new OptionListManager(container, "m-option");
-      const options = manager.options;
-
-      expect(options).to.have.lengthOf(0);
-    });
-  });
-
-  // Suite registration groups independent tests, not runtime logic.
-  // oxlint-disable-next-line max-lines-per-function
-  describe("selectedOptions getter", () => {
-    it("should return only selected options", async () => {
-      const container = await fixture<HTMLElement>(html`
-        <div>
-          <m-option value="1" selected>Option 1</m-option>
-          <m-option value="2">Option 2</m-option>
-          <m-option value="3" selected>Option 3</m-option>
-        </div>
-      `);
-
-      const manager = new OptionListManager(
-        container,
-        "m-option",
-        "single-select",
-        { dom: "light" },
-      );
-      const selected = manager.selectedOptions;
-
-      expect(selected).to.have.lengthOf(2);
-    });
-
-    it("should return empty array when no options are selected", async () => {
-      const container = await fixture<HTMLElement>(html`
-        <div>
-          <m-option value="1">Option 1</m-option>
-          <m-option value="2">Option 2</m-option>
-        </div>
-      `);
-
-      const manager = new OptionListManager(
-        container,
-        "m-option",
-        "single-select",
-        { dom: "light" },
-      );
-      const selected = manager.selectedOptions;
-
-      expect(selected).to.have.lengthOf(0);
-    });
-
-    it("should update when option selection changes", async () => {
-      const container = await fixture<HTMLElement>(html`
-        <div>
-          <m-option value="1">Option 1</m-option>
-          <m-option value="2">Option 2</m-option>
-        </div>
-      `);
-
-      const manager = new OptionListManager(
-        container,
-        "m-option",
-        "single-select",
-        { dom: "light" },
-      );
-
-      expect(manager.selectedOptions).to.have.lengthOf(0);
-
-      const option1 = container.querySelector<MOption>('m-option[value="1"]')!;
-      option1.selected = true;
-
-      expect(manager.selectedOptions).to.have.lengthOf(1);
-    });
-  });
-
-  // Suite registration groups independent tests, not runtime logic.
-  // oxlint-disable-next-line max-lines-per-function
-  describe("selectedValues getter", () => {
-    it("should return values of selected options", async () => {
-      const container = await fixture<HTMLElement>(html`
-        <div>
-          <m-option value="apple" selected>Apple</m-option>
-          <m-option value="banana">Banana</m-option>
-          <m-option value="cherry" selected>Cherry</m-option>
-        </div>
-      `);
-
-      const manager = new OptionListManager(
-        container,
-        "m-option",
-        "single-select",
-        { dom: "light" },
-      );
-      const values = manager.selectedValues;
-
-      expect(values).to.deep.equal(["apple", "cherry"]);
-    });
-
-    it("should return empty array when no options are selected", async () => {
-      const container = await fixture<HTMLElement>(html`
-        <div>
-          <m-option value="1">Option 1</m-option>
-          <m-option value="2">Option 2</m-option>
-        </div>
-      `);
-
-      const manager = new OptionListManager(
-        container,
-        "m-option",
-        "single-select",
-        { dom: "light" },
-      );
-      const values = manager.selectedValues;
-
-      expect(values).to.deep.equal([]);
-    });
-
-    it("should exclude options without values", async () => {
-      const container = await fixture<HTMLElement>(html`
-        <div>
-          <m-option value="1" selected>Option 1</m-option>
-          <m-option selected>Option without value</m-option>
-          <m-option value="3" selected>Option 3</m-option>
-        </div>
-      `);
-
-      const manager = new OptionListManager(
-        container,
-        "m-option",
-        "single-select",
-        { dom: "light" },
-      );
-      const values = manager.selectedValues;
-
-      expect(values).to.deep.equal(["1", "3"]);
-    });
-  });
-
-  // Note: value getter was removed from OptionListManager
-  // Value is now managed at the component level (e.g., MListbox)
-  // Components use selectedValues to compute their value property
-
-  // Suite registration groups independent tests, not runtime logic.
-  // oxlint-disable-next-line max-lines-per-function
-  describe("integration with MOption", () => {
-    it("should work with MOption custom elements", async () => {
+    it("returns selected options and their non-empty values", async () => {
       const container = await fixture<HTMLElement>(html`
         <div>
           <m-option value="red" selected>Red</m-option>
           <m-option value="green">Green</m-option>
+          <m-option selected>No value</m-option>
           <m-option value="blue" selected>Blue</m-option>
         </div>
       `);
+      const manager = new OptionListManager(container, "m-option");
+      const options = manager.options;
 
-      const manager = new OptionListManager(container, "m-option", true, {
-        dom: "light",
-      });
+      expect(manager.selectedOptions).to.deep.equal([
+        options[0],
+        options[2],
+        options[3],
+      ]);
+      expect(manager.selectedValues).to.deep.equal(["red", "blue"]);
 
-      const options = manager.options as MOption[];
-      expect(options).to.have.lengthOf(3);
-      expect(options[0]).to.be.instanceOf(MOption);
-
-      const selectedValues = manager.selectedValues;
-      expect(selectedValues).to.deep.equal(["red", "blue"]);
-    });
-
-    it("should handle disabled options", async () => {
-      const container = await fixture<HTMLElement>(html`
-        <div>
-          <m-option value="1" selected>Option 1</m-option>
-          <m-option value="2" disabled>Option 2</m-option>
-          <m-option value="3">Option 3</m-option>
-        </div>
-      `);
-
-      const manager = new OptionListManager(
-        container,
-        "m-option",
-        "single-select",
-        { dom: "light" },
-      );
-
-      const options = manager.options as MOption[];
-      const disabledOptions = options.filter((opt) => opt.disabled);
-
-      expect(disabledOptions).to.have.lengthOf(1);
-      expect(disabledOptions[0].value).to.equal("2");
-    });
-
-    it("should dynamically reflect option state changes", async () => {
-      const container = await fixture<HTMLElement>(html`
-        <div>
-          <m-option value="1">Option 1</m-option>
-          <m-option value="2">Option 2</m-option>
-        </div>
-      `);
-
-      const manager = new OptionListManager(
-        container,
-        "m-option",
-        "single-select",
-        { dom: "light" },
-      );
-
-      expect(manager.selectedOptions).to.have.lengthOf(0);
-
-      const option1 = container.querySelector<MOption>('m-option[value="1"]')!;
-      option1.selected = true;
-
-      expect(manager.selectedOptions).to.have.lengthOf(1);
-      expect(manager.selectedValues).to.deep.equal(["1"]);
-
-      const option2 = container.querySelector<MOption>('m-option[value="2"]')!;
-      option2.selected = true;
-
-      expect(manager.selectedOptions).to.have.lengthOf(2);
+      (options[1] as MOption).selected = true;
+      expect(manager.selectedValues).to.deep.equal(["red", "green", "blue"]);
     });
   });
 
   // Suite registration groups independent tests, not runtime logic.
   // oxlint-disable-next-line max-lines-per-function
-  describe("edge cases", () => {
-    it("should handle container with no options", async () => {
-      const container = await fixture<HTMLElement>(html`<div></div>`);
-
-      const manager = new OptionListManager(
-        container,
-        "m-option",
-        "single-select",
-        { dom: "light" },
-      );
-
-      expect(manager.options).to.have.lengthOf(0);
-      expect(manager.selectedOptions).to.have.lengthOf(0);
-      expect(manager.selectedValues).to.deep.equal([]);
+  describe("focus", () => {
+    it("starts with no focused element", async () => {
+      const { manager } = await setup();
+      expect(manager.focusedElement).to.equal(null);
     });
 
-    it("should handle all options being disabled", async () => {
-      const container = await fixture<HTMLElement>(html`
-        <div>
-          <m-option value="1" disabled>Option 1</m-option>
-          <m-option value="2" disabled>Option 2</m-option>
-        </div>
-      `);
+    it("moves the focused state and notifies the callback", async () => {
+      const { manager, options, focuses } = await setup();
 
-      const manager = new OptionListManager(
-        container,
-        "m-option",
-        "single-select",
-        { dom: "light" },
-      );
+      manager.focus(options[0]);
+      expect(options[0].focused).to.equal(true);
+      expect(manager.focusedElement).to.equal(options[0]);
 
-      const options = manager.options as MOption[];
-      expect(options.every((opt) => opt.disabled)).to.equal(true);
+      manager.focus(options[1]);
+      expect(options[0].hasAttribute("focused")).to.equal(false);
+      expect(options[1].focused).to.equal(true);
+      expect(options.filter((o) => o.focused)).to.have.lengthOf(1);
+      expect(focuses).to.deep.equal([options[0], options[1]]);
     });
 
-    it("should handle complex selectors", async () => {
-      const container = await fixture<HTMLElement>(html`
-        <div>
-          <m-option value="1" class="active">Option 1</m-option>
-          <m-option value="2">Option 2</m-option>
-          <m-option value="3" class="active">Option 3</m-option>
-        </div>
-      `);
-
-      const manager = new OptionListManager(
-        container,
-        "m-option.active",
-        "single-select",
-        { dom: "light" },
-      );
-
-      expect(manager.options).to.have.lengthOf(2);
+    it("ignores null", async () => {
+      const { manager, options, focuses } = await setup();
+      manager.focus(options[0]);
+      manager.focus(null);
+      expect(manager.focusedElement).to.equal(options[0]);
+      expect(focuses).to.have.lengthOf(1);
     });
 
-    it("should handle nested structure", async () => {
-      const container = await fixture<HTMLElement>(html`
-        <div>
-          <div class="group">
-            <m-option value="1">Option 1</m-option>
-            <m-option value="2">Option 2</m-option>
-          </div>
-          <div class="group">
-            <m-option value="3">Option 3</m-option>
-          </div>
-        </div>
-      `);
+    it("focusFirst/focusLast focus the ends", async () => {
+      const { manager, options } = await setup();
+      manager.focusLast();
+      expect(manager.focusedElement).to.equal(options[2]);
+      manager.focusFirst();
+      expect(manager.focusedElement).to.equal(options[0]);
+    });
 
-      const manager = new OptionListManager(
-        container,
-        "m-option",
-        "single-select",
-        { dom: "light" },
-      );
+    it("focusNext/focusPrev step and wrap around", async () => {
+      const { manager, options } = await setup();
+      manager.focusNext();
+      expect(manager.focusedElement).to.equal(options[0]);
+      manager.focusNext();
+      manager.focusNext();
+      expect(manager.focusedElement).to.equal(options[2]);
+      manager.focusNext();
+      expect(manager.focusedElement).to.equal(options[0]);
+      manager.focusPrev();
+      expect(manager.focusedElement).to.equal(options[2]);
+      manager.focusPrev();
+      expect(manager.focusedElement).to.equal(options[1]);
+    });
 
-      expect(manager.options).to.have.lengthOf(3);
+    it("focusPrev focuses the last option when nothing is focused", async () => {
+      const { manager, options } = await setup();
+      manager.focusPrev();
+      expect(manager.focusedElement).to.equal(options[2]);
+    });
+
+    it("focus methods do nothing without options", async () => {
+      const { manager, focuses } = await setup(undefined, 0);
+      manager.focusFirst();
+      manager.focusLast();
+      manager.focusNext();
+      manager.focusPrev();
+      expect(manager.focusedElement).to.equal(null);
+      expect(focuses).to.deep.equal([]);
+    });
+
+    it("focusBlur clears focus and notifies with null", async () => {
+      const { manager, options, focuses } = await setup();
+      manager.focusBlur();
+      expect(focuses).to.deep.equal([]);
+
+      manager.focus(options[1]);
+      manager.focusBlur();
+      expect(options[1].hasAttribute("focused")).to.equal(false);
+      expect(manager.focusedElement).to.equal(null);
+      expect(focuses).to.deep.equal([options[1], null]);
     });
   });
 
   // Suite registration groups independent tests, not runtime logic.
   // oxlint-disable-next-line max-lines-per-function
-  describe("Focus Management", () => {
-    // Suite registration groups independent tests, not runtime logic.
-    // oxlint-disable-next-line max-lines-per-function
-    describe("focusedElement", () => {
-      it("should initialize as null", async () => {
-        const container = await fixture<HTMLElement>(html`
-          <div>
-            <m-option value="1">Option 1</m-option>
-          </div>
-        `);
+  describe("select - single modes", () => {
+    for (const mode of [undefined, "single-select", "single-focus"] as const) {
+      it(`selects one option and deselects others (${mode ?? "default"})`, async () => {
+        const { manager, options } = await setup(mode);
+        manager.select(options[0]);
+        manager.select(options[1]);
+        expect(selected(options)).to.deep.equal([false, true, false]);
+        manager.select(options[1]);
+        expect(selected(options)).to.deep.equal([false, true, false]);
+      });
+    }
 
-        const manager = new OptionListManager(
-          container,
-          "m-option",
-          "single-select",
-          { dom: "light" },
-        );
+    it("moves focus to the selected option", async () => {
+      const { manager, options } = await setup("single-select");
+      manager.focus(options[0]);
+      manager.select(options[2]);
+      expect(manager.focusedElement).to.equal(options[2]);
+      expect(options[2].focused).to.equal(true);
+      expect(options[0].hasAttribute("focused")).to.equal(false);
+    });
 
-        expect(manager.focusedElement).to.equal(null);
+    it("reports a non-toggle SelectionResult to the callback", async () => {
+      const { manager, options, selections } = await setup("single-select");
+      options[0].selected = true;
+      options[2].selected = true;
+      manager.select(options[1]);
+
+      expect(selections).to.have.lengthOf(1);
+      expect(selections[0]).to.deep.equal({
+        itemToSelect: options[1],
+        itemsToDeselect: [options[0], options[2]],
+        shouldToggle: false,
+        newFocusTarget: options[1],
       });
     });
 
-    describe("firstOption getter", () => {
-      it("should return first option when options exist", async () => {
-        const container = await fixture<HTMLElement>(html`
-          <div>
-            <m-option value="1">Option 1</m-option>
-            <m-option value="2">Option 2</m-option>
-            <m-option value="3">Option 3</m-option>
-          </div>
-        `);
-
-        const manager = new OptionListManager(
-          container,
-          "m-option",
-          "single-select",
-          { dom: "light" },
-        );
-
-        const firstOption = container.querySelector<MOption>(
-          'm-option[value="1"]',
-        )!;
-        expect(manager.firstOption).to.equal(firstOption);
-      });
-
-      it("should return null when no options exist", async () => {
-        const container = await fixture<HTMLElement>(html`<div></div>`);
-
-        const manager = new OptionListManager(
-          container,
-          "m-option",
-          "single-select",
-          { dom: "light" },
-        );
-
-        expect(manager.firstOption).to.equal(null);
-      });
+    it("does not list the target among items to deselect", async () => {
+      const { manager, options, selections } = await setup("single-select");
+      options[1].selected = true;
+      manager.select(options[1]);
+      expect(selections[0].itemsToDeselect).to.deep.equal([]);
+      expect(options[1].selected).to.equal(true);
     });
 
-    describe("lastOption getter", () => {
-      it("should return last option when options exist", async () => {
-        const container = await fixture<HTMLElement>(html`
-          <div>
-            <m-option value="1">Option 1</m-option>
-            <m-option value="2">Option 2</m-option>
-            <m-option value="3">Option 3</m-option>
-          </div>
-        `);
+    it("ignores a missing option", async () => {
+      const { manager, selections } = await setup("single-select");
+      manager.select(null as unknown as OptionLike);
+      expect(selections).to.deep.equal([]);
+    });
+  });
 
-        const manager = new OptionListManager(
-          container,
-          "m-option",
-          "single-select",
-          { dom: "light" },
-        );
-
-        const lastOption = container.querySelector<MOption>(
-          'm-option[value="3"]',
-        )!;
-        expect(manager.lastOption).to.equal(lastOption);
-      });
-
-      it("should return null when no options exist", async () => {
-        const container = await fixture<HTMLElement>(html`<div></div>`);
-
-        const manager = new OptionListManager(
-          container,
-          "m-option",
-          "single-select",
-          { dom: "light" },
-        );
-
-        expect(manager.lastOption).to.equal(null);
-      });
-
-      it("should return same element as first when only one option exists", async () => {
-        const container = await fixture<HTMLElement>(html`
-          <div>
-            <m-option value="1">Only Option</m-option>
-          </div>
-        `);
-
-        const manager = new OptionListManager(
-          container,
-          "m-option",
-          "single-select",
-          { dom: "light" },
-        );
-
-        expect(manager.lastOption).to.equal(manager.firstOption);
-      });
+  // Suite registration groups independent tests, not runtime logic.
+  // oxlint-disable-next-line max-lines-per-function
+  describe("select - multiple mode", () => {
+    it("toggles options without deselecting others", async () => {
+      const { manager, options } = await setup("multiple");
+      manager.select(options[0]);
+      manager.select(options[2]);
+      expect(selected(options)).to.deep.equal([true, false, true]);
+      manager.select(options[0]);
+      expect(selected(options)).to.deep.equal([false, false, true]);
+      expect(manager.selectedValues).to.deep.equal(["3"]);
     });
 
-    // Suite registration groups independent navigation tests.
-    // oxlint-disable-next-line max-lines-per-function
-    describe("nextOption getter", () => {
-      it("should return first option when no element is focused", async () => {
-        const container = await fixture<HTMLElement>(html`
-          <div>
-            <m-option value="1">Option 1</m-option>
-            <m-option value="2">Option 2</m-option>
-          </div>
-        `);
-
-        const manager = new OptionListManager(
-          container,
-          "m-option",
-          "single-select",
-          { dom: "light" },
-        );
-
-        expect(manager.nextOption).to.equal(manager.firstOption);
-      });
-
-      it("should return next option in sequence", async () => {
-        const container = await fixture<HTMLElement>(html`
-          <div>
-            <m-option value="1">Option 1</m-option>
-            <m-option value="2">Option 2</m-option>
-            <m-option value="3">Option 3</m-option>
-          </div>
-        `);
-
-        const manager = new OptionListManager(
-          container,
-          "m-option",
-          "single-select",
-          { dom: "light" },
-        );
-
-        const option1 = container.querySelector<MOption>(
-          'm-option[value="1"]',
-        )!;
-        const option2 = container.querySelector<MOption>(
-          'm-option[value="2"]',
-        )!;
-
-        manager.focusedElement = option1;
-
-        expect(manager.nextOption).to.equal(option2);
-      });
-
-      it("should wrap to first option when at the end", async () => {
-        const container = await fixture<HTMLElement>(html`
-          <div>
-            <m-option value="1">Option 1</m-option>
-            <m-option value="2">Option 2</m-option>
-            <m-option value="3">Option 3</m-option>
-          </div>
-        `);
-
-        const manager = new OptionListManager(
-          container,
-          "m-option",
-          "single-select",
-          { dom: "light" },
-        );
-
-        const option1 = container.querySelector<MOption>(
-          'm-option[value="1"]',
-        )!;
-        const option3 = container.querySelector<MOption>(
-          'm-option[value="3"]',
-        )!;
-
-        manager.focusedElement = option3;
-
-        expect(manager.nextOption).to.equal(option1);
-      });
-
-      it("should return null when no options exist", async () => {
-        const container = await fixture<HTMLElement>(html`<div></div>`);
-
-        const manager = new OptionListManager(
-          container,
-          "m-option",
-          "single-select",
-          { dom: "light" },
-        );
-
-        expect(manager.nextOption).to.equal(null);
-      });
+    it("keeps focus where it is", async () => {
+      const { manager, options } = await setup("multiple");
+      manager.focus(options[0]);
+      manager.select(options[2]);
+      expect(manager.focusedElement).to.equal(options[0]);
+      expect(options[2].focused).to.equal(false);
     });
 
-    // Suite registration groups independent navigation tests.
-    // oxlint-disable-next-line max-lines-per-function
-    describe("previousOption getter", () => {
-      it("should return last option when no element is focused", async () => {
-        const container = await fixture<HTMLElement>(html`
-          <div>
-            <m-option value="1">Option 1</m-option>
-            <m-option value="2">Option 2</m-option>
-          </div>
-        `);
-
-        const manager = new OptionListManager(
-          container,
-          "m-option",
-          "single-select",
-          { dom: "light" },
-        );
-
-        expect(manager.previousOption).to.equal(manager.lastOption);
-      });
-
-      it("should return previous option in sequence", async () => {
-        const container = await fixture<HTMLElement>(html`
-          <div>
-            <m-option value="1">Option 1</m-option>
-            <m-option value="2">Option 2</m-option>
-            <m-option value="3">Option 3</m-option>
-          </div>
-        `);
-
-        const manager = new OptionListManager(
-          container,
-          "m-option",
-          "single-select",
-          { dom: "light" },
-        );
-
-        const option2 = container.querySelector<MOption>(
-          'm-option[value="2"]',
-        )!;
-        const option3 = container.querySelector<MOption>(
-          'm-option[value="3"]',
-        )!;
-
-        manager.focusedElement = option3;
-
-        expect(manager.previousOption).to.equal(option2);
-      });
-
-      it("should wrap to last option when at the beginning", async () => {
-        const container = await fixture<HTMLElement>(html`
-          <div>
-            <m-option value="1">Option 1</m-option>
-            <m-option value="2">Option 2</m-option>
-            <m-option value="3">Option 3</m-option>
-          </div>
-        `);
-
-        const manager = new OptionListManager(
-          container,
-          "m-option",
-          "single-select",
-          { dom: "light" },
-        );
-
-        const option1 = container.querySelector<MOption>(
-          'm-option[value="1"]',
-        )!;
-        const option3 = container.querySelector<MOption>(
-          'm-option[value="3"]',
-        )!;
-
-        manager.focusedElement = option1;
-
-        expect(manager.previousOption).to.equal(option3);
-      });
-
-      it("should return null when no options exist", async () => {
-        const container = await fixture<HTMLElement>(html`<div></div>`);
-
-        const manager = new OptionListManager(
-          container,
-          "m-option",
-          "single-select",
-          { dom: "light" },
-        );
-
-        expect(manager.previousOption).to.equal(null);
-      });
-    });
-
-    // Suite registration groups independent tests, not runtime logic.
-    // oxlint-disable-next-line max-lines-per-function
-    describe("focus method", () => {
-      it("should set focused property on the option", async () => {
-        const container = await fixture<HTMLElement>(html`
-          <div>
-            <m-option value="1">Option 1</m-option>
-            <m-option value="2">Option 2</m-option>
-          </div>
-        `);
-
-        const manager = new OptionListManager(
-          container,
-          "m-option",
-          "single-select",
-          { dom: "light" },
-        );
-
-        const option1 = container.querySelector<MOption>(
-          'm-option[value="1"]',
-        )!;
-
-        manager.focus(option1);
-
-        expect(option1.focused).to.equal(true);
-        expect(manager.focusedElement).to.equal(option1);
-      });
-
-      it("should remove focused from previously focused element", async () => {
-        const container = await fixture<HTMLElement>(html`
-          <div>
-            <m-option value="1">Option 1</m-option>
-            <m-option value="2">Option 2</m-option>
-          </div>
-        `);
-
-        const manager = new OptionListManager(
-          container,
-          "m-option",
-          "single-select",
-          { dom: "light" },
-        );
-
-        const option1 = container.querySelector<MOption>(
-          'm-option[value="1"]',
-        )!;
-        const option2 = container.querySelector<MOption>(
-          'm-option[value="2"]',
-        )!;
-
-        manager.focus(option1);
-        expect(option1.focused).to.equal(true);
-
-        manager.focus(option2);
-        expect(option1.hasAttribute("focused")).to.equal(false);
-        expect(option2.focused).to.equal(true);
-        expect(manager.focusedElement).to.equal(option2);
-      });
-
-      it("should do nothing when passed null", async () => {
-        const container = await fixture<HTMLElement>(html`
-          <div>
-            <m-option value="1">Option 1</m-option>
-          </div>
-        `);
-
-        const manager = new OptionListManager(
-          container,
-          "m-option",
-          "single-select",
-          { dom: "light" },
-        );
-
-        const option1 = container.querySelector<MOption>(
-          'm-option[value="1"]',
-        )!;
-
-        manager.focus(option1);
-        expect(manager.focusedElement).to.equal(option1);
-
-        manager.focus(null);
-        expect(manager.focusedElement).to.equal(option1);
-      });
-    });
-
-    // Suite registration groups independent tests, not runtime logic.
-    // oxlint-disable-next-line max-lines-per-function
-    describe("focusFirst method", () => {
-      it("should focus the first option", async () => {
-        const container = await fixture<HTMLElement>(html`
-          <div>
-            <m-option value="1">Option 1</m-option>
-            <m-option value="2">Option 2</m-option>
-            <m-option value="3">Option 3</m-option>
-          </div>
-        `);
-
-        const manager = new OptionListManager(
-          container,
-          "m-option",
-          "single-select",
-          { dom: "light" },
-        );
-
-        const option1 = container.querySelector<MOption>(
-          'm-option[value="1"]',
-        )!;
-
-        manager.focusFirst();
-
-        expect(manager.focusedElement).to.equal(option1);
-        expect(option1.focused).to.equal(true);
-      });
-
-      it("should do nothing when no options exist", async () => {
-        const container = await fixture<HTMLElement>(html`<div></div>`);
-
-        const manager = new OptionListManager(
-          container,
-          "m-option",
-          "single-select",
-          { dom: "light" },
-        );
-
-        manager.focusFirst();
-
-        expect(manager.focusedElement).to.equal(null);
-      });
-    });
-
-    // Suite registration groups independent tests, not runtime logic.
-    // oxlint-disable-next-line max-lines-per-function
-    describe("focusLast method", () => {
-      it("should focus the last option", async () => {
-        const container = await fixture<HTMLElement>(html`
-          <div>
-            <m-option value="1">Option 1</m-option>
-            <m-option value="2">Option 2</m-option>
-            <m-option value="3">Option 3</m-option>
-          </div>
-        `);
-
-        const manager = new OptionListManager(
-          container,
-          "m-option",
-          "single-select",
-          { dom: "light" },
-        );
-
-        const option3 = container.querySelector<MOption>(
-          'm-option[value="3"]',
-        )!;
-
-        manager.focusLast();
-
-        expect(manager.focusedElement).to.equal(option3);
-        expect(option3.focused).to.equal(true);
-      });
-
-      it("should do nothing when no options exist", async () => {
-        const container = await fixture<HTMLElement>(html`<div></div>`);
-
-        const manager = new OptionListManager(
-          container,
-          "m-option",
-          "single-select",
-          { dom: "light" },
-        );
-
-        manager.focusLast();
-
-        expect(manager.focusedElement).to.equal(null);
-      });
-    });
-
-    // Suite registration groups independent tests, not runtime logic.
-    // oxlint-disable-next-line max-lines-per-function
-    describe("focusNext method", () => {
-      it("should focus the next option in sequence", async () => {
-        const container = await fixture<HTMLElement>(html`
-          <div>
-            <m-option value="1">Option 1</m-option>
-            <m-option value="2">Option 2</m-option>
-            <m-option value="3">Option 3</m-option>
-          </div>
-        `);
-
-        const manager = new OptionListManager(
-          container,
-          "m-option",
-          "single-select",
-          { dom: "light" },
-        );
-
-        const option1 = container.querySelector<MOption>(
-          'm-option[value="1"]',
-        )!;
-        const option2 = container.querySelector<MOption>(
-          'm-option[value="2"]',
-        )!;
-
-        manager.focus(option1);
-        manager.focusNext();
-
-        expect(manager.focusedElement).to.equal(option2);
-        expect(option2.focused).to.equal(true);
-        expect(option1.hasAttribute("focused")).to.equal(false);
-      });
-
-      it("should wrap to first option when at end", async () => {
-        const container = await fixture<HTMLElement>(html`
-          <div>
-            <m-option value="1">Option 1</m-option>
-            <m-option value="2">Option 2</m-option>
-            <m-option value="3">Option 3</m-option>
-          </div>
-        `);
-
-        const manager = new OptionListManager(
-          container,
-          "m-option",
-          "single-select",
-          { dom: "light" },
-        );
-
-        const option1 = container.querySelector<MOption>(
-          'm-option[value="1"]',
-        )!;
-        const option3 = container.querySelector<MOption>(
-          'm-option[value="3"]',
-        )!;
-
-        manager.focus(option3);
-        manager.focusNext();
-
-        expect(manager.focusedElement).to.equal(option1);
-        expect(option1.focused).to.equal(true);
-        expect(option3.hasAttribute("focused")).to.equal(false);
-      });
-
-      it("should focus first option when nothing is focused", async () => {
-        const container = await fixture<HTMLElement>(html`
-          <div>
-            <m-option value="1">Option 1</m-option>
-            <m-option value="2">Option 2</m-option>
-          </div>
-        `);
-
-        const manager = new OptionListManager(
-          container,
-          "m-option",
-          "single-select",
-          { dom: "light" },
-        );
-
-        const option1 = container.querySelector<MOption>(
-          'm-option[value="1"]',
-        )!;
-
-        manager.focusNext();
-
-        expect(manager.focusedElement).to.equal(option1);
-        expect(option1.focused).to.equal(true);
-      });
-    });
-
-    // Suite registration groups independent tests, not runtime logic.
-    // oxlint-disable-next-line max-lines-per-function
-    describe("focusPrev method", () => {
-      it("should focus the previous option in sequence", async () => {
-        const container = await fixture<HTMLElement>(html`
-          <div>
-            <m-option value="1">Option 1</m-option>
-            <m-option value="2">Option 2</m-option>
-            <m-option value="3">Option 3</m-option>
-          </div>
-        `);
-
-        const manager = new OptionListManager(
-          container,
-          "m-option",
-          "single-select",
-          { dom: "light" },
-        );
-
-        const option2 = container.querySelector<MOption>(
-          'm-option[value="2"]',
-        )!;
-        const option3 = container.querySelector<MOption>(
-          'm-option[value="3"]',
-        )!;
-
-        manager.focus(option3);
-        manager.focusPrev();
-
-        expect(manager.focusedElement).to.equal(option2);
-        expect(option2.focused).to.equal(true);
-        expect(option3.hasAttribute("focused")).to.equal(false);
-      });
-
-      it("should wrap to last option when at beginning", async () => {
-        const container = await fixture<HTMLElement>(html`
-          <div>
-            <m-option value="1">Option 1</m-option>
-            <m-option value="2">Option 2</m-option>
-            <m-option value="3">Option 3</m-option>
-          </div>
-        `);
-
-        const manager = new OptionListManager(
-          container,
-          "m-option",
-          "single-select",
-          { dom: "light" },
-        );
-
-        const option1 = container.querySelector<MOption>(
-          'm-option[value="1"]',
-        )!;
-        const option3 = container.querySelector<MOption>(
-          'm-option[value="3"]',
-        )!;
-
-        manager.focus(option1);
-        manager.focusPrev();
-
-        expect(manager.focusedElement).to.equal(option3);
-        expect(option3.focused).to.equal(true);
-        expect(option1.hasAttribute("focused")).to.equal(false);
-      });
-
-      it("should focus last option when nothing is focused", async () => {
-        const container = await fixture<HTMLElement>(html`
-          <div>
-            <m-option value="1">Option 1</m-option>
-            <m-option value="2">Option 2</m-option>
-          </div>
-        `);
-
-        const manager = new OptionListManager(
-          container,
-          "m-option",
-          "single-select",
-          { dom: "light" },
-        );
-
-        const option2 = container.querySelector<MOption>(
-          'm-option[value="2"]',
-        )!;
-
-        manager.focusPrev();
-
-        expect(manager.focusedElement).to.equal(option2);
-        expect(option2.focused).to.equal(true);
-      });
-    });
-
-    // Suite registration groups independent tests, not runtime logic.
-    // oxlint-disable-next-line max-lines-per-function
-    describe("focusBlur method", () => {
-      it("should remove focus from focused element", async () => {
-        const container = await fixture<HTMLElement>(html`
-          <div>
-            <m-option value="1">Option 1</m-option>
-            <m-option value="2">Option 2</m-option>
-          </div>
-        `);
-
-        const manager = new OptionListManager(
-          container,
-          "m-option",
-          "single-select",
-          { dom: "light" },
-        );
-
-        const option1 = container.querySelector<MOption>(
-          'm-option[value="1"]',
-        )!;
-
-        manager.focus(option1);
-        expect(manager.focusedElement).to.equal(option1);
-        expect(option1.focused).to.equal(true);
-
-        manager.focusBlur();
-
-        expect(manager.focusedElement).to.equal(null);
-        expect(option1.hasAttribute("focused")).to.equal(false);
-      });
-
-      it("should do nothing when no element is focused", async () => {
-        const container = await fixture<HTMLElement>(html`
-          <div>
-            <m-option value="1">Option 1</m-option>
-          </div>
-        `);
-
-        const manager = new OptionListManager(
-          container,
-          "m-option",
-          "single-select",
-          { dom: "light" },
-        );
-
-        expect(manager.focusedElement).to.equal(null);
-
-        manager.focusBlur();
-
-        expect(manager.focusedElement).to.equal(null);
-      });
-    });
-
-    // Suite registration groups independent tests, not runtime logic.
-    // oxlint-disable-next-line max-lines-per-function
-    describe("focus navigation integration", () => {
-      it("should handle multiple sequential focus changes", async () => {
-        const container = await fixture<HTMLElement>(html`
-          <div>
-            <m-option value="1">Option 1</m-option>
-            <m-option value="2">Option 2</m-option>
-            <m-option value="3">Option 3</m-option>
-          </div>
-        `);
-
-        const manager = new OptionListManager(
-          container,
-          "m-option",
-          "single-select",
-          { dom: "light" },
-        );
-
-        const option1 = container.querySelector<MOption>(
-          'm-option[value="1"]',
-        )!;
-        const option2 = container.querySelector<MOption>(
-          'm-option[value="2"]',
-        )!;
-        const option3 = container.querySelector<MOption>(
-          'm-option[value="3"]',
-        )!;
-
-        manager.focusFirst();
-        expect(manager.focusedElement).to.equal(option1);
-
-        manager.focusNext();
-        expect(manager.focusedElement).to.equal(option2);
-
-        manager.focusNext();
-        expect(manager.focusedElement).to.equal(option3);
-
-        manager.focusPrev();
-        expect(manager.focusedElement).to.equal(option2);
-
-        manager.focusLast();
-        expect(manager.focusedElement).to.equal(option3);
-
-        manager.focusBlur();
-        expect(manager.focusedElement).to.equal(null);
-      });
-
-      it("should handle focus with single option list", async () => {
-        const container = await fixture<HTMLElement>(html`
-          <div>
-            <m-option value="1">Only Option</m-option>
-          </div>
-        `);
-
-        const manager = new OptionListManager(
-          container,
-          "m-option",
-          "single-select",
-          { dom: "light" },
-        );
-
-        const option1 = container.querySelector<MOption>(
-          'm-option[value="1"]',
-        )!;
-
-        manager.focusFirst();
-        expect(manager.focusedElement).to.equal(option1);
-
-        manager.focusNext();
-        expect(manager.focusedElement).to.equal(option1);
-
-        manager.focusPrev();
-        expect(manager.focusedElement).to.equal(option1);
-
-        manager.focusLast();
-        expect(manager.focusedElement).to.equal(option1);
-      });
-
-      it("should maintain only one focused element at a time", async () => {
-        const container = await fixture<HTMLElement>(html`
-          <div>
-            <m-option value="1">Option 1</m-option>
-            <m-option value="2">Option 2</m-option>
-            <m-option value="3">Option 3</m-option>
-          </div>
-        `);
-
-        const manager = new OptionListManager(
-          container,
-          "m-option",
-          "single-select",
-          { dom: "light" },
-        );
-
-        manager.focusFirst();
-        manager.focusNext();
-
-        const options = manager.options as MOption[];
-        const focusedOptions = options.filter((opt) => opt.focused);
-
-        expect(focusedOptions).to.have.lengthOf(1);
-      });
-
-      it("should work with dynamically added options", async () => {
-        const container = await fixture<HTMLElement>(html`
-          <div>
-            <m-option value="1">Option 1</m-option>
-          </div>
-        `);
-
-        const manager = new OptionListManager(
-          container,
-          "m-option",
-          "single-select",
-          { dom: "light" },
-        );
-
-        manager.focusFirst();
-        expect(manager.options).to.have.lengthOf(1);
-
-        // Add new option
-        const newOption = document.createElement("m-option") as MOption;
-        newOption.value = "2";
-        newOption.textContent = "Option 2";
-        container.appendChild(newOption);
-
-        await newOption.updateComplete;
-
-        expect(manager.options).to.have.lengthOf(2);
-        manager.focusNext();
-        expect(manager.focusedElement).to.equal(newOption);
+    it("reports a toggle SelectionResult to the callback", async () => {
+      const { manager, options, selections } = await setup("multiple");
+      options[0].selected = true;
+      manager.focus(options[1]);
+      manager.select(options[2]);
+
+      expect(selections[0]).to.deep.equal({
+        itemToSelect: options[2],
+        itemsToDeselect: [],
+        shouldToggle: true,
+        newFocusTarget: options[1],
       });
     });
   });
 
   // Suite registration groups independent tests, not runtime logic.
   // oxlint-disable-next-line max-lines-per-function
-  describe("Selection Management", () => {
-    // Suite registration groups independent tests, not runtime logic.
-    // oxlint-disable-next-line max-lines-per-function
-    describe("Option accessor getters", () => {
-      // Suite registration groups independent tests, not runtime logic.
-      // oxlint-disable-next-line max-lines-per-function
-      describe("firstOption getter", () => {
-        it("should return first option when options exist", async () => {
-          const container = await fixture<HTMLElement>(html`
-            <div>
-              <m-option value="1">Option 1</m-option>
-              <m-option value="2">Option 2</m-option>
-              <m-option value="3">Option 3</m-option>
-            </div>
-          `);
+  describe("select helpers", () => {
+    it("selectFocused selects the focused option, or nothing", async () => {
+      const { manager, options, selections } = await setup("single-select");
+      manager.selectFocused();
+      expect(selections).to.deep.equal([]);
 
-          const manager = new OptionListManager(
-            container,
-            "m-option",
-            "single-select",
-            { dom: "light" },
-          );
-
-          const option1 = container.querySelector<MOption>(
-            'm-option[value="1"]',
-          )!;
-          expect(manager.firstOption).to.equal(option1);
-        });
-
-        it("should return null when no options exist", async () => {
-          const container = await fixture<HTMLElement>(html`<div></div>`);
-
-          const manager = new OptionListManager(
-            container,
-            "m-option",
-            "single-select",
-            { dom: "light" },
-          );
-
-          expect(manager.firstOption).to.equal(null);
-        });
-      });
-
-      // Suite registration groups independent tests, not runtime logic.
-      // oxlint-disable-next-line max-lines-per-function
-      describe("lastOption getter", () => {
-        it("should return last option when options exist", async () => {
-          const container = await fixture<HTMLElement>(html`
-            <div>
-              <m-option value="1">Option 1</m-option>
-              <m-option value="2">Option 2</m-option>
-              <m-option value="3">Option 3</m-option>
-            </div>
-          `);
-
-          const manager = new OptionListManager(
-            container,
-            "m-option",
-            "single-select",
-            { dom: "light" },
-          );
-
-          const option3 = container.querySelector<MOption>(
-            'm-option[value="3"]',
-          )!;
-          expect(manager.lastOption).to.equal(option3);
-        });
-
-        it("should return null when no options exist", async () => {
-          const container = await fixture<HTMLElement>(html`<div></div>`);
-
-          const manager = new OptionListManager(
-            container,
-            "m-option",
-            "single-select",
-            { dom: "light" },
-          );
-
-          expect(manager.lastOption).to.equal(null);
-        });
-      });
-
-      // Suite registration groups independent tests, not runtime logic.
-      // oxlint-disable-next-line max-lines-per-function
-      describe("nextOption getter", () => {
-        it("should return first option when no element is focused", async () => {
-          const container = await fixture<HTMLElement>(html`
-            <div>
-              <m-option value="1">Option 1</m-option>
-              <m-option value="2">Option 2</m-option>
-            </div>
-          `);
-
-          const manager = new OptionListManager(
-            container,
-            "m-option",
-            "single-select",
-            { dom: "light" },
-          );
-
-          expect(manager.nextOption).to.equal(manager.firstOption);
-        });
-
-        it("should return next option in sequence", async () => {
-          const container = await fixture<HTMLElement>(html`
-            <div>
-              <m-option value="1">Option 1</m-option>
-              <m-option value="2">Option 2</m-option>
-              <m-option value="3">Option 3</m-option>
-            </div>
-          `);
-
-          const manager = new OptionListManager(
-            container,
-            "m-option",
-            "single-select",
-            { dom: "light" },
-          );
-
-          const option1 = container.querySelector<MOption>(
-            'm-option[value="1"]',
-          )!;
-          const option2 = container.querySelector<MOption>(
-            'm-option[value="2"]',
-          )!;
-
-          manager.focusedElement = option1;
-
-          expect(manager.nextOption).to.equal(option2);
-        });
-
-        it("should wrap to first option when at the end", async () => {
-          const container = await fixture<HTMLElement>(html`
-            <div>
-              <m-option value="1">Option 1</m-option>
-              <m-option value="2">Option 2</m-option>
-              <m-option value="3">Option 3</m-option>
-            </div>
-          `);
-
-          const manager = new OptionListManager(
-            container,
-            "m-option",
-            "single-select",
-            { dom: "light" },
-          );
-
-          const option1 = container.querySelector<MOption>(
-            'm-option[value="1"]',
-          )!;
-          const option3 = container.querySelector<MOption>(
-            'm-option[value="3"]',
-          )!;
-
-          manager.focusedElement = option3;
-
-          expect(manager.nextOption).to.equal(option1);
-        });
-      });
-
-      // Suite registration groups independent tests, not runtime logic.
-      // oxlint-disable-next-line max-lines-per-function
-      describe("previousOption getter", () => {
-        it("should return last option when no element is focused", async () => {
-          const container = await fixture<HTMLElement>(html`
-            <div>
-              <m-option value="1">Option 1</m-option>
-              <m-option value="2">Option 2</m-option>
-            </div>
-          `);
-
-          const manager = new OptionListManager(
-            container,
-            "m-option",
-            "single-select",
-            { dom: "light" },
-          );
-
-          expect(manager.previousOption).to.equal(manager.lastOption);
-        });
-
-        it("should return previous option in sequence", async () => {
-          const container = await fixture<HTMLElement>(html`
-            <div>
-              <m-option value="1">Option 1</m-option>
-              <m-option value="2">Option 2</m-option>
-              <m-option value="3">Option 3</m-option>
-            </div>
-          `);
-
-          const manager = new OptionListManager(
-            container,
-            "m-option",
-            "single-select",
-            { dom: "light" },
-          );
-
-          const option2 = container.querySelector<MOption>(
-            'm-option[value="2"]',
-          )!;
-          const option3 = container.querySelector<MOption>(
-            'm-option[value="3"]',
-          )!;
-
-          manager.focusedElement = option3;
-
-          expect(manager.previousOption).to.equal(option2);
-        });
-
-        it("should wrap to last option when at the beginning", async () => {
-          const container = await fixture<HTMLElement>(html`
-            <div>
-              <m-option value="1">Option 1</m-option>
-              <m-option value="2">Option 2</m-option>
-              <m-option value="3">Option 3</m-option>
-            </div>
-          `);
-
-          const manager = new OptionListManager(
-            container,
-            "m-option",
-            "single-select",
-            { dom: "light" },
-          );
-
-          const option1 = container.querySelector<MOption>(
-            'm-option[value="1"]',
-          )!;
-          const option3 = container.querySelector<MOption>(
-            'm-option[value="3"]',
-          )!;
-
-          manager.focusedElement = option1;
-
-          expect(manager.previousOption).to.equal(option3);
-        });
-      });
+      manager.focus(options[1]);
+      manager.selectFocused();
+      expect(selected(options)).to.deep.equal([false, true, false]);
     });
 
-    // Suite registration groups independent tests, not runtime logic.
-    // oxlint-disable-next-line max-lines-per-function
-    describe("select method - single mode", () => {
-      it("should select an unselected option", async () => {
-        const container = await fixture<HTMLElement>(html`
-          <div>
-            <m-option value="1">Option 1</m-option>
-            <m-option value="2">Option 2</m-option>
-          </div>
-        `);
-
-        const manager = new OptionListManager(
-          container,
-          "m-option",
-          "single-select",
-          { dom: "light" },
-        );
-
-        const option1 = container.querySelector<MOption>(
-          'm-option[value="1"]',
-        )!;
-
-        manager.select(option1);
-
-        expect(option1.selected).to.equal(true);
-        expect(manager.focusedElement).to.equal(option1);
-      });
-
-      it("should deselect other options when selecting in single mode", async () => {
-        const container = await fixture<HTMLElement>(html`
-          <div>
-            <m-option value="1" selected>Option 1</m-option>
-            <m-option value="2">Option 2</m-option>
-            <m-option value="3">Option 3</m-option>
-          </div>
-        `);
-
-        const manager = new OptionListManager(
-          container,
-          "m-option",
-          "single-select",
-          { dom: "light" },
-        );
-
-        const option1 = container.querySelector<MOption>(
-          'm-option[value="1"]',
-        )!;
-        const option2 = container.querySelector<MOption>(
-          'm-option[value="2"]',
-        )!;
-
-        expect(option1.selected).to.equal(true);
-
-        manager.select(option2);
-
-        expect(option1.selected).to.equal(false);
-        expect(option2.selected).to.equal(true);
-      });
-
-      it("should keep option selected when selecting already selected option", async () => {
-        const container = await fixture<HTMLElement>(html`
-          <div>
-            <m-option value="1" selected>Option 1</m-option>
-            <m-option value="2">Option 2</m-option>
-          </div>
-        `);
-
-        const manager = new OptionListManager(
-          container,
-          "m-option",
-          "single-select",
-          { dom: "light" },
-        );
-
-        const option1 = container.querySelector<MOption>(
-          'm-option[value="1"]',
-        )!;
-
-        expect(option1.selected).to.equal(true);
-
-        manager.select(option1);
-
-        expect(option1.selected).to.equal(true);
-      });
-
-      it("should do nothing when passed null", async () => {
-        const container = await fixture<HTMLElement>(html`
-          <div>
-            <m-option value="1">Option 1</m-option>
-          </div>
-        `);
-
-        const manager = new OptionListManager(
-          container,
-          "m-option",
-          "single-select",
-          { dom: "light" },
-        );
-
-        manager.select(null as any);
-
-        expect(manager.selectedOptions).to.have.lengthOf(0);
-      });
-
-      it("should move focus to selected option", async () => {
-        const container = await fixture<HTMLElement>(html`
-          <div>
-            <m-option value="1">Option 1</m-option>
-            <m-option value="2">Option 2</m-option>
-          </div>
-        `);
-
-        const manager = new OptionListManager(
-          container,
-          "m-option",
-          "single-select",
-          { dom: "light" },
-        );
-
-        const option1 = container.querySelector<MOption>(
-          'm-option[value="1"]',
-        )!;
-        const option2 = container.querySelector<MOption>(
-          'm-option[value="2"]',
-        )!;
-
-        manager.focus(option1);
-        manager.select(option2);
-
-        expect(manager.focusedElement).to.equal(option2);
-        expect(option2.selected).to.equal(true);
-      });
+    it("selectFocused toggles in multiple mode", async () => {
+      const { manager, options } = await setup("multiple");
+      manager.focus(options[1]);
+      manager.selectFocused();
+      expect(options[1].selected).to.equal(true);
+      manager.selectFocused();
+      expect(options[1].selected).to.equal(false);
     });
 
-    // Suite registration groups independent tests, not runtime logic.
-    // oxlint-disable-next-line max-lines-per-function
-    describe("select method - multiple mode", () => {
-      it("should toggle selection on an option", async () => {
-        const container = await fixture<HTMLElement>(html`
-          <div>
-            <m-option value="1">Option 1</m-option>
-            <m-option value="2">Option 2</m-option>
-          </div>
-        `);
-
-        const manager = new OptionListManager(
-          container,
-          "m-option",
-          "multiple",
-          { dom: "light" },
-        );
-
-        const option1 = container.querySelector<MOption>(
-          'm-option[value="1"]',
-        )!;
-
-        expect(option1.selected).to.equal(false);
-
-        manager.select(option1);
-        expect(option1.selected).to.equal(true);
-
-        manager.select(option1);
-        expect(option1.selected).to.equal(false);
-      });
-
-      it("should allow multiple options to be selected", async () => {
-        const container = await fixture<HTMLElement>(html`
-          <div>
-            <m-option value="1">Option 1</m-option>
-            <m-option value="2">Option 2</m-option>
-            <m-option value="3">Option 3</m-option>
-          </div>
-        `);
-
-        const manager = new OptionListManager(
-          container,
-          "m-option",
-          "multiple",
-          { dom: "light" },
-        );
-
-        const option1 = container.querySelector<MOption>(
-          'm-option[value="1"]',
-        )!;
-        const option2 = container.querySelector<MOption>(
-          'm-option[value="2"]',
-        )!;
-        const option3 = container.querySelector<MOption>(
-          'm-option[value="3"]',
-        )!;
-
-        manager.select(option1);
-        manager.select(option2);
-        manager.select(option3);
-
-        expect(option1.selected).to.equal(true);
-        expect(option2.selected).to.equal(true);
-        expect(option3.selected).to.equal(true);
-        expect(manager.selectedOptions).to.have.lengthOf(3);
-      });
-
-      it("should not deselect other options in multiple mode", async () => {
-        const container = await fixture<HTMLElement>(html`
-          <div>
-            <m-option value="1" selected>Option 1</m-option>
-            <m-option value="2">Option 2</m-option>
-          </div>
-        `);
-
-        const manager = new OptionListManager(
-          container,
-          "m-option",
-          "multiple",
-          { dom: "light" },
-        );
-
-        const option1 = container.querySelector<MOption>(
-          'm-option[value="1"]',
-        )!;
-        const option2 = container.querySelector<MOption>(
-          'm-option[value="2"]',
-        )!;
-
-        expect(option1.selected).to.equal(true);
-
-        manager.select(option2);
-
-        expect(option1.selected).to.equal(true);
-        expect(option2.selected).to.equal(true);
-      });
-
-      it("should maintain focus when toggling selection", async () => {
-        const container = await fixture<HTMLElement>(html`
-          <div>
-            <m-option value="1">Option 1</m-option>
-            <m-option value="2">Option 2</m-option>
-          </div>
-        `);
-
-        const manager = new OptionListManager(
-          container,
-          "m-option",
-          "multiple",
-          { dom: "light" },
-        );
-
-        const option1 = container.querySelector<MOption>(
-          'm-option[value="1"]',
-        )!;
-        const option2 = container.querySelector<MOption>(
-          'm-option[value="2"]',
-        )!;
-
-        manager.focus(option1);
-        manager.select(option2);
-
-        expect(manager.focusedElement).to.equal(option1);
-      });
+    it("selectFirst/selectLast select the ends", async () => {
+      const { manager, options } = await setup("single-select");
+      manager.selectLast();
+      expect(selected(options)).to.deep.equal([false, false, true]);
+      manager.selectFirst();
+      expect(selected(options)).to.deep.equal([true, false, false]);
     });
 
-    // Suite registration groups independent tests, not runtime logic.
-    // oxlint-disable-next-line max-lines-per-function
-    describe("selectFocused method", () => {
-      it("should select the currently focused option", async () => {
-        const container = await fixture<HTMLElement>(html`
-          <div>
-            <m-option value="1">Option 1</m-option>
-            <m-option value="2">Option 2</m-option>
-          </div>
-        `);
-
-        const manager = new OptionListManager(
-          container,
-          "m-option",
-          "single-select",
-          { dom: "light" },
-        );
-
-        const option2 = container.querySelector<MOption>(
-          'm-option[value="2"]',
-        )!;
-
-        manager.focus(option2);
-        manager.selectFocused();
-
-        expect(option2.selected).to.equal(true);
-      });
-
-      it("should do nothing when no option is focused", async () => {
-        const container = await fixture<HTMLElement>(html`
-          <div>
-            <m-option value="1">Option 1</m-option>
-          </div>
-        `);
-
-        const manager = new OptionListManager(
-          container,
-          "m-option",
-          "single-select",
-          { dom: "light" },
-        );
-
-        manager.selectFocused();
-
-        expect(manager.selectedOptions).to.have.lengthOf(0);
-      });
-
-      it("should toggle selection in multiple mode", async () => {
-        const container = await fixture<HTMLElement>(html`
-          <div>
-            <m-option value="1">Option 1</m-option>
-            <m-option value="2">Option 2</m-option>
-          </div>
-        `);
-
-        const manager = new OptionListManager(
-          container,
-          "m-option",
-          "multiple",
-          { dom: "light" },
-        );
-
-        const option1 = container.querySelector<MOption>(
-          'm-option[value="1"]',
-        )!;
-
-        manager.focus(option1);
-        manager.selectFocused();
-        expect(option1.selected).to.equal(true);
-
-        manager.selectFocused();
-        expect(option1.selected).to.equal(false);
-      });
+    it("selectNext/selectPrev move relative to focus", async () => {
+      const { manager, options } = await setup("single-select");
+      manager.focus(options[1]);
+      manager.selectNext();
+      expect(selected(options)).to.deep.equal([false, false, true]);
+      manager.selectPrev();
+      expect(selected(options)).to.deep.equal([false, true, false]);
+      expect(manager.focusedElement).to.equal(options[1]);
     });
 
-    // Suite registration groups independent tests, not runtime logic.
-    // oxlint-disable-next-line max-lines-per-function
-    describe("selectFirst method", () => {
-      it("should select the first option", async () => {
-        const container = await fixture<HTMLElement>(html`
-          <div>
-            <m-option value="1">Option 1</m-option>
-            <m-option value="2">Option 2</m-option>
-            <m-option value="3">Option 3</m-option>
-          </div>
-        `);
-
-        const manager = new OptionListManager(
-          container,
-          "m-option",
-          "single-select",
-          { dom: "light" },
-        );
-
-        const option1 = container.querySelector<MOption>(
-          'm-option[value="1"]',
-        )!;
-
-        manager.selectFirst();
-
-        expect(option1.selected).to.equal(true);
-      });
-
-      it("should do nothing when no options exist", async () => {
-        const container = await fixture<HTMLElement>(html`<div></div>`);
-
-        const manager = new OptionListManager(
-          container,
-          "m-option",
-          "single-select",
-          { dom: "light" },
-        );
-
-        manager.selectFirst();
-
-        expect(manager.selectedOptions).to.have.lengthOf(0);
-      });
-    });
-
-    // Suite registration groups independent tests, not runtime logic.
-    // oxlint-disable-next-line max-lines-per-function
-    describe("selectLast method", () => {
-      it("should select the last option", async () => {
-        const container = await fixture<HTMLElement>(html`
-          <div>
-            <m-option value="1">Option 1</m-option>
-            <m-option value="2">Option 2</m-option>
-            <m-option value="3">Option 3</m-option>
-          </div>
-        `);
-
-        const manager = new OptionListManager(
-          container,
-          "m-option",
-          "single-select",
-          { dom: "light" },
-        );
-
-        const option3 = container.querySelector<MOption>(
-          'm-option[value="3"]',
-        )!;
-
-        manager.selectLast();
-
-        expect(option3.selected).to.equal(true);
-      });
-
-      it("should do nothing when no options exist", async () => {
-        const container = await fixture<HTMLElement>(html`<div></div>`);
-
-        const manager = new OptionListManager(
-          container,
-          "m-option",
-          "single-select",
-          { dom: "light" },
-        );
-
-        manager.selectLast();
-
-        expect(manager.selectedOptions).to.have.lengthOf(0);
-      });
-    });
-
-    // Suite registration groups independent tests, not runtime logic.
-    // oxlint-disable-next-line max-lines-per-function
-    describe("selectNext method", () => {
-      it("should select the next option relative to focused element", async () => {
-        const container = await fixture<HTMLElement>(html`
-          <div>
-            <m-option value="1">Option 1</m-option>
-            <m-option value="2">Option 2</m-option>
-            <m-option value="3">Option 3</m-option>
-          </div>
-        `);
-
-        const manager = new OptionListManager(
-          container,
-          "m-option",
-          "single-select",
-          { dom: "light" },
-        );
-
-        const option1 = container.querySelector<MOption>(
-          'm-option[value="1"]',
-        )!;
-        const option2 = container.querySelector<MOption>(
-          'm-option[value="2"]',
-        )!;
-
-        manager.focus(option1);
-        manager.selectNext();
-
-        expect(option2.selected).to.equal(true);
-      });
-
-      it("should do nothing when no options exist", async () => {
-        const container = await fixture<HTMLElement>(html`<div></div>`);
-
-        const manager = new OptionListManager(
-          container,
-          "m-option",
-          "single-select",
-          { dom: "light" },
-        );
-
-        manager.selectNext();
-
-        expect(manager.selectedOptions).to.have.lengthOf(0);
-      });
-    });
-
-    // Suite registration groups independent tests, not runtime logic.
-    // oxlint-disable-next-line max-lines-per-function
-    describe("selectPrev method", () => {
-      it("should select the previous option relative to focused element", async () => {
-        const container = await fixture<HTMLElement>(html`
-          <div>
-            <m-option value="1">Option 1</m-option>
-            <m-option value="2">Option 2</m-option>
-            <m-option value="3">Option 3</m-option>
-          </div>
-        `);
-
-        const manager = new OptionListManager(
-          container,
-          "m-option",
-          "single-select",
-          { dom: "light" },
-        );
-
-        const option2 = container.querySelector<MOption>(
-          'm-option[value="2"]',
-        )!;
-        const option3 = container.querySelector<MOption>(
-          'm-option[value="3"]',
-        )!;
-
-        manager.focus(option3);
-        manager.selectPrev();
-
-        expect(option2.selected).to.equal(true);
-      });
-
-      it("should do nothing when no options exist", async () => {
-        const container = await fixture<HTMLElement>(html`<div></div>`);
-
-        const manager = new OptionListManager(
-          container,
-          "m-option",
-          "single-select",
-          { dom: "light" },
-        );
-
-        manager.selectPrev();
-
-        expect(manager.selectedOptions).to.have.lengthOf(0);
-      });
-    });
-
-    // Suite registration groups independent tests, not runtime logic.
-    // oxlint-disable-next-line max-lines-per-function
-    describe("createSelectionResultSingle method", () => {
-      it("should create result with items to deselect", async () => {
-        const container = await fixture<HTMLElement>(html`
-          <div>
-            <m-option value="1" selected>Option 1</m-option>
-            <m-option value="2">Option 2</m-option>
-          </div>
-        `);
-
-        const manager = new OptionListManager(
-          container,
-          "m-option",
-          "single-select",
-          { dom: "light" },
-        );
-
-        const option1 = container.querySelector<MOption>(
-          'm-option[value="1"]',
-        )!;
-        const option2 = container.querySelector<MOption>(
-          'm-option[value="2"]',
-        )!;
-
-        const result = manager.createSelectionResultSingle(option2);
-
-        expect(result.itemToSelect).to.equal(option2);
-        expect(result.itemsToDeselect).to.include(option1);
-        expect(result.shouldToggle).to.equal(false);
-        expect(result.newFocusTarget).to.equal(option2);
-      });
-
-      it("should not include target option in items to deselect", async () => {
-        const container = await fixture<HTMLElement>(html`
-          <div>
-            <m-option value="1" selected>Option 1</m-option>
-            <m-option value="2">Option 2</m-option>
-          </div>
-        `);
-
-        const manager = new OptionListManager(
-          container,
-          "m-option",
-          "single-select",
-          { dom: "light" },
-        );
-
-        const option1 = container.querySelector<MOption>(
-          'm-option[value="1"]',
-        )!;
-
-        const result = manager.createSelectionResultSingle(option1);
-
-        expect(result.itemsToDeselect).to.not.include(option1);
-      });
-    });
-
-    // Suite registration groups independent tests, not runtime logic.
-    // oxlint-disable-next-line max-lines-per-function
-    describe("createSelectionResultMultiple method", () => {
-      it("should create result with toggle behavior", async () => {
-        const container = await fixture<HTMLElement>(html`
-          <div>
-            <m-option value="1">Option 1</m-option>
-            <m-option value="2">Option 2</m-option>
-          </div>
-        `);
-
-        const manager = new OptionListManager(
-          container,
-          "m-option",
-          "multiple",
-          { dom: "light" },
-        );
-
-        const option1 = container.querySelector<MOption>(
-          'm-option[value="1"]',
-        )!;
-        const option2 = container.querySelector<MOption>(
-          'm-option[value="2"]',
-        )!;
-
-        manager.focus(option2);
-
-        const result = manager.createSelectionResultMultiple(option1);
-
-        expect(result.itemToSelect).to.equal(option1);
-        expect(result.itemsToDeselect).to.have.lengthOf(0);
-        expect(result.shouldToggle).to.equal(true);
-        expect(result.newFocusTarget).to.equal(option2);
-      });
-
-      it("should preserve focused element", async () => {
-        const container = await fixture<HTMLElement>(html`
-          <div>
-            <m-option value="1">Option 1</m-option>
-            <m-option value="2">Option 2</m-option>
-          </div>
-        `);
-
-        const manager = new OptionListManager(
-          container,
-          "m-option",
-          "multiple",
-          { dom: "light" },
-        );
-
-        const option1 = container.querySelector<MOption>(
-          'm-option[value="1"]',
-        )!;
-        const option2 = container.querySelector<MOption>(
-          'm-option[value="2"]',
-        )!;
-
-        manager.focus(option1);
-
-        const result = manager.createSelectionResultMultiple(option2);
-
-        expect(result.newFocusTarget).to.equal(option1);
-      });
-    });
-
-    // Suite registration groups independent tests, not runtime logic.
-    // oxlint-disable-next-line max-lines-per-function
-    describe("selection integration tests", () => {
-      it("should handle rebuilding from multiple to single mode", async () => {
-        const container = await fixture<HTMLElement>(html`
-          <div>
-            <m-option value="1">Option 1</m-option>
-            <m-option value="2">Option 2</m-option>
-            <m-option value="3">Option 3</m-option>
-          </div>
-        `);
-
-        const manager = new OptionListManager(
-          container,
-          "m-option",
-          "multiple",
-          { dom: "light" },
-        );
-
-        const option1 = container.querySelector<MOption>(
-          'm-option[value="1"]',
-        )!;
-        const option2 = container.querySelector<MOption>(
-          'm-option[value="2"]',
-        )!;
-        const option3 = container.querySelector<MOption>(
-          'm-option[value="3"]',
-        )!;
-
-        manager.select(option1);
-        manager.select(option2);
-
-        expect(manager.selectedOptions).to.have.lengthOf(2);
-
-        // Mode is constructor configuration; consumers rebuild the manager.
-        const singleManager = new OptionListManager(
-          container,
-          "m-option",
-          "single-select",
-          { dom: "light" },
-        );
-        singleManager.select(option3);
-
-        expect(option1.selected).to.equal(false);
-        expect(option2.selected).to.equal(false);
-        expect(option3.selected).to.equal(true);
-      });
-
-      it("should coordinate focus and selection", async () => {
-        const container = await fixture<HTMLElement>(html`
-          <div>
-            <m-option value="1">Option 1</m-option>
-            <m-option value="2">Option 2</m-option>
-            <m-option value="3">Option 3</m-option>
-          </div>
-        `);
-
-        const manager = new OptionListManager(
-          container,
-          "m-option",
-          "single-select",
-          { dom: "light" },
-        );
-
-        const option1 = container.querySelector<MOption>(
-          'm-option[value="1"]',
-        )!;
-        const option2 = container.querySelector<MOption>(
-          'm-option[value="2"]',
-        )!;
-
-        manager.focusFirst();
-        expect(manager.focusedElement).to.equal(option1);
-
-        manager.focusNext();
-        expect(manager.focusedElement).to.equal(option2);
-
-        manager.selectFocused();
-        expect(option2.selected).to.equal(true);
-      });
-
-      it("should work with complex selection scenarios", async () => {
-        const container = await fixture<HTMLElement>(html`
-          <div>
-            <m-option value="1">Option 1</m-option>
-            <m-option value="2">Option 2</m-option>
-            <m-option value="3">Option 3</m-option>
-            <m-option value="4">Option 4</m-option>
-          </div>
-        `);
-
-        const manager = new OptionListManager(
-          container,
-          "m-option",
-          "multiple",
-          { dom: "light" },
-        );
-
-        const option1 = container.querySelector<MOption>(
-          'm-option[value="1"]',
-        )!;
-        const option2 = container.querySelector<MOption>(
-          'm-option[value="2"]',
-        )!;
-        const option3 = container.querySelector<MOption>(
-          'm-option[value="3"]',
-        )!;
-
-        manager.focusFirst();
-        manager.selectFocused();
-        expect(option1.selected).to.equal(true);
-
-        manager.focusNext();
-        manager.selectFocused();
-        expect(option2.selected).to.equal(true);
-
-        manager.focusNext();
-        manager.selectFocused();
-        expect(option3.selected).to.equal(true);
-
-        manager.focusPrev();
-        manager.selectFocused();
-        expect(option2.selected).to.equal(false);
-
-        expect(manager.selectedOptions).to.have.lengthOf(2);
-        expect(manager.selectedValues).to.deep.equal(["1", "3"]);
-      });
+    it("select helpers do nothing without options", async () => {
+      const { manager, selections } = await setup("single-select", 0);
+      manager.selectFirst();
+      manager.selectLast();
+      manager.selectNext();
+      manager.selectPrev();
+      expect(selections).to.deep.equal([]);
     });
   });
 
   // Suite registration groups independent tests, not runtime logic.
   // oxlint-disable-next-line max-lines-per-function
-  describe("Keyboard Navigation", () => {
-    // Suite registration groups independent tests, not runtime logic.
-    // oxlint-disable-next-line max-lines-per-function
-    describe("handleKeydown - single-select mode", () => {
-      it("should select next option on ArrowDown", async () => {
-        const container = await fixture<HTMLElement>(html`
-          <div>
-            <m-option value="1">Option 1</m-option>
-            <m-option value="2">Option 2</m-option>
-            <m-option value="3">Option 3</m-option>
-          </div>
-        `);
-
-        const manager = new OptionListManager(
-          container,
-          "m-option",
-          "single-select",
-          { dom: "light" },
-        );
-
-        const option1 = container.querySelector<MOption>(
-          'm-option[value="1"]',
-        )!;
-        const option2 = container.querySelector<MOption>(
-          'm-option[value="2"]',
-        )!;
-
-        // Set initial focus
-        manager.focus(option1);
-
-        const event = new KeyboardEvent("keydown", { key: "ArrowDown" });
-        manager.handleKeydown(event);
-
-        expect(option2.selected).to.equal(true);
-      });
-
-      it("should select previous option on ArrowUp", async () => {
-        const container = await fixture<HTMLElement>(html`
-          <div>
-            <m-option value="1">Option 1</m-option>
-            <m-option value="2">Option 2</m-option>
-            <m-option value="3">Option 3</m-option>
-          </div>
-        `);
-
-        const manager = new OptionListManager(
-          container,
-          "m-option",
-          "single-select",
-          { dom: "light" },
-        );
-
-        const option1 = container.querySelector<MOption>(
-          'm-option[value="1"]',
-        )!;
-        const option2 = container.querySelector<MOption>(
-          'm-option[value="2"]',
-        )!;
-
-        // Set initial focus
-        manager.focus(option2);
-
-        const event = new KeyboardEvent("keydown", { key: "ArrowUp" });
-        manager.handleKeydown(event);
-
-        expect(option1.selected).to.equal(true);
-      });
-
-      it("should select first option on Home", async () => {
-        const container = await fixture<HTMLElement>(html`
-          <div>
-            <m-option value="1">Option 1</m-option>
-            <m-option value="2">Option 2</m-option>
-            <m-option value="3" selected>Option 3</m-option>
-          </div>
-        `);
-
-        const manager = new OptionListManager(
-          container,
-          "m-option",
-          "single-select",
-          { dom: "light" },
-        );
-
-        const option1 = container.querySelector<MOption>(
-          'm-option[value="1"]',
-        )!;
-        const option3 = container.querySelector<MOption>(
-          'm-option[value="3"]',
-        )!;
-
-        const event = new KeyboardEvent("keydown", { key: "Home" });
-        manager.handleKeydown(event);
-
-        expect(option3.selected).to.equal(false);
-        expect(option1.selected).to.equal(true);
-      });
-
-      it("should select last option on End", async () => {
-        const container = await fixture<HTMLElement>(html`
-          <div>
-            <m-option value="1" selected>Option 1</m-option>
-            <m-option value="2">Option 2</m-option>
-            <m-option value="3">Option 3</m-option>
-          </div>
-        `);
-
-        const manager = new OptionListManager(
-          container,
-          "m-option",
-          "single-select",
-          { dom: "light" },
-        );
-
-        const option1 = container.querySelector<MOption>(
-          'm-option[value="1"]',
-        )!;
-        const option3 = container.querySelector<MOption>(
-          'm-option[value="3"]',
-        )!;
-
-        const event = new KeyboardEvent("keydown", { key: "End" });
-        manager.handleKeydown(event);
-
-        expect(option1.selected).to.equal(false);
-        expect(option3.selected).to.equal(true);
-      });
-
-      it("should select focused option on Space", async () => {
-        const container = await fixture<HTMLElement>(html`
-          <div>
-            <m-option value="1">Option 1</m-option>
-            <m-option value="2">Option 2</m-option>
-            <m-option value="3">Option 3</m-option>
-          </div>
-        `);
-
-        const manager = new OptionListManager(
-          container,
-          "m-option",
-          "single-select",
-          { dom: "light" },
-        );
-
-        const option2 = container.querySelector<MOption>(
-          'm-option[value="2"]',
-        )!;
-        manager.focus(option2);
-
-        const event = new KeyboardEvent("keydown", { key: " " });
-        manager.handleKeydown(event);
-
-        expect(option2.selected).to.equal(true);
-      });
-
-      it("should select focused option on Enter", async () => {
-        const container = await fixture<HTMLElement>(html`
-          <div>
-            <m-option value="1">Option 1</m-option>
-            <m-option value="2">Option 2</m-option>
-            <m-option value="3">Option 3</m-option>
-          </div>
-        `);
-
-        const manager = new OptionListManager(
-          container,
-          "m-option",
-          "single-select",
-          { dom: "light" },
-        );
-
-        const option2 = container.querySelector<MOption>(
-          'm-option[value="2"]',
-        )!;
-        manager.focus(option2);
-
-        const event = new KeyboardEvent("keydown", { key: "Enter" });
-        manager.handleKeydown(event);
-
-        expect(option2.selected).to.equal(true);
-      });
+  describe("handleKeydown - single-select mode", () => {
+    it("ArrowDown/ArrowUp move the selection with wraparound", async () => {
+      const { manager, options } = await setup("single-select");
+      press(manager, "ArrowDown");
+      expect(selected(options)).to.deep.equal([true, false, false]);
+      press(manager, "ArrowDown");
+      expect(selected(options)).to.deep.equal([false, true, false]);
+      expect(manager.focusedElement).to.equal(options[1]);
+      press(manager, "ArrowUp");
+      press(manager, "ArrowUp");
+      expect(selected(options)).to.deep.equal([false, false, true]);
+      press(manager, "ArrowDown");
+      expect(selected(options)).to.deep.equal([true, false, false]);
     });
 
-    // Suite registration groups independent tests, not runtime logic.
-    // oxlint-disable-next-line max-lines-per-function
-    describe("handleKeydown - multiple-select mode", () => {
-      it("should move focus only on ArrowDown without shift", async () => {
-        const container = await fixture<HTMLElement>(html`
-          <div>
-            <m-option value="1">Option 1</m-option>
-            <m-option value="2">Option 2</m-option>
-            <m-option value="3">Option 3</m-option>
-          </div>
-        `);
-
-        const manager = new OptionListManager(
-          container,
-          "m-option",
-          "multiple",
-          { dom: "light" },
-        );
-
-        const option1 = container.querySelector<MOption>(
-          'm-option[value="1"]',
-        )!;
-        const option2 = container.querySelector<MOption>(
-          'm-option[value="2"]',
-        )!;
-
-        manager.focus(option1);
-
-        const event = new KeyboardEvent("keydown", { key: "ArrowDown" });
-        manager.handleKeydown(event);
-
-        expect(manager.focusedElement).to.equal(option2);
-        expect(option1.selected).to.equal(false);
-        expect(option2.selected).to.equal(false);
-      });
-
-      it("should move focus and extend selection on ArrowDown with shift", async () => {
-        const container = await fixture<HTMLElement>(html`
-          <div>
-            <m-option value="1">Option 1</m-option>
-            <m-option value="2">Option 2</m-option>
-            <m-option value="3">Option 3</m-option>
-          </div>
-        `);
-
-        const manager = new OptionListManager(
-          container,
-          "m-option",
-          "multiple",
-          { dom: "light" },
-        );
-
-        const option1 = container.querySelector<MOption>(
-          'm-option[value="1"]',
-        )!;
-        const option2 = container.querySelector<MOption>(
-          'm-option[value="2"]',
-        )!;
-
-        manager.focus(option1);
-
-        const event = new KeyboardEvent("keydown", {
-          key: "ArrowDown",
-          shiftKey: true,
-        });
-        manager.handleKeydown(event);
-
-        expect(manager.focusedElement).to.equal(option2);
-        expect(option2.selected).to.equal(true);
-      });
-
-      it("should move focus only on ArrowUp without shift", async () => {
-        const container = await fixture<HTMLElement>(html`
-          <div>
-            <m-option value="1">Option 1</m-option>
-            <m-option value="2">Option 2</m-option>
-            <m-option value="3">Option 3</m-option>
-          </div>
-        `);
-
-        const manager = new OptionListManager(
-          container,
-          "m-option",
-          "multiple",
-          { dom: "light" },
-        );
-
-        const option1 = container.querySelector<MOption>(
-          'm-option[value="1"]',
-        )!;
-        const option2 = container.querySelector<MOption>(
-          'm-option[value="2"]',
-        )!;
-
-        manager.focus(option2);
-
-        const event = new KeyboardEvent("keydown", { key: "ArrowUp" });
-        manager.handleKeydown(event);
-
-        expect(manager.focusedElement).to.equal(option1);
-        expect(option1.selected).to.equal(false);
-        expect(option2.selected).to.equal(false);
-      });
-
-      it("should move focus and extend selection on ArrowUp with shift", async () => {
-        const container = await fixture<HTMLElement>(html`
-          <div>
-            <m-option value="1">Option 1</m-option>
-            <m-option value="2">Option 2</m-option>
-            <m-option value="3">Option 3</m-option>
-          </div>
-        `);
-
-        const manager = new OptionListManager(
-          container,
-          "m-option",
-          "multiple",
-          { dom: "light" },
-        );
-
-        const option1 = container.querySelector<MOption>(
-          'm-option[value="1"]',
-        )!;
-        const option2 = container.querySelector<MOption>(
-          'm-option[value="2"]',
-        )!;
-
-        manager.focus(option2);
-
-        const event = new KeyboardEvent("keydown", {
-          key: "ArrowUp",
-          shiftKey: true,
-        });
-        manager.handleKeydown(event);
-
-        expect(manager.focusedElement).to.equal(option1);
-        expect(option1.selected).to.equal(true);
-      });
-
-      it("should move focus to first on Home without shift", async () => {
-        const container = await fixture<HTMLElement>(html`
-          <div>
-            <m-option value="1">Option 1</m-option>
-            <m-option value="2">Option 2</m-option>
-            <m-option value="3">Option 3</m-option>
-          </div>
-        `);
-
-        const manager = new OptionListManager(
-          container,
-          "m-option",
-          "multiple",
-          { dom: "light" },
-        );
-
-        const option1 = container.querySelector<MOption>(
-          'm-option[value="1"]',
-        )!;
-        const option3 = container.querySelector<MOption>(
-          'm-option[value="3"]',
-        )!;
-
-        manager.focus(option3);
-
-        const event = new KeyboardEvent("keydown", { key: "Home" });
-        manager.handleKeydown(event);
-
-        expect(manager.focusedElement).to.equal(option1);
-        expect(option1.selected).to.equal(false);
-      });
-
-      it("should move focus to first and select on Home with shift", async () => {
-        const container = await fixture<HTMLElement>(html`
-          <div>
-            <m-option value="1">Option 1</m-option>
-            <m-option value="2">Option 2</m-option>
-            <m-option value="3">Option 3</m-option>
-          </div>
-        `);
-
-        const manager = new OptionListManager(
-          container,
-          "m-option",
-          "multiple",
-          { dom: "light" },
-        );
-
-        const option1 = container.querySelector<MOption>(
-          'm-option[value="1"]',
-        )!;
-        const option3 = container.querySelector<MOption>(
-          'm-option[value="3"]',
-        )!;
-
-        manager.focus(option3);
-
-        const event = new KeyboardEvent("keydown", {
-          key: "Home",
-          shiftKey: true,
-        });
-        manager.handleKeydown(event);
-
-        expect(manager.focusedElement).to.equal(option1);
-        expect(option1.selected).to.equal(true);
-      });
-
-      it("should move focus to last on End without shift", async () => {
-        const container = await fixture<HTMLElement>(html`
-          <div>
-            <m-option value="1">Option 1</m-option>
-            <m-option value="2">Option 2</m-option>
-            <m-option value="3">Option 3</m-option>
-          </div>
-        `);
-
-        const manager = new OptionListManager(
-          container,
-          "m-option",
-          "multiple",
-          { dom: "light" },
-        );
-
-        const option1 = container.querySelector<MOption>(
-          'm-option[value="1"]',
-        )!;
-        const option3 = container.querySelector<MOption>(
-          'm-option[value="3"]',
-        )!;
-
-        manager.focus(option1);
-
-        const event = new KeyboardEvent("keydown", { key: "End" });
-        manager.handleKeydown(event);
-
-        expect(manager.focusedElement).to.equal(option3);
-        expect(option3.selected).to.equal(false);
-      });
-
-      it("should move focus to last and select on End with shift", async () => {
-        const container = await fixture<HTMLElement>(html`
-          <div>
-            <m-option value="1">Option 1</m-option>
-            <m-option value="2">Option 2</m-option>
-            <m-option value="3">Option 3</m-option>
-          </div>
-        `);
-
-        const manager = new OptionListManager(
-          container,
-          "m-option",
-          "multiple",
-          { dom: "light" },
-        );
-
-        const option1 = container.querySelector<MOption>(
-          'm-option[value="1"]',
-        )!;
-        const option3 = container.querySelector<MOption>(
-          'm-option[value="3"]',
-        )!;
-
-        manager.focus(option1);
-
-        const event = new KeyboardEvent("keydown", {
-          key: "End",
-          shiftKey: true,
-        });
-        manager.handleKeydown(event);
-
-        expect(manager.focusedElement).to.equal(option3);
-        expect(option3.selected).to.equal(true);
-      });
-
-      it("should toggle selection on Space", async () => {
-        const container = await fixture<HTMLElement>(html`
-          <div>
-            <m-option value="1">Option 1</m-option>
-            <m-option value="2">Option 2</m-option>
-            <m-option value="3">Option 3</m-option>
-          </div>
-        `);
-
-        const manager = new OptionListManager(
-          container,
-          "m-option",
-          "multiple",
-          { dom: "light" },
-        );
-
-        const option2 = container.querySelector<MOption>(
-          'm-option[value="2"]',
-        )!;
-        manager.focus(option2);
-
-        const event = new KeyboardEvent("keydown", { key: " " });
-        manager.handleKeydown(event);
-        expect(option2.selected).to.equal(true);
-
-        manager.handleKeydown(event);
-        expect(option2.selected).to.equal(false);
-      });
-
-      it("should toggle selection on Enter", async () => {
-        const container = await fixture<HTMLElement>(html`
-          <div>
-            <m-option value="1">Option 1</m-option>
-            <m-option value="2">Option 2</m-option>
-            <m-option value="3">Option 3</m-option>
-          </div>
-        `);
-
-        const manager = new OptionListManager(
-          container,
-          "m-option",
-          "multiple",
-          { dom: "light" },
-        );
-
-        const option2 = container.querySelector<MOption>(
-          'm-option[value="2"]',
-        )!;
-        manager.focus(option2);
-
-        const event = new KeyboardEvent("keydown", { key: "Enter" });
-        manager.handleKeydown(event);
-        expect(option2.selected).to.equal(true);
-
-        manager.handleKeydown(event);
-        expect(option2.selected).to.equal(false);
-      });
+    it("Home/End select the ends", async () => {
+      const { manager, options } = await setup("single-select");
+      press(manager, "End");
+      expect(selected(options)).to.deep.equal([false, false, true]);
+      press(manager, "Home");
+      expect(selected(options)).to.deep.equal([true, false, false]);
+      expect(manager.focusedElement).to.equal(options[0]);
     });
 
-    // Suite registration groups independent tests, not runtime logic.
-    // oxlint-disable-next-line max-lines-per-function
-    describe("handleKeydown - integration scenarios", () => {
-      it("should support sequential navigation in single-select mode", async () => {
-        const container = await fixture<HTMLElement>(html`
-          <div>
-            <m-option value="1">Option 1</m-option>
-            <m-option value="2">Option 2</m-option>
-            <m-option value="3">Option 3</m-option>
-          </div>
-        `);
-
-        const manager = new OptionListManager(
-          container,
-          "m-option",
-          "single-select",
-          { dom: "light" },
-        );
-
-        const option1 = container.querySelector<MOption>(
-          'm-option[value="1"]',
-        )!;
-        const option2 = container.querySelector<MOption>(
-          'm-option[value="2"]',
-        )!;
-        const option3 = container.querySelector<MOption>(
-          'm-option[value="3"]',
-        )!;
-
-        // Start at first
-        manager.handleKeydown(new KeyboardEvent("keydown", { key: "Home" }));
-        expect(option1.selected).to.equal(true);
-
-        // Move down
-        manager.handleKeydown(
-          new KeyboardEvent("keydown", { key: "ArrowDown" }),
-        );
-        expect(option2.selected).to.equal(true);
-        expect(option1.selected).to.equal(false);
-
-        // Move down again
-        manager.handleKeydown(
-          new KeyboardEvent("keydown", { key: "ArrowDown" }),
-        );
-        expect(option3.selected).to.equal(true);
-        expect(option2.selected).to.equal(false);
-
-        // Move back up
-        manager.handleKeydown(new KeyboardEvent("keydown", { key: "ArrowUp" }));
-        expect(option2.selected).to.equal(true);
-        expect(option3.selected).to.equal(false);
-      });
-
-      it("should support range selection in multiple-select mode", async () => {
-        const container = await fixture<HTMLElement>(html`
-          <div>
-            <m-option value="1">Option 1</m-option>
-            <m-option value="2">Option 2</m-option>
-            <m-option value="3">Option 3</m-option>
-            <m-option value="4">Option 4</m-option>
-          </div>
-        `);
-
-        const manager = new OptionListManager(
-          container,
-          "m-option",
-          "multiple",
-          { dom: "light" },
-        );
-
-        const option1 = container.querySelector<MOption>(
-          'm-option[value="1"]',
-        )!;
-        const option2 = container.querySelector<MOption>(
-          'm-option[value="2"]',
-        )!;
-        const option3 = container.querySelector<MOption>(
-          'm-option[value="3"]',
-        )!;
-
-        // Start at first
-        manager.handleKeydown(new KeyboardEvent("keydown", { key: "Home" }));
-
-        // Select first
-        manager.handleKeydown(new KeyboardEvent("keydown", { key: " " }));
-        expect(option1.selected).to.equal(true);
-
-        // Extend selection down with shift
-        manager.handleKeydown(
-          new KeyboardEvent("keydown", { key: "ArrowDown", shiftKey: true }),
-        );
-        expect(option1.selected).to.equal(true);
-        expect(option2.selected).to.equal(true);
-
-        // Extend selection down again with shift
-        manager.handleKeydown(
-          new KeyboardEvent("keydown", { key: "ArrowDown", shiftKey: true }),
-        );
-        expect(option1.selected).to.equal(true);
-        expect(option2.selected).to.equal(true);
-        expect(option3.selected).to.equal(true);
-      });
-
-      it("should handle mixed navigation without shift in multiple mode", async () => {
-        const container = await fixture<HTMLElement>(html`
-          <div>
-            <m-option value="1">Option 1</m-option>
-            <m-option value="2">Option 2</m-option>
-            <m-option value="3">Option 3</m-option>
-          </div>
-        `);
-
-        const manager = new OptionListManager(
-          container,
-          "m-option",
-          "multiple",
-          { dom: "light" },
-        );
-
-        const option1 = container.querySelector<MOption>(
-          'm-option[value="1"]',
-        )!;
-        const option2 = container.querySelector<MOption>(
-          'm-option[value="2"]',
-        )!;
-
-        // Focus first
-        manager.handleKeydown(new KeyboardEvent("keydown", { key: "Home" }));
-        expect(manager.focusedElement).to.equal(option1);
-
-        // Select it
-        manager.handleKeydown(new KeyboardEvent("keydown", { key: " " }));
-        expect(option1.selected).to.equal(true);
-
-        // Move focus without selecting
-        manager.handleKeydown(
-          new KeyboardEvent("keydown", { key: "ArrowDown" }),
-        );
-        expect(manager.focusedElement).to.equal(option2);
-        expect(option2.selected).to.equal(false);
-
-        // Select current focus
-        manager.handleKeydown(new KeyboardEvent("keydown", { key: " " }));
-        expect(option1.selected).to.equal(true);
-        expect(option2.selected).to.equal(true);
-      });
-
-      it("should wrap around with ArrowDown in single-select mode", async () => {
-        const container = await fixture<HTMLElement>(html`
-          <div>
-            <m-option value="1">Option 1</m-option>
-            <m-option value="2">Option 2</m-option>
-          </div>
-        `);
-
-        const manager = new OptionListManager(
-          container,
-          "m-option",
-          "single-select",
-          { dom: "light" },
-        );
-
-        const option1 = container.querySelector<MOption>(
-          'm-option[value="1"]',
-        )!;
-        const option2 = container.querySelector<MOption>(
-          'm-option[value="2"]',
-        )!;
-
-        // Start at last
-        manager.handleKeydown(new KeyboardEvent("keydown", { key: "End" }));
-        expect(option2.selected).to.equal(true);
-
-        // Wrap to first
-        manager.handleKeydown(
-          new KeyboardEvent("keydown", { key: "ArrowDown" }),
-        );
-        expect(option1.selected).to.equal(true);
-        expect(option2.selected).to.equal(false);
-      });
-
-      it("should wrap around with ArrowUp in multiple-select mode", async () => {
-        const container = await fixture<HTMLElement>(html`
-          <div>
-            <m-option value="1">Option 1</m-option>
-            <m-option value="2">Option 2</m-option>
-          </div>
-        `);
-
-        const manager = new OptionListManager(
-          container,
-          "m-option",
-          "multiple",
-          { dom: "light" },
-        );
-
-        const option1 = container.querySelector<MOption>(
-          'm-option[value="1"]',
-        )!;
-        const option2 = container.querySelector<MOption>(
-          'm-option[value="2"]',
-        )!;
-
-        // Start at first
-        manager.handleKeydown(new KeyboardEvent("keydown", { key: "Home" }));
-        expect(manager.focusedElement).to.equal(option1);
-
-        // Wrap to last
-        manager.handleKeydown(new KeyboardEvent("keydown", { key: "ArrowUp" }));
-        expect(manager.focusedElement).to.equal(option2);
-      });
+    it("Ctrl+N/Ctrl+P move the selection", async () => {
+      const { manager, options } = await setup("single-select");
+      press(manager, "n", { ctrlKey: true });
+      press(manager, "n", { ctrlKey: true });
+      expect(selected(options)).to.deep.equal([false, true, false]);
+      press(manager, "p", { ctrlKey: true });
+      expect(selected(options)).to.deep.equal([true, false, false]);
     });
+
+    it("Space and Enter select the focused option", async () => {
+      const { manager, options } = await setup("single-select");
+      manager.focus(options[1]);
+      press(manager, " ");
+      expect(selected(options)).to.deep.equal([false, true, false]);
+      manager.focus(options[2]);
+      press(manager, "Enter");
+      expect(selected(options)).to.deep.equal([false, false, true]);
+    });
+  });
+
+  // Suite registration groups independent tests, not runtime logic.
+  // oxlint-disable-next-line max-lines-per-function
+  describe("handleKeydown - single-focus mode", () => {
+    it("Arrow, Home, End, and Ctrl+N/P move focus only", async () => {
+      const { manager, options, selections } = await setup("single-focus");
+      press(manager, "ArrowDown");
+      expect(manager.focusedElement).to.equal(options[0]);
+      press(manager, "ArrowUp");
+      expect(manager.focusedElement).to.equal(options[2]);
+      press(manager, "Home");
+      expect(manager.focusedElement).to.equal(options[0]);
+      press(manager, "End");
+      expect(manager.focusedElement).to.equal(options[2]);
+      press(manager, "n", { ctrlKey: true });
+      expect(manager.focusedElement).to.equal(options[0]);
+      press(manager, "p", { ctrlKey: true });
+      expect(manager.focusedElement).to.equal(options[2]);
+      expect(selections).to.deep.equal([]);
+      expect(selected(options)).to.deep.equal([false, false, false]);
+    });
+
+    it("Space and Enter select the focused option exclusively", async () => {
+      const { manager, options } = await setup("single-focus");
+      press(manager, "ArrowDown");
+      press(manager, " ");
+      expect(selected(options)).to.deep.equal([true, false, false]);
+      press(manager, "ArrowDown");
+      press(manager, "Enter");
+      expect(selected(options)).to.deep.equal([false, true, false]);
+    });
+  });
+
+  // Suite registration groups independent tests, not runtime logic.
+  // oxlint-disable-next-line max-lines-per-function
+  describe("handleKeydown - multiple mode", () => {
+    it("Arrow, Home, End, and Ctrl+N/P move focus only", async () => {
+      const { manager, options, selections } = await setup("multiple");
+      press(manager, "ArrowDown");
+      press(manager, "ArrowDown");
+      expect(manager.focusedElement).to.equal(options[1]);
+      press(manager, "ArrowUp");
+      expect(manager.focusedElement).to.equal(options[0]);
+      press(manager, "End");
+      expect(manager.focusedElement).to.equal(options[2]);
+      press(manager, "Home");
+      expect(manager.focusedElement).to.equal(options[0]);
+      press(manager, "p", { ctrlKey: true });
+      expect(manager.focusedElement).to.equal(options[2]);
+      press(manager, "n", { ctrlKey: true });
+      expect(manager.focusedElement).to.equal(options[0]);
+      expect(selections).to.deep.equal([]);
+    });
+
+    it("Shift+ArrowDown/ArrowUp move focus and extend selection", async () => {
+      const { manager, options } = await setup("multiple");
+      manager.focus(options[0]);
+      press(manager, "ArrowDown", { shiftKey: true });
+      expect(manager.focusedElement).to.equal(options[1]);
+      expect(selected(options)).to.deep.equal([false, true, false]);
+      press(manager, "ArrowDown", { shiftKey: true });
+      expect(selected(options)).to.deep.equal([false, true, true]);
+      press(manager, "ArrowUp");
+      press(manager, "ArrowUp", { shiftKey: true });
+      expect(manager.focusedElement).to.equal(options[0]);
+      expect(selected(options)).to.deep.equal([true, true, true]);
+    });
+
+    it("Shift+Home/End focus the ends and select them", async () => {
+      const { manager, options } = await setup("multiple");
+      press(manager, "End", { shiftKey: true });
+      expect(manager.focusedElement).to.equal(options[2]);
+      expect(selected(options)).to.deep.equal([false, false, true]);
+      press(manager, "Home", { shiftKey: true });
+      expect(manager.focusedElement).to.equal(options[0]);
+      expect(selected(options)).to.deep.equal([true, false, true]);
+    });
+
+    it("Space and Enter toggle the focused option", async () => {
+      const { manager, options } = await setup("multiple");
+      manager.focus(options[1]);
+      press(manager, " ");
+      expect(selected(options)).to.deep.equal([false, true, false]);
+      press(manager, "Enter");
+      expect(selected(options)).to.deep.equal([false, false, false]);
+      expect(manager.focusedElement).to.equal(options[1]);
+    });
+  });
+
+  // Suite registration groups independent tests, not runtime logic.
+  // oxlint-disable-next-line max-lines-per-function
+  describe("handleKeydown - event handling", () => {
+    it("stops propagation of every keydown", async () => {
+      const { container, manager } = await setup("single-select");
+      const child = container.querySelector("m-option")!;
+      let bubbled = false;
+      container.addEventListener("keydown", () => (bubbled = true));
+      child.addEventListener("keydown", manager.handleKeydown);
+
+      child.dispatchEvent(new KeyboardEvent("keydown", { key: "a", bubbles: true }));
+      expect(bubbled).to.equal(false);
+    });
+
+    for (const mode of ["single-select", "single-focus", "multiple"] as const) {
+      it(`prevents default for handled keys only (${mode})`, async () => {
+        const { manager } = await setup(mode);
+        const handled: [string, KeyboardEventInit?][] = [
+          ["ArrowDown"],
+          ["ArrowUp"],
+          ["Home"],
+          ["End"],
+          [" "],
+          ["Enter"],
+          ["n", { ctrlKey: true }],
+          ["p", { ctrlKey: true }],
+        ];
+        for (const [key, init] of handled) {
+          expect(press(manager, key, init).defaultPrevented, key).to.equal(true);
+        }
+        expect(press(manager, "a").defaultPrevented).to.equal(false);
+        expect(press(manager, "n").defaultPrevented).to.equal(false);
+      });
+    }
   });
 });

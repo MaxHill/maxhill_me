@@ -1,5 +1,3 @@
-import { QueryOptions } from "@maxhill/web-component-utils";
-
 export interface OptionLike extends HTMLElement {
   selected?: boolean;
   focused?: boolean;
@@ -22,27 +20,28 @@ export interface SelectionResult {
  */
 export type SelectionMode = "single-select" | "single-focus" | "multiple";
 
-export class OptionListManager {
-  private selectionMode: SelectionMode = "single-select";
-  private target: HTMLElement;
-  private callbacks: {
-    selectCallback(selection: SelectionResult): void;
-    focusCallback(focus: OptionLike): void;
-  };
+export interface OptionListCallbacks {
+  selectCallback(selection: SelectionResult): void;
+  focusCallback(focus: OptionLike): void;
+}
 
-  // Options accessors
-  private optionsQuerySelector: string;
-  private optionsQuery: QueryOptions | undefined;
+const noopCallbacks: OptionListCallbacks = {
+  selectCallback: () => {},
+  focusCallback: () => {},
+};
+
+/** Manages focus and selection over the target's light-DOM options. */
+export class OptionListManager {
+  constructor(
+    private target: HTMLElement,
+    private optionsQuerySelector: string,
+    private callbacks: OptionListCallbacks = noopCallbacks,
+    private selectionMode: SelectionMode = "single-select",
+  ) {}
+
   get options(): OptionLike[] {
-    let dom: null | ShadowRoot | Document | HTMLElement =
-      this.target.shadowRoot;
-    if (this.optionsQuery && this.optionsQuery.dom === "light") {
-      dom = this.target;
-    } else if (this.optionsQuery && this.optionsQuery.dom === "document") {
-      dom = document;
-    }
     return Array.from(
-      dom?.querySelectorAll(this.optionsQuerySelector) ?? [],
+      this.target.querySelectorAll(this.optionsQuerySelector),
     ) as OptionLike[];
   }
 
@@ -85,44 +84,6 @@ export class OptionListManager {
       }
     }
     return result;
-  }
-
-  // Preserve the public positional API for existing callers.
-  // oxlint-disable-next-line max-params
-  constructor(
-    target: HTMLElement,
-    optionsQuerySelector: string,
-    callbacksOrSelectionMode?:
-      | {
-          selectCallback(selection: SelectionResult): void;
-          focusCallback(focus: OptionLike): void;
-        }
-      | SelectionMode,
-    selectionModeOrOptionsQuery?: SelectionMode | QueryOptions,
-    optionsQuery?: QueryOptions,
-  ) {
-    this.target = target;
-    this.optionsQuerySelector = optionsQuerySelector;
-
-    // With callbacks: (target, selector, callbacks, selectionMode?, optionsQuery?)
-    // Without callbacks: (target, selector, selectionMode?, optionsQuery?)
-    if (
-      typeof callbacksOrSelectionMode === "object" &&
-      "selectCallback" in callbacksOrSelectionMode
-    ) {
-      this.callbacks = callbacksOrSelectionMode;
-      this.selectionMode =
-        (selectionModeOrOptionsQuery as SelectionMode) || "single-select";
-      this.optionsQuery = optionsQuery;
-    } else {
-      this.callbacks = {
-        selectCallback: (_selection: SelectionResult) => {},
-        focusCallback: (_focus: OptionLike) => {},
-      };
-      this.selectionMode =
-        (callbacksOrSelectionMode as SelectionMode) || "single-select";
-      this.optionsQuery = selectionModeOrOptionsQuery as QueryOptions;
-    }
   }
 
   /*** ----------------------------
@@ -229,7 +190,7 @@ export class OptionListManager {
     }
   }
 
-  createSelectionResultMultiple(option: OptionLike): SelectionResult {
+  private createSelectionResultMultiple(option: OptionLike): SelectionResult {
     return {
       itemToSelect: option,
       itemsToDeselect: [],
@@ -238,7 +199,7 @@ export class OptionListManager {
     };
   }
 
-  createSelectionResultSingle(option: OptionLike): SelectionResult {
+  private createSelectionResultSingle(option: OptionLike): SelectionResult {
     const itemsToDeselect = this.selectedOptions.filter((i) => i !== option);
     return {
       itemToSelect: option,
