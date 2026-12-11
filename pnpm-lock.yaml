@@ -25,7 +25,7 @@ importers:
         version: link:packages/oxlint-config
       dax:
         specifier: latest
-        version: 0.50.0
+        version: 0.50.2
       oxlint:
         specifier: ^1.80.0
         version: 1.80.0(oxlint-tsgolint@7.0.2001)
@@ -242,6 +242,9 @@ importers:
       '@web/test-runner':
         specifier: ^0.20.2
         version: 0.20.2
+      '@web/test-runner-commands':
+        specifier: ^0.9.0
+        version: 0.9.0
       '@web/test-runner-playwright':
         specifier: ^0.11.1
         version: 0.11.1
@@ -499,11 +502,14 @@ packages:
   '@custom-elements-manifest/find-dependencies@0.0.6':
     resolution: {integrity: sha512-2iVksJ156XuaeeC6jB6oMG6k9ROHS3W1delwJLL804yQMri9NnQW78JDCYMtFfW8b4locUG+3+hrtAHxk+fNGg==}
 
-  '@dsherret/path@0.3.3':
-    resolution: {integrity: sha512-cs32XuF8oZ42KOjfInvTnTyVkf5ZS8xFKqeQNg4w3beIuDoq8o0m6oF2LkqejJN7YGx+Ds8PNuRuuWdb6vGilw==}
+  '@dsherret/path@0.3.4':
+    resolution: {integrity: sha512-eQ4QXKedvwYFUeLhGSjDzJVuwaTlGNQzZ5S0n9YdRRc9TSRbx5BSNNPzVz+sJUKlm/69zpg7XfckukJz4JiKEQ==}
 
-  '@dsherret/shell@0.7.0':
-    resolution: {integrity: sha512-8TSnK1z83JEx/t+Nr9TdRyFPQmWEfNnAU7G76SoHmFqHzl1FZNUbM556eQRiuDfMK5aHqFKuxgeEhZ30xA8g1Q==}
+  '@dsherret/shell@0.7.3':
+    resolution: {integrity: sha512-hcNlFuxR6hmKbS3fH3Wjgqtcynrt2wz04Di4QcVVkfegEnx3I+yzMQDXjwP08isowTq+3EWjWK/YBhbkX/1HFw==}
+
+  '@dsherret/which@0.8.0':
+    resolution: {integrity: sha512-Fsb8WeKBVvgMcMb2AlDe8EUpCwtB9eXySFHFteo4nvusV23NHpuwtbYDFx/xoJBxSqkoHq8Wn3C1DX2vJR7hRQ==}
 
   '@emmetio/abbreviation@2.3.3':
     resolution: {integrity: sha512-mgv58UrU3rh4YgbE/TzgLQwJ3pFsHHhCLqY20aJq+9comytTXUDNGG/SMtSeMJdkpxgXSXunBGLD8Boka3JyVA==}
@@ -2455,8 +2461,8 @@ packages:
   components@0.1.0:
     resolution: {integrity: sha512-4xKUO3dL9LBs8WiOKy2kvLfnwKZLps9xDT5cFS0GL4UiXrr/dNUYus7Uf1bRPG66cUpEmwFAWVOlE9cxQgG+QA==}
 
-  console-static-text@0.3.4:
-    resolution: {integrity: sha512-Cg0EV1X/gaWVPFID3UazhjGj1NC6KNnHf60h0KspbJeYMrQuTD3T5cGwFd0MbYeTNYkI+TsiVFf7uiJONH01gA==}
+  console-static-text@0.3.5:
+    resolution: {integrity: sha512-/iyYUmmAGDUQXbDA3drgIUmOEi0FB2TxfmcFt24YhWQaEsaWh3Cf+30vdS4lhQTX2713EdxQljRqoETLkzPk3w==}
 
   content-disposition@0.5.4:
     resolution: {integrity: sha512-FveZTNuGw04cxlAiWbzi6zTAL/lhehaWbTtgluJh4/E95DqMwTmha3KZN1aAWA8cFIhHzMZUvLevkw5Rqk+tSQ==}
@@ -2511,8 +2517,8 @@ packages:
     resolution: {integrity: sha512-ZYP5VBHshaDAiVZxjbRVcFJpc+4xGgT0bK3vzy1HLN8jTO975HEbuYzZJcHoQEY5K1a0z8YayJkyVETa08eNTg==}
     engines: {node: '>=18'}
 
-  dax@0.50.0:
-    resolution: {integrity: sha512-mmW2gzYjKNaOAdMv7sUS1b4mUr0LNsUg2BmIOgb+O6rHf3YvUUWTYwEZxGxO/dA70Mzaod8TRg0Oj5isTT+zpA==}
+  dax@0.50.2:
+    resolution: {integrity: sha512-I8dkTGtFAds0KLugSbI34CwBcrAfs0uchcm/RF/lC/T4Mg9W5/ceETZmxECfXoxyJostJSIhGsJ2vBB35zQJlw==}
 
   debounce@1.2.1:
     resolution: {integrity: sha512-XRRe6Glud4rd/ZGQfiV1ruXSfbvfJedlV9Y6zOlP+2K04vBYiJEte6stfFkCP03aMnY5tsipamumUjL14fofug==}
@@ -5286,12 +5292,15 @@ snapshots:
     dependencies:
       rs-module-lexer: 2.6.0
 
-  '@dsherret/path@0.3.3': {}
+  '@dsherret/path@0.3.4': {}
 
-  '@dsherret/shell@0.7.0':
+  '@dsherret/shell@0.7.3':
     dependencies:
-      '@dsherret/path': 0.3.3
-      console-static-text: 0.3.4
+      '@dsherret/path': 0.3.4
+      '@dsherret/which': 0.8.0
+      console-static-text: 0.3.5
+
+  '@dsherret/which@0.8.0': {}
 
   '@emmetio/abbreviation@2.3.3':
     dependencies:
@@ -7183,7 +7192,7 @@ snapshots:
 
   components@0.1.0: {}
 
-  console-static-text@0.3.4: {}
+  console-static-text@0.3.5: {}
 
   content-disposition@0.5.4:
     dependencies:
@@ -7233,9 +7242,10 @@ snapshots:
       whatwg-mimetype: 4.0.0
       whatwg-url: 14.2.0
 
-  dax@0.50.0:
+  dax@0.50.2:
     dependencies:
-      '@dsherret/shell': 0.7.0
+      '@dsherret/path': 0.3.4
+      '@dsherret/shell': 0.7.3
       undici-types: 5.28.4
 
   debounce@1.2.1: {}

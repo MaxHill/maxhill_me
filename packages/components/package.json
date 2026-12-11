@@ -17,9 +17,9 @@
     "dist"
   ],
   "dependencies": {
+    "@floating-ui/dom": "^1.7.4",
     "@maxhill/css": "workspace:*",
-    "@maxhill/web-component-utils": "workspace:*",
-    "@floating-ui/dom": "^1.7.4"
+    "@maxhill/web-component-utils": "workspace:*"
   },
   "devDependencies": {
     "@custom-elements-manifest/analyzer": "^0.10.10",
@@ -30,6 +30,7 @@
     "@wc-toolkit/cem-validator": "^1.0.3",
     "@web/dev-server-esbuild": "^1.0.4",
     "@web/test-runner": "^0.20.2",
+    "@web/test-runner-commands": "^0.9.0",
     "@web/test-runner-playwright": "^0.11.1",
     "glob": "^11.0.3",
     "rollup-plugin-string": "^3.0.0",

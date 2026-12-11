@@ -185,6 +185,12 @@ class KeyboardManager extends EventTarget {
   }
 
   private onKeyDown(e: KeyboardEvent) {
+    // Typing in a text field is not a shortcut, but Ctrl, Cmd, and Alt
+    // combinations still are (so Cmd+K works from a search box).
+    const typing = isTextEntry(e.composedPath?.()[0] ?? e.target ?? undefined);
+    if (e.isComposing || (typing && !e.ctrlKey && !e.metaKey && !e.altKey)) {
+      return;
+    }
     const key = e.key.toLowerCase();
 
     if (key === "control") {
@@ -291,6 +297,21 @@ class KeyboardManager extends EventTarget {
       return `<${parts.join("-")}-${key}>`;
     }
   }
+}
+
+const NON_TEXT_INPUTS = new Set([
+  "button", "checkbox", "color", "file", "image", "radio", "range", "reset", "submit",
+]);
+
+function isTextEntry(target: EventTarget | undefined): boolean {
+  if (target instanceof HTMLInputElement) {
+    return !NON_TEXT_INPUTS.has(target.type);
+  }
+  return (
+    target instanceof HTMLTextAreaElement ||
+    target instanceof HTMLSelectElement ||
+    (target instanceof HTMLElement && target.isContentEditable)
+  );
 }
 
 export const keyboardManager = new KeyboardManager();

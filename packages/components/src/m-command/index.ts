@@ -23,6 +23,7 @@ type CommandTypes =
   | "hide-popover"
   | "toggle-popover"
   | "focus"
+  | "click"
   | "custom";
 
 export type CommandDefinition = {
@@ -79,10 +80,14 @@ export function registerCommand(
  * @attr {string} keys - Keyboard shortcut in vim notation (e.g. "<Space>o", "<C-b>x")
  * @attr
  * {"navigate"|"show-modal"|"close"|"request-close"|"show-popover"
- * |"hide-popover"|"toggle-popover"|"focus"|"custom"}
+ * |"hide-popover"|"toggle-popover"|"focus"|"click"|"custom"}
  * command - The action type to perform
  * @attr {string} commandfor - Target element selector (URL for navigate, CSS selector for others)
  * @attr {boolean} preventdefault - Whether to call preventDefault on the keyboard event
+ * @attr {string} data-label - Label shown in the command palette (defaults to the text content)
+ * @attr {string} data-group - Command palette group heading
+ * @attr {string} data-keywords - Extra words the command palette matches
+ * @attr {boolean} hidden - Leave the command out of the command palette
  *
  * @fires m-command-trigger - Fired when the command is triggered (detail: { command:
  * CommandDefinition })
@@ -104,6 +109,7 @@ export class MCommand extends MElement {
   static tagName = "m-command";
 
   private unregister?: UnregisterCommandFn;
+  private definitionId?: string;
 
   private _customCommand?: (e: KeyboardEvent) => void;
   set customCommand(command: (e: KeyboardEvent) => void) {
@@ -129,7 +135,9 @@ export class MCommand extends MElement {
   constructor(commandDefinition?: CommandDefinition) {
     super();
 
-    this.id = this.id || `command_${commandDefinition?.id || generateUUID()}`;
+    // Elements made with createElement must not get attributes in their
+    // constructor, so the id is set when the command connects.
+    this.definitionId = commandDefinition?.id;
     if (commandDefinition) {
       this.keys = commandDefinition.keys;
       this.preventDefault = commandDefinition.preventDefault || false;
@@ -143,6 +151,7 @@ export class MCommand extends MElement {
   }
 
   connectedCallback() {
+    this.id ||= `command_${this.definitionId || generateUUID()}`;
     if (this.unregister) {
       return;
     }
@@ -229,6 +238,11 @@ export class MCommand extends MElement {
     }
   }
 
+  /** Run the command, as its keyboard shortcut would. */
+  trigger(e: KeyboardEvent = new KeyboardEvent("keydown")): void {
+    this.handleChange(e);
+  }
+
   private handleChange = (e: KeyboardEvent) => {
     this.dispatchEvent(
       new MCommandTriggerEvent({
@@ -254,16 +268,31 @@ export class MCommand extends MElement {
     }
 
     if (this.command === "navigate") {
-      if (!this.commandfor) {
-        console.error(
-          `Action ${this.id} could not find target url: ${this.commandfor}`,
-        );
-        return;
-      }
-      window.location.href = this.commandfor;
+      this.navigate();
       return;
     }
 
+    this.actOnTarget();
+  };
+
+  private navigate(): void {
+    if (!this.commandfor) {
+      console.error(
+        `Action ${this.id} could not find target url: ${this.commandfor}`,
+      );
+      return;
+    }
+    // Click a real link so client-side routers (Astro, the golf router)
+    // handle the navigation like any other link on the page.
+    const link = document.createElement("a");
+    link.href = this.commandfor;
+    link.hidden = true;
+    document.body.append(link);
+    link.click();
+    link.remove();
+  }
+
+  private actOnTarget(): void {
     if (!this.commandfor) {
       console.error(`Action ${this.id} has no commandfor set`);
       return;
@@ -274,6 +303,11 @@ export class MCommand extends MElement {
       console.error(
         `Action ${this.id} could not find target element: ${this.commandfor}`,
       );
+      return;
+    }
+
+    if (this.command === "click") {
+      (target as HTMLElement).click();
       return;
     }
 
@@ -296,7 +330,7 @@ export class MCommand extends MElement {
         `Action ${this.id}'s target (${this.commandfor}) does not have a ${method} method`,
       );
     }
-  };
+  }
 
   private render() {
     this.shadowRoot!.innerHTML = ``;

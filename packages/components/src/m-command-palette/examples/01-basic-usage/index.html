@@ -1,3 +1,19 @@
-<m-command-palette example="test">
-  Default content
-</m-command-palette>
+<button class="button" type="button" commandfor="example-palette" command="--show">
+  Open command palette
+</button>
+
+<!-- keys="" turns off the shortcut: the site palette already uses Cmd+K. -->
+<m-command-palette id="example-palette" keys=""></m-command-palette>
+
+<m-command command="focus" commandfor="#example-input" data-group="Example" data-keywords="type write">
+  Focus the input
+</m-command>
+<m-command command="show-modal" commandfor="#example-dialog" data-group="Example" keys="<C-b>o">
+  Open the dialog
+</m-command>
+
+<input id="example-input" class="input" placeholder="Focus me from the palette" />
+<dialog id="example-dialog">
+  <p>Opened from the command palette.</p>
+  <form method="dialog"><button class="button">Close</button></form>
+</dialog>
