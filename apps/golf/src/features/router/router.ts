@@ -235,4 +235,18 @@ window.addEventListener("popstate", () => {
   resolve(window.location.pathname);
 });
 
+// Signing in or out replaces the DB connection. Remount the current page so
+// it opens the new one, after every auth listener (including the DB reset)
+// has run. The callback route renders its own page after sign-in.
+authClient.onAuthChange(() => {
+  queueMicrotask(() => {
+    const app = document.getElementById("app");
+    if (!app || window.location.pathname === "/callback") {
+      return;
+    }
+    render(html``, app);
+    void resolve();
+  });
+});
+
 resolve();

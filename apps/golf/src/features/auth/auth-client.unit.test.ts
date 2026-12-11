@@ -35,17 +35,23 @@ describe("AuthClient", () => {
     expect(sessionStorage.getItem("auth_challenge")).to.equal(null);
   });
 
-  it("getUserSubjects returns userID from verified subject", async () => {
-    await seedTokens({ access: "a1", refresh: "r1", expiresIn: 3600 });
-    const client = new AuthClient({
-      refresh: async () => ({ ["err"]: false }),
-      verify: async () => ({
-        subject: { type: "user", properties: { userID: "user-123" } },
-      }),
-    } as any);
+  it("getStoredUserID reads the user from the stored token without the network", async () => {
+    const payload = btoa(JSON.stringify({ type: "user", properties: { userID: "user-123" } }));
+    await seedTokens({ access: `header.${payload}.signature`, refresh: "r1", expiresIn: -60 });
+    const offline = () => {
+      throw new Error("no network expected");
+    };
+    const client = new AuthClient({ refresh: offline, verify: offline } as any);
 
-    const subjects = await client.getUserSubjects();
-    expect(subjects).to.deep.equal({ userID: "user-123" });
+    expect(await client.getStoredUserID()).to.equal("user-123");
+  });
+
+  it("getStoredUserID returns null for a guest or a malformed token", async () => {
+    const client = new AuthClient({} as any);
+    expect(await client.getStoredUserID()).to.equal(null);
+
+    await seedTokens({ access: "not-a-jwt", refresh: "r1", expiresIn: 3600 });
+    expect(await client.getStoredUserID()).to.equal(null);
   });
 
   it("getUserEmail fetches the signed-in user's email with the access token", async () => {

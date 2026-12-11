@@ -80,8 +80,8 @@ export async function get_DB(): Promise<DBInterface> {
 }
 
 async function withOwnershipEnforcement(db: DBInterface): Promise<DBInterface> {
-  const subjects = await authClient.getUserSubjects();
-  const currentUserID = subjects?.userID ?? null;
+  // Local only: waiting on the auth server here would block every page.
+  const currentUserID = await authClient.getStoredUserID();
   const settings = new UserSettingsService(db);
   const storedOwnerUserID = await settings.getDatabaseOwnerUserID();
 
@@ -221,12 +221,14 @@ function stopSyncStrategies(): void {
 async function resetDBSingleton(): Promise<void> {
   stopSyncStrategies();
 
-  if (window.__appDB) {
-    await window.__appDB.close().catch((error) => {
+  // Detach first, so callers during the close get a fresh connection.
+  const db = window.__appDB;
+  delete window.__appDB;
+  delete window.__appDBPromise;
+
+  if (db) {
+    await db.close().catch((error) => {
       console.warn("Failed to close DB instance during auth invalidation", error);
     });
   }
-
-  delete window.__appDB;
-  delete window.__appDBPromise;
 }

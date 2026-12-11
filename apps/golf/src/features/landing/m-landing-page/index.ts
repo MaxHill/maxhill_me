@@ -29,7 +29,6 @@ export class MLandingPage extends MElement {
 
   private showBanner = false;
   private unsubscribe?: () => void;
-  private settings?: UserSettingsService;
 
   constructor() {
     super();
@@ -46,20 +45,26 @@ export class MLandingPage extends MElement {
     void this.initialize();
   }
 
+  // Sign-in and sign-out replace the DB connection, so look it up each time.
+  private async settings() {
+    return new UserSettingsService(await get_DB());
+  }
+
   private async initialize() {
-    const db = await get_DB();
+    const settings = await this.settings();
     if (!this.isConnected) {
       return;
     }
-
-    this.settings = new UserSettingsService(db);
 
     this.unsubscribe = authClient.onAuthChange((authenticated) => {
       if (authenticated) {
         this.showBanner = false;
       } else {
         this.showBanner = true;
-        void this.settings!.kv.remove("banner_dismissed");
+        // Best effort: a quick sign-in can replace the connection again.
+        void this.settings()
+          .then((current) => current.kv.remove("banner_dismissed"))
+          .catch((error) => console.warn("Could not reset the sync banner", error));
       }
       this.render();
     });
@@ -70,7 +75,7 @@ export class MLandingPage extends MElement {
     }
 
     if (!token) {
-      const dismissed = await this.settings.kv.get("banner_dismissed");
+      const dismissed = await settings.kv.get("banner_dismissed");
       if (!this.isConnected) {
         return;
       }
@@ -86,7 +91,7 @@ export class MLandingPage extends MElement {
 
   private dismiss() {
     this.showBanner = false;
-    void this.settings!.kv.set("banner_dismissed", true);
+    void this.settings().then((current) => current.kv.set("banner_dismissed", true));
     this.render();
   }
 

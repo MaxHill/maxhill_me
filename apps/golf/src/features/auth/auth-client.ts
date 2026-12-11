@@ -8,7 +8,6 @@
  */
 
 import { createClient } from "@openauthjs/openauth/client";
-import { createSubjects } from "@openauthjs/openauth/subject";
 import { promisifyIDBRequest, promisifyIDBTransaction } from "@maxhill/stdx";
 import type {
   Challenge,
@@ -24,35 +23,6 @@ const CHALLENGE_KEY = "auth_challenge";
 const DB_NAME = "golf-auth";
 const DB_VERSION = 2;
 const TOKENS_STORE_NAME = "tokens";
-
-const subjects = createSubjects({
-  user: {
-    "~standard": {
-      version: 1,
-      vendor: "golf-auth-client",
-      validate: (value: unknown) => {
-        if (typeof value !== "object" || value === null) {
-          return {
-            issues: [{ message: "Expected subject object" }],
-          };
-        }
-
-        const candidate = value as Record<string, unknown>;
-        if (typeof candidate.userID !== "string") {
-          return {
-            issues: [{ message: "Expected userID string" }],
-          };
-        }
-
-        return {
-          value: {
-            userID: candidate.userID,
-          },
-        };
-      },
-    },
-  },
-});
 
 type AuthChangeCallback = (authenticated: boolean) => void;
 export type UserSubjects = {
@@ -176,35 +146,21 @@ export class AuthClient {
   }
 
   /**
-   * Resolves verified user subject properties or returns null for guest.
+   * The signed-in user's ID, read from the stored access token without a
+   * network request, or null for a guest. The signature is not checked here:
+   * the browser cannot protect its own storage, and the sync server verifies
+   * the token on every request.
    */
-  async getUserSubjects(): Promise<UserSubjects | null> {
-    const access = await this.getToken();
+  async getStoredUserID(): Promise<string | null> {
+    const access = await this.dbGet<string>("access_token");
     if (!access) {
       return null;
     }
-
-    const refresh = await this.dbGet<string>("refresh_token");
-
     try {
-      const verified = await this.openAuthClient.verify(
-        subjects,
-        access,
-        refresh ? { refresh } : undefined,
-      );
-
-      if (verified["err"]) {
-        await this.logout();
-        return null;
-      }
-
-      if (verified.tokens) {
-        await this.saveTokens(verified.tokens);
-      }
-
-      return extractUserSubjects(verified.subject);
+      const payload = access.split(".")[1] ?? "";
+      const json = atob(payload.replace(/-/g, "+").replace(/_/g, "/"));
+      return extractUserSubjects(JSON.parse(json))?.userID ?? null;
     } catch {
-      await this.logout();
       return null;
     }
   }
