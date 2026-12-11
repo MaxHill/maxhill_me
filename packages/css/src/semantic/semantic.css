@@ -3,7 +3,7 @@
 @import "./light-theme.css";
 @import "./dark-theme.css" (prefers-color-scheme: dark);
 
-@layer semantic {
+@layer semantics {
   :root {
     color-scheme: light dark;
   }
