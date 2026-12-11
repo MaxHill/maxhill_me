@@ -15,11 +15,6 @@ const archMap: Record<string, string> = {
 //  ------------------------------------------------------------------------
 //  Utils
 //  ------------------------------------------------------------------------
-async function commandExists(command: string): Promise<boolean> {
-  const result = await $`which ${command}`.stdout("null").stderr("null").noThrow();
-  return result.code === 0;
-}
-
 async function dpkgArchitecture(): Promise<string> {
   const result = await $`dpkg --print-architecture`.stdout("piped");
   return result.stdout.trim();
@@ -53,23 +48,21 @@ async function ensureLitestream() {
   const installedVersion = await installedLitestreamVersion();
   if (installedVersion === LITESTREAM_VERSION) {return;}
 
-  if (!(await commandExists("litestream")) || installedVersion !== LITESTREAM_VERSION) {
-    const arch = await dpkgArchitecture();
-    const litestreamArch = archMap[arch];
-    if (!litestreamArch) {
-      throw new Error(`Unsupported arch for litestream: ${arch}`);
-    }
+  const arch = await dpkgArchitecture();
+  const litestreamArch = archMap[arch];
+  if (!litestreamArch) {
+    throw new Error(`Unsupported arch for litestream: ${arch}`);
+  }
 
-    const tmpDeb = await mktempDebPath();
-    const url =
-      `https://github.com/benbjohnson/litestream/releases/download/v${LITESTREAM_VERSION}/litestream-${LITESTREAM_VERSION}-linux-${litestreamArch}.deb`;
-    try {
-      await downloadToPath(url, tmpDeb);
-      await $`dpkg -i ${tmpDeb}`;
-      await $`apt-get install -f -y`;
-    } finally {
-      await $`rm -f ${tmpDeb}`;
-    }
+  const tmpDeb = await mktempDebPath();
+  const url =
+    `https://github.com/benbjohnson/litestream/releases/download/v${LITESTREAM_VERSION}/litestream-${LITESTREAM_VERSION}-linux-${litestreamArch}.deb`;
+  try {
+    await downloadToPath(url, tmpDeb);
+    await $`dpkg -i ${tmpDeb}`;
+    await $`apt-get install -f -y`;
+  } finally {
+    await $`rm -f ${tmpDeb}`;
   }
 }
 
@@ -87,13 +80,11 @@ async function ensureSops() {
   const installedVersion = await installedSopsVersion();
   if (installedVersion === SOPS_VERSION) {return;}
 
-  if (!(await commandExists("sops")) || installedVersion !== SOPS_VERSION) {
-    const arch = await dpkgArchitecture();
-    const url =
-      `https://github.com/getsops/sops/releases/download/v${SOPS_VERSION}/sops-v${SOPS_VERSION}.linux.${arch}`;
-    await downloadToPath(url, "/usr/local/bin/sops");
-    await $`chmod +x /usr/local/bin/sops`;
-  }
+  const arch = await dpkgArchitecture();
+  const url =
+    `https://github.com/getsops/sops/releases/download/v${SOPS_VERSION}/sops-v${SOPS_VERSION}.linux.${arch}`;
+  await downloadToPath(url, "/usr/local/bin/sops");
+  await $`chmod +x /usr/local/bin/sops`;
 }
 
 await $`apt-get update`;
