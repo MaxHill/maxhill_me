@@ -6,6 +6,7 @@ import { ClientState } from "../indexeddb/clientState.ts";
 import { RowStore } from "../indexeddb/rowStore.ts";
 import { OperationLog } from "../indexeddb/operationLog.ts";
 import { Sync } from "../sync/index.ts";
+import { SyncResponseIntegrityError } from "../sync/errors.ts";
 
 class HashBypassSync extends Sync {
   override async validateResponseHash(): Promise<boolean> {
@@ -13,6 +14,8 @@ class HashBypassSync extends Sync {
   }
 }
 
+// Suite registration keeps related cases together.
+// eslint-disable-next-line max-lines-per-function
 describe("CRDTDatabase sync notifications", () => {
   const opened: Array<{ name: string; db: any }> = [];
 
@@ -69,6 +72,38 @@ describe("CRDTDatabase sync notifications", () => {
 
     await Promise.resolve();
     expect(notifications).toHaveLength(0);
+    await expect(db.table("users").get("remote")).resolves.toBeUndefined();
+  });
+
+  it("rejects a response that fails its hash check and applies none of it", async () => {
+    const dbName = `sync-hash-${crypto.randomUUID()}`;
+    const db = await newDatabase(dbName)
+      .withClientId("c1")
+      .addTable("users", {})
+      .build()
+      .open();
+    opened.push({ name: dbName, db });
+
+    const sync = db.sync({
+      protocolVersion: 3,
+      clientId: "c1",
+      baseServerVersion: 0,
+      latestServerVersion: 1,
+      lastMutationID: 0,
+      responseHash: "not-the-hash",
+      operations: [
+        {
+          type: "setRow",
+          tableName: "users",
+          rowKey: "remote",
+          fields: { name: "should-not-apply" },
+          dot: { clientId: "c2", version: 1 },
+          serverVersion: 1,
+        },
+      ],
+    });
+
+    await expect(sync).rejects.toBeInstanceOf(SyncResponseIntegrityError);
     await expect(db.table("users").get("remote")).resolves.toBeUndefined();
   });
 });

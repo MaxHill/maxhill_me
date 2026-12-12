@@ -5,6 +5,7 @@ import {
   OperationLog,
   RowStore,
   Sync,
+  SyncResponseIntegrityError,
 } from "../../../../packages/syncdb/dist/index.js";
 import readline from "node:readline";
 import { assert } from "@maxhill/stdx";
@@ -188,7 +189,12 @@ async function handleLine(line) {
     }
     case "Receive_sync_response_msg": {
       const syncResponse = typeof data === "string" ? JSON.parse(data) : data;
-      await db.sync(syncResponse);
+      try {
+        await db.sync(syncResponse);
+      } catch (err) {
+        // The broker corrupts some responses on purpose; the client drops them.
+        if (!(err instanceof SyncResponseIntegrityError)) throw err;
+      }
       send("Ack");
       return;
     }
