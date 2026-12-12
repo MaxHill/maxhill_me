@@ -1,0 +1,31 @@
+# Canonical verbs (O(1) build interface):
+#   run    — start the local built-from-source copy
+#   test   — bounded automated checks
+#   fuzz   — unbounded checks (none defined)
+#   deploy — publish
+
+[tasks.run]
+depends = ["//packages/components:deploy", "//packages/syncdb:deploy"]
+description = "Run the Vite dev server."
+run = "pnpm exec vite"
+
+[tasks.test]
+depends = ["//packages/components:deploy", "//packages/syncdb:deploy"]
+wait_for = ["//:bootstrap:local"]
+description = "Oxlint, type-check, and unit tests."
+run = """
+pnpm exec oxlint .
+pnpm exec tsc --noEmit
+pnpm exec tsc --noEmit -p tsconfig.service-worker.json
+pnpm exec vitest run
+"""
+
+[tasks.fuzz]
+description = "Unbounded checks (none defined)."
+run = 'echo "no-op" && exit 0'
+
+[tasks.deploy]
+wait_for = ["//:bootstrap"]
+depends = ["//packages/components:deploy", "//packages/syncdb:deploy"]
+description = "Deploy streaks (static) to VPS."
+run = "pnpm exec tsx ../../vps/streaks/deploy.ts"

@@ -1,0 +1,147 @@
+import { CRDTDatabase, newDatabase } from "@maxhill/syncdb";
+import { promisifyIDBRequest } from "@maxhill/stdx";
+import { authClient } from "./auth";
+
+const SYNC_URL = import.meta.env.VITE_SYNC_URL || "http://localhost:3001/v3/sync";
+const DB_NAME = "streaks";
+const SYNC_INTERVAL_MS = 60_000;
+const LOCAL_SYNC_DEBOUNCE_MS = 1_000;
+
+export type DB = CRDTDatabase<{
+  habits: { byCreatedAt: string[] };
+  checkins: { byHabitId: string[] };
+  meta: {};
+}>;
+
+export type Habit = {
+  _key: string;
+  name: string;
+  /** How many days a week the habit should be done, 1 to 7. */
+  timesPerWeek: number;
+  createdAt: string;
+};
+
+/** One day a habit was done. Its key is `checkinKey(habitId, date)`. */
+export type Checkin = {
+  _key: string;
+  habitId: string;
+  /** Local date, YYYY-MM-DD. */
+  date: string;
+};
+
+/**
+ * One row per habit and day, so two devices that check off the same day
+ * write the same row instead of creating duplicates.
+ */
+export function checkinKey(habitId: string, date: string): string {
+  return `${habitId}:${date}`;
+}
+
+let databasePromise: Promise<DB> | undefined;
+let stopSync: (() => void) | undefined;
+
+/** The local database for the signed-in user (or guest), opened once and shared. */
+export function getDB(): Promise<DB> {
+  databasePromise ??= openForCurrentUser();
+  return databasePromise;
+}
+
+// Signing in or out switches whose data this browser holds. The router
+// remounts the page afterwards, which reopens the database.
+authClient.onAuthChange(() => {
+  stopSync?.();
+  const previous = databasePromise;
+  databasePromise = undefined;
+  void previous?.then((database) => database.close());
+});
+
+function build(): Promise<DB> {
+  return newDatabase(DB_NAME)
+    .addTable("habits", { byCreatedAt: ["createdAt"] })
+    .addTable("checkins", { byHabitId: ["habitId"] })
+    .addTable("meta", {})
+    .withSyncRemote(SYNC_URL)
+    .withSyncHeaders(async (): Promise<Record<string, string>> => {
+      const token = await authClient.getToken();
+      return token ? { Authorization: `Bearer ${token}` } : {};
+    })
+    .withOnUnauthorized(async () => {
+      if (await authClient.getToken({ forceRefresh: true })) {
+        return true;
+      }
+      await authClient.logout();
+      return false;
+    })
+    .build()
+    .open();
+}
+
+/**
+ * Guest data becomes the first signed-in user's. When another user signs
+ * in, drop the local copy so one user's habits never sync to another.
+ */
+async function openForCurrentUser(): Promise<DB> {
+  const userID = authClient.getStoredUserID();
+  let database = await build();
+  const owner = (await database.table("meta").get("owner"))?.["userID"] as string | undefined;
+  if (userID && owner && owner !== userID) {
+    await database.close();
+    await promisifyIDBRequest(indexedDB.deleteDatabase(DB_NAME));
+    database = await build();
+  }
+  if (userID && owner !== userID) {
+    await database.table("meta").setRow("owner", { userID });
+  }
+  stopSync = startSync(database);
+  return database;
+}
+
+/** Sync on start, shortly after local writes, every minute, and when the tab returns. */
+function startSync(database: DB): () => void {
+  let running = false;
+  let again = false;
+  let timeout: number | undefined;
+
+  const sync = async () => {
+    if (running) {
+      again = true;
+      return;
+    }
+    if (!(await authClient.getToken())) {
+      return;
+    }
+    running = true;
+    try {
+      do {
+        again = false;
+        await database.sync().catch((error) => console.warn("Sync failed", error));
+      } while (again);
+    } finally {
+      running = false;
+    }
+  };
+  const syncSoon = () => {
+    clearTimeout(timeout);
+    timeout = window.setTimeout(() => void sync(), LOCAL_SYNC_DEBOUNCE_MS);
+  };
+  const syncWhenVisible = () => {
+    if (document.visibilityState === "visible") {
+      void sync();
+    }
+  };
+  const runSync = () => void sync();
+
+  const unsubscribe = database.subscribe(syncSoon, "local");
+  const interval = window.setInterval(runSync, SYNC_INTERVAL_MS);
+  document.addEventListener("visibilitychange", syncWhenVisible);
+  window.addEventListener("online", runSync);
+  runSync();
+
+  return () => {
+    unsubscribe();
+    clearTimeout(timeout);
+    clearInterval(interval);
+    document.removeEventListener("visibilitychange", syncWhenVisible);
+    window.removeEventListener("online", runSync);
+  };
+}

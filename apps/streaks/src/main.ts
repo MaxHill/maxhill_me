@@ -1,0 +1,59 @@
+import globalCSS from "@maxhill/css?inline";
+import appCSS from "./main.css?inline";
+// Registers the shared components: popover menu, input, empty state, and the
+// command palette. Same entry point as golf, which also keeps their sources
+// out of this app's type-check.
+import "@maxhill/components/register-all";
+import { installPageSounds } from "@maxhill/button-sounds/page";
+import { installThemeSwitchers } from "@maxhill/web-component-utils/theme-switcher";
+import { authClient } from "./auth";
+import { MHabitsPage } from "./pages/m-habits-page";
+import { MHabitPage } from "./pages/m-habit-page";
+
+const styles = [globalCSS, appCSS].map((css) => {
+  const sheet = new CSSStyleSheet();
+  sheet.replaceSync(css);
+  return sheet;
+});
+document.adoptedStyleSheets = styles;
+
+MHabitsPage.define();
+MHabitPage.define();
+
+/** Sign in or out from the menu. */
+async function renderAuthStatus() {
+  const signedIn = (await authClient.getToken()) !== null;
+  const button = document.createElement("button");
+  button.className = "button";
+  button.dataset["size"] = "compact";
+  button.textContent = signedIn ? "Sign out" : "Sign in to sync";
+  const accountCommand = document.getElementById("command_account");
+  if (accountCommand) {
+    accountCommand.dataset["label"] = button.textContent;
+  }
+  button.addEventListener("click", () => {
+    void (signedIn ? authClient.logout() : authClient.authorize());
+  });
+  document.querySelector(".auth-status")?.replaceChildren(button);
+}
+
+installThemeSwitchers();
+installPageSounds("hi75-soft", { volume: 0.3, pitchVariation: 0.05 });
+void renderAuthStatus();
+authClient.onAuthChange(() => void renderAuthStatus());
+
+// Production only: in dev, Vite serves modules directly and emits no worker.
+if (import.meta.env.PROD && "serviceWorker" in navigator) {
+  void navigator.serviceWorker.register("/service-worker.js");
+  // A new deploy installs a new worker, which takes over at once. Reload so
+  // the page runs the code the new worker serves.
+  let reloading = false;
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (!reloading) {
+      reloading = true;
+      window.location.reload();
+    }
+  });
+}
+
+await import("./router");

@@ -1,0 +1,379 @@
+@import "@maxhill/css";
+
+body {
+  padding-top: var(--menu-height);
+}
+
+/* ---------- Top menu ---------- */
+
+.main-menu {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--size-2);
+  min-height: var(--menu-height);
+  padding-inline: var(--size-2);
+  background: var(--color-background);
+  border-bottom: var(--border);
+
+  nav {
+    display: flex;
+    gap: var(--size-1);
+  }
+
+  a {
+    color: var(--color-text-mid);
+    text-decoration: none;
+  }
+
+  a:last-child {
+    color: var(--color-text);
+  }
+
+  a:hover {
+    color: var(--color-text-link);
+  }
+}
+
+.menu-icons {
+  display: flex;
+  align-items: center;
+  gap: var(--size-1);
+}
+
+/* The mute toggle shows a speaker while sound is on and a crossed-out one while muted. */
+.icon-button {
+  display: grid;
+  place-items: center;
+  padding: var(--size-1);
+  color: var(--color-text);
+  background: none;
+  border: none;
+  border-radius: var(--radius-box);
+  cursor: pointer;
+
+  & > svg {
+    grid-area: 1 / 1;
+  }
+
+  &[aria-pressed="true"] > .sound-on,
+  &[aria-pressed="false"] > .sound-off {
+    visibility: hidden;
+  }
+
+  &:hover {
+    background-color: var(--color-primary-fill-softer);
+  }
+
+  &:focus-visible {
+    outline: var(--outline);
+    outline-offset: 2px;
+  }
+}
+
+.menu-button {
+  margin-inline-start: var(--size-1);
+  padding: 0;
+  font: var(--h3);
+  font-family: var(--ff-display);
+  color: var(--color-text);
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+
+.menu-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-2);
+
+  &:not(:last-child) {
+    padding-bottom: var(--size-2);
+    border-bottom: var(--border);
+  }
+}
+
+.menu-title {
+  margin: 0;
+  font-family: var(--ff-display);
+  font-size: var(--font-size-0);
+  color: var(--color-text-weak);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+/* ---------- Page ---------- */
+
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-3);
+  max-width: 40rem;
+  margin-inline: auto;
+  padding: var(--size-3) var(--body-margin) var(--size-8);
+}
+
+.page-back {
+  font: var(--p2);
+  font-family: var(--ff-display);
+  color: var(--color-text-softer);
+  text-decoration: none;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.page-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--size-2);
+
+  h1 {
+    margin: 0;
+    font: var(--h1);
+    font-family: var(--ff-display);
+  }
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-2);
+
+  h2 {
+    margin: 0;
+    font: var(--h3);
+    font-family: var(--ff-display);
+  }
+}
+
+.dialog {
+  width: min(28rem, calc(100vw - var(--size-4) * 2));
+  padding: var(--size-4);
+  color: var(--color-text);
+  background: var(--color-background);
+  border: 1px solid var(--color-stroke);
+
+  h2 {
+    margin: 0 0 var(--size-3);
+  }
+
+  &::backdrop {
+    background: oklch(0% 0 0 / 0.5);
+  }
+}
+
+/* ---------- Week navigation ---------- */
+
+.week-navigation {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.week-label {
+  font: var(--p);
+  font-family: var(--ff-display);
+  color: var(--color-text-link);
+  background: none;
+  border: none;
+  cursor: pointer;
+
+  &:disabled {
+    color: var(--color-text);
+    cursor: default;
+  }
+}
+
+/* ---------- Habits ---------- */
+
+.habit-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--color-stroke);
+}
+
+.habit-row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-2);
+  padding-block: var(--size-3);
+  border-bottom: 1px solid var(--color-stroke);
+}
+
+.habit-row-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--size-2);
+}
+
+.habit-name {
+  min-width: 0;
+  overflow: hidden;
+  font: var(--h3);
+  font-family: var(--ff-display);
+  color: var(--color-text);
+  text-decoration: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+
+  &:hover {
+    color: var(--color-text-link);
+  }
+}
+
+.progress {
+  display: flex;
+  flex-shrink: 0;
+  gap: var(--size-2);
+  font: var(--p2);
+  color: var(--color-text-softer);
+}
+
+.progress-count {
+  font-family: var(--ff-display);
+  color: var(--color-text);
+}
+
+.progress[data-met] .progress-count,
+.history-count[data-met] {
+  color: var(--color-constructive-text-colorful);
+}
+
+/* ---------- Week strip ---------- */
+
+.week-strip {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: var(--size-1);
+}
+
+.day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-height: 3rem;
+  padding: var(--size-1) 0;
+  font-family: var(--ff-display);
+  color: var(--color-text);
+  background: var(--color-surface);
+  border: 1px solid var(--color-stroke);
+  border-radius: var(--radius-box);
+  cursor: pointer;
+
+  &:hover:not(:disabled) {
+    border-color: var(--color-stroke-strong);
+  }
+
+  &[data-today] {
+    border-color: var(--color-text);
+  }
+
+  &[aria-pressed="true"] {
+    color: var(--color-constructive-text-on-loud);
+    background: var(--color-constructive-fill-loud);
+    border-color: var(--color-constructive-fill-loud);
+  }
+
+  &:disabled {
+    opacity: 0.35;
+    cursor: default;
+  }
+
+  &:focus-visible {
+    outline: var(--outline);
+    outline-offset: 2px;
+  }
+}
+
+.day-name {
+  font-size: var(--font-size-0);
+  opacity: 0.7;
+}
+
+/* ---------- History ---------- */
+
+.history {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.history-week {
+  display: grid;
+  grid-template-columns: 4rem 1fr 2.5rem;
+  align-items: center;
+  gap: var(--size-2);
+}
+
+.history-label {
+  font: var(--p2);
+  color: var(--color-text-softer);
+}
+
+.history-count {
+  font-family: var(--ff-display);
+  text-align: end;
+}
+
+/* ---------- Habit form ---------- */
+
+.target {
+  margin: 0;
+  padding: 0;
+  border: none;
+
+  legend {
+    margin-bottom: var(--size-1);
+    font: var(--p2);
+  }
+}
+
+.target-options {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: var(--size-1);
+
+  input {
+    position: absolute;
+    opacity: 0;
+  }
+
+  span {
+    display: grid;
+    place-items: center;
+    height: var(--size-7);
+    font-family: var(--ff-display);
+    border: 1px solid var(--color-stroke);
+    border-radius: var(--radius-box);
+    cursor: pointer;
+  }
+
+  input:checked + span {
+    color: var(--color-primary-text-on-loud);
+    background: var(--color-primary-fill-loud);
+    border-color: var(--color-primary-fill-loud);
+  }
+
+  input:focus-visible + span {
+    outline: var(--outline);
+    outline-offset: 2px;
+  }
+}
+
+.form-actions {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--size-2);
+}

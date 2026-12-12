@@ -171,6 +171,46 @@ importers:
         specifier: ^4.0.0
         version: 4.54.0(@cloudflare/workers-types@4.20251212.0)
 
+  apps/streaks:
+    dependencies:
+      '@maxhill/button-sounds':
+        specifier: workspace:*
+        version: link:../../packages/button-sounds
+      '@maxhill/components':
+        specifier: workspace:*
+        version: link:../../packages/components
+      '@maxhill/css':
+        specifier: workspace:*
+        version: link:../../packages/css
+      '@maxhill/stdx':
+        specifier: workspace:*
+        version: link:../../packages/ts-stdx
+      '@maxhill/syncdb':
+        specifier: workspace:*
+        version: link:../../packages/syncdb
+      '@maxhill/web-component-utils':
+        specifier: workspace:*
+        version: link:../../packages/web-component-utils
+      '@openauthjs/openauth':
+        specifier: ^0.4.3
+        version: 0.4.3(arctic@2.3.4)(hono@4.10.8)
+      lit-html:
+        specifier: ^3.2.1
+        version: 3.3.2
+      universal-router:
+        specifier: ^9.2.1
+        version: 9.2.1
+    devDependencies:
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+      vite:
+        specifier: ^6.0.11
+        version: 6.4.1(@types/node@24.9.1)(tsx@4.22.4)(yaml@2.8.1)
+      vitest:
+        specifier: ^3.2.4
+        version: 3.2.4(@types/debug@4.1.12)(@types/node@24.9.1)(jsdom@26.1.0)(tsx@4.22.4)(yaml@2.8.1)
+
   apps/syncdb-server:
     dependencies:
       '@maxhill/stdx':

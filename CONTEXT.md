@@ -8,7 +8,7 @@ It also contains the tools that provision and deploy one OVHcloud VPS.
 ### Apps
 
 **App**: A deployable unit with source at `/apps/<name>/`. Today:
-`site` (Astro), `golf` (PWA), `syncdb-server` (OCaml, serves `sync`),
+`site` (Astro), `golf` (PWA), `streaks` (habit tracker), `syncdb-server` (OCaml, serves `sync`),
 `auth` (Bun-compiled). _Avoid_: service (ambiguous — see below),
 project, package.
 
@@ -17,7 +17,7 @@ run as a systemd unit and reverse-proxied by Caddy. Today:
 `syncdb-server` and `auth`. _Avoid_: service (unqualified — drifts).
 
 **Static app**: An app whose deploy artifact is a built directory of
-HTML/JS/CSS, served by Caddy's `file_server`. Today: `site`, `golf`.
+HTML/JS/CSS, served by Caddy's `file_server`. Today: `site`, `golf`, `streaks`.
 
 **On-box helper**: A systemd unit and a compiled binary.
 Deploy scripts install it.
@@ -46,7 +46,7 @@ Bootstrap only adds or updates files. It does not remove files.
 
 **Deploy**: Ship one app to the VPS.
 Each app has `vps/<app>/deploy.ts`.
-Run one app with `mise run deploy:<app>` or all four apps with
+Run one app with `mise run deploy:<app>` or every app with
 `mise run deploy`. GitHub Actions runs the all-app task after pushes to main.
 The deploy script compiles and ships `deploy-remote.ts` with app files.
 Then it runs the remote binary as user `deploy` on the box.

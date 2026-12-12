@@ -169,12 +169,14 @@ await $`install -m 644 ${`${V}/site/site.caddy`} /etc/caddy/sites/site.caddy`;
 
 await $`install -m 644 ${`${V}/golf/golf.caddy`} /etc/caddy/sites/golf.caddy`;
 
+await $`install -m 644 ${`${V}/streaks/streaks.caddy`} /etc/caddy/sites/streaks.caddy`;
+
 await $`install -m 644 ${`${V}/alert-on-failure/alert-on-failure@.service`} \
   /etc/systemd/system/alert-on-failure@.service`;
 await $`install -D -m 644 ${`${V}/litestream/litestream.override.service`} \
   /etc/systemd/system/litestream.service.d/override.conf`;
 
-for (const app of ["syncdb-server", "auth", "site", "golf", "alert-on-failure"]) {
+for (const app of ["syncdb-server", "auth", "site", "golf", "streaks", "alert-on-failure"]) {
   await $`mkdir -p /opt/${app} /etc/${app}`;
   await $`chown deploy:deploy /opt/${app} /etc/${app}`;
   await $`chmod 700 /etc/${app}`;

@@ -1,0 +1,35 @@
+import { html, type TemplateResult } from "lit-html";
+import type { Habit } from "../db";
+import { weekStrip } from "./week-strip";
+
+/** How many times this week against the target, and the streak in weeks. */
+export function progress(count: number, timesPerWeek: number, streak: number): TemplateResult {
+  return html`
+    <span class="progress" ?data-met=${count >= timesPerWeek}>
+      <span class="progress-count">${count}/${timesPerWeek}</span>
+      <span class="progress-streak">${streak} ${streak === 1 ? "week" : "weeks"} streak</span>
+    </span>
+  `;
+}
+
+/** A habit on the overview: its name, progress, and the days of one week. */
+export function habitRow(options: {
+  habit: Habit;
+  days: string[];
+  done: ReadonlySet<string>;
+  today: string;
+  count: number;
+  streak: number;
+  onToggle: (date: string, done: boolean) => void;
+}): TemplateResult {
+  const { habit, days, done, today, count, streak, onToggle } = options;
+  return html`
+    <li class="habit-row">
+      <div class="habit-row-header">
+        <a class="habit-name" href="/habits/${habit._key}">${habit.name}</a>
+        ${progress(count, habit.timesPerWeek, streak)}
+      </div>
+      ${weekStrip({ days, done, today, onToggle })}
+    </li>
+  `;
+}
