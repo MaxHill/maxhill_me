@@ -139,9 +139,11 @@ export class AuthClient {
       }
 
       return access;
-    } catch {
-      await this.logout();
-      return null;
+    } catch (error) {
+      // The refresh request itself failed, for example offline. The tokens
+      // may still be good, so keep them and try again on the next call.
+      console.warn("Token refresh failed; keeping the stored tokens", error);
+      return access;
     }
   }
 
