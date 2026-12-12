@@ -29,6 +29,19 @@ export enum SyncErrorCode {
 }
 
 /**
+ * Thrown by `sync()` when a response fails its hash check. The response is
+ * dropped without applying any of it.
+ */
+export class SyncResponseIntegrityError extends Error {
+  readonly code = SyncErrorCode.RESPONSE_INTEGRITY_FAILED;
+
+  constructor() {
+    super("Sync response failed its hash check and was dropped");
+    this.name = "SyncResponseIntegrityError";
+  }
+}
+
+/**
  * Structured error returned by the sync API
  */
 export interface SyncError {

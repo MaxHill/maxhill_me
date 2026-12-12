@@ -10,6 +10,7 @@ import { RowStore } from "../indexeddb/rowStore.ts";
 import { LWWField, ROW_KEY } from "../crdt.ts";
 import { PersistedLogicalClock } from "../persistedLogicalClock.ts";
 import { Sync, SyncResponse } from "../sync/index.ts";
+import { SyncResponseIntegrityError } from "../sync/errors.ts";
 import { promisifyIDBRequest } from "../utils.ts";
 import { Table } from "../table.ts";
 import { DatabaseSchema, EmptySchema } from "../types.ts";
@@ -143,8 +144,7 @@ export class CRDTDatabase<TSchema extends DatabaseSchema = EmptySchema> {
 
     const responseIsValid = await this.syncManager.validateResponseHash(response);
     if (!responseIsValid) {
-      console.warn("Dropping invalid sync response without crashing the client.");
-      return;
+      throw new SyncResponseIntegrityError();
     }
 
     const writeTx = this.lifecycle.transaction(
