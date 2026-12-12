@@ -15,8 +15,8 @@ export type UpstreamSubscribeOptions = {
    */
   onCatchUp?: () => void | Promise<void>;
   /**
-   * After HTTP 401/403: refresh credentials and return true to retry once,
-   * or false to stop the subscription (e.g. after logout).
+   * After HTTP 401/403: refresh credentials and return true to retry after
+   * `reconnectDelayMs`, or false to stop the subscription (e.g. after logout).
    */
   onUnauthorized?: () => Promise<boolean>;
   signal: AbortSignal;
@@ -90,7 +90,10 @@ export async function runUpstreamSubscription(
           if (!shouldRetry || options.signal.aborted) {
             return;
           }
-          // Immediate retry with refreshed token — no catch-up until open succeeds.
+          // Retry with the refreshed token after a pause, so a server that
+          // keeps rejecting it is not hit in a tight loop. No catch-up until
+          // the stream opens.
+          await sleep(reconnectDelayMs, options.signal);
           continue;
         }
 

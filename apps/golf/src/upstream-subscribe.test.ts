@@ -100,6 +100,33 @@ describe("runUpstreamSubscription", () => {
     expect(unauthorizedCalls).to.equal(1);
   });
 
+  it("waits before retrying after a 401 even when onUnauthorized returns true", async () => {
+    let fetchCount = 0;
+    const abort = new AbortController();
+
+    globalThis.fetch = (async () => {
+      fetchCount += 1;
+      return new Response(null, { status: 401 });
+    }) as typeof fetch;
+
+    setTimeout(() => abort.abort(), 100);
+    await runUpstreamSubscription({
+      url: "http://example.test/subscribe/golf?clientId=c1",
+      getToken: async () => "tok",
+      onUpstreamChange: async () => {},
+      // Yield like a real token refresh, so a tight loop still lets the abort run.
+      onUnauthorized: async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        return true;
+      },
+      signal: abort.signal,
+      reconnectDelayMs: 40,
+    });
+
+    // About 100 / 40 attempts; a tight loop makes hundreds.
+    expect(fetchCount).to.be.within(2, 4);
+  });
+
   it("backs off on 429 without tight retry loop", async () => {
     let fetchCount = 0;
     const abort = new AbortController();
