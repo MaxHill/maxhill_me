@@ -3,6 +3,9 @@ type pool = (connection, Caqti_error.t) Caqti_eio.Pool.t
 
 let ( let* ) = Result.bind
 
+let sqlite_uri path =
+  Uri.make ~scheme:"sqlite3" ~path ~query:[ ("busy_timeout", [ "5000" ]) ] ()
+
 type db_crdt_operation = {
   server_version : int64;
   tenant_id : string;

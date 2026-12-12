@@ -28,6 +28,11 @@ type error =
 
 val error_to_string : error -> string
 
+(** The SQLite URI for the database file at [path]. A connection waits up to
+    5 seconds for a lock held by another connection, such as Litestream's WAL
+    checkpoint, instead of failing at once with SQLITE_BUSY. *)
+val sqlite_uri : string -> Uri.t
+
 val init_schema : connection -> (unit, error) result
 val count_operations : connection -> tenant_id:string -> db_name:string -> (int, error) result
 val insert_crdt_operation : connection -> db_crdt_operation -> (int64, error) result

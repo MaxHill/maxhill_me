@@ -21,7 +21,7 @@ let fail_on_repository_error action = function
 let () =
   let config = Sync.Config.init () in
   configure_logs config.log_level;
-  let uri = Uri.make ~scheme:"sqlite3" ~path:config.db_path () in
+  let uri = Sync.Repository.sqlite_uri config.db_path in
 
   Log.info (fun m -> m "booting sync server");
 
