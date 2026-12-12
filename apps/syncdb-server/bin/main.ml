@@ -37,7 +37,7 @@ let () =
 
   let auth =
     Sync.Auth.create env ~sw ~issuer_url:config.auth.issuer
-      ~audience:config.auth.audience ~allowed_algs:config.auth.allowed_algs
+      ~audiences:config.auth.audiences ~allowed_algs:config.auth.allowed_algs
     |> function
     | Ok auth -> auth
     | Error msg -> failwith ("auth init failed: " ^ msg)

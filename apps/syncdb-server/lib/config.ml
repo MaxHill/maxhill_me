@@ -1,6 +1,6 @@
 type auth = {
   issuer : string;
-  audience : string;
+  audiences : string list;
   allowed_algs : Jose.Jwa.alg list;
 }
 
@@ -83,7 +83,11 @@ let init ?(getenv = Sys.getenv_opt) () =
     auth =
       {
         issuer = required_value "AUTH_ISSUER_URL" (opt "AUTH_ISSUER_URL");
-        audience = required_value "AUTH_AUDIENCE" (opt "AUTH_AUDIENCE");
+        audiences =
+          required_value "AUTH_AUDIENCE" (opt "AUTH_AUDIENCE")
+          |> String.split_on_char ','
+          |> List.map String.trim
+          |> List.filter (fun audience -> audience <> "");
         allowed_algs = parse_allowed_algs (opt "AUTH_ALLOWED_ALGS");
       };
   }

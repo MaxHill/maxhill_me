@@ -1,8 +1,8 @@
-let make_auth_and_sign ?issuer ?audience ?(allowed_algs = [ `HS256; `RS256; `ES256 ]) ~claims () =
+let make_auth_and_sign ?issuer ?audiences ?(allowed_algs = [ `HS256; `RS256; `ES256 ]) ~claims () =
   let key = Jose.Jwk.make_oct "super-secret" in
   let public_key = Jose.Jwk.pub_of_priv key in
   let jwks = { Jose.Jwks.keys = [ public_key ] } in
-  let auth = Sync.Auth.create_from_jwks ?issuer ?audience ~allowed_algs jwks in
+  let auth = Sync.Auth.create_from_jwks ?issuer ?audiences ~allowed_algs jwks in
   let payload =
     List.fold_left
       (fun acc (k, v) -> Jose.Jwt.add_claim k v acc)
@@ -39,7 +39,7 @@ let assert_valid_token_returns_subject () =
   let auth, token =
     make_auth_and_sign
       ~issuer:"https://issuer.test"
-      ~audience:"sync-api"
+      ~audiences:[ "golf-app"; "sync-api" ]
       ~allowed_algs:[ `HS256 ]
       ~claims:
         [ ("sub", `String "user-123")
@@ -79,7 +79,7 @@ let assert_audience_mismatch_rejected () =
   let exp = now_unix_int () + 3600 in
   let auth, token =
     make_auth_and_sign
-      ~audience:"sync-api"
+      ~audiences:[ "golf-app"; "sync-api" ]
       ~allowed_algs:[ `HS256 ]
       ~claims:[ ("sub", `String "user-123"); ("exp", `Int exp); ("aud", `String "other-api") ]
       ()

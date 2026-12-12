@@ -13,7 +13,7 @@ type t = {
   cache_mutex : Eio.Mutex.t;
   mutable jwks : Jose.Jwks.t;
   issuer : string option;
-  audience : string option;
+  audiences : string list option;
   allowed_algs : Jose.Jwa.alg list;
 }
 
@@ -51,9 +51,9 @@ let fetch_jwks env ~sw issuer_url =
                 (Printf.sprintf "failed to parse JWKS: %s"
                    (Printexc.to_string exn))))
 
-let create_from_jwks ?issuer ?audience
+let create_from_jwks ?issuer ?audiences
     ?(allowed_algs = [ `HS256; `RS256; `ES256 ]) jwks =
-  { cache_mutex = Eio.Mutex.create (); jwks; issuer; audience; allowed_algs }
+  { cache_mutex = Eio.Mutex.create (); jwks; issuer; audiences; allowed_algs }
 
 let refresh_jwks_forever env cache ~issuer_url =
   let clock = Eio.Stdenv.clock env in
@@ -68,12 +68,12 @@ let refresh_jwks_forever env cache ~issuer_url =
         | Error msg -> Log.err (fun m -> m "JWKS refresh failed: %s" msg))
   done
 
-let create env ~sw ~issuer_url ~audience ~allowed_algs =
+let create env ~sw ~issuer_url ~audiences ~allowed_algs =
   match fetch_jwks env ~sw issuer_url with
   | Error msg -> Error msg
   | Ok jwks ->
       let cache =
-        create_from_jwks ~issuer:issuer_url ~audience ~allowed_algs jwks
+        create_from_jwks ~issuer:issuer_url ~audiences ~allowed_algs jwks
       in
       Eio.Fiber.fork ~sw (fun () -> refresh_jwks_forever env cache ~issuer_url);
       Ok cache
@@ -135,10 +135,10 @@ let audience_claim_matches jwt expected =
   | _ -> false
 
 let ensure_audience t jwt =
-  match t.audience with
+  match t.audiences with
   | None -> Ok ()
-  | Some expected ->
-      if audience_claim_matches jwt expected then Ok ()
+  | Some accepted ->
+      if List.exists (audience_claim_matches jwt) accepted then Ok ()
       else Error Token_audience_mismatch
 
 let user_id_from_jwt jwt =

@@ -1,6 +1,6 @@
 type auth = {
   issuer : string;
-  audience : string;
+  audiences : string list;  (** Accepted [aud] claims: one per client app. *)
   allowed_algs : Jose.Jwa.alg list;
 }
 

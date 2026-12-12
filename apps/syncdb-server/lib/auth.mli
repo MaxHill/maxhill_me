@@ -17,13 +17,13 @@ val create
   :  Eio_unix.Stdenv.base
   -> sw:Eio.Switch.t
   -> issuer_url:string
-  -> audience:string
+  -> audiences:string list
   -> allowed_algs:Jose.Jwa.alg list
   -> (t, string) result
 
 val create_from_jwks
   :  ?issuer:string
-  -> ?audience:string
+  -> ?audiences:string list
   -> ?allowed_algs:Jose.Jwa.alg list
   -> Jose.Jwks.t
   -> t
