@@ -127,7 +127,10 @@ export class AuthClient {
     }
 
     try {
-      const refreshed = await this.openAuthClient.refresh(refresh, { access });
+      // Do not pass `{ access }`: OpenAuth then skips the request while the
+      // access token is valid, so a forced refresh would return the token
+      // the server just rejected.
+      const refreshed = await this.openAuthClient.refresh(refresh);
       if (refreshed["err"]) {
         await this.logout();
         return null;

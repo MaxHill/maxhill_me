@@ -128,16 +128,19 @@ function buildAndOpenDatabase(): Promise<DBInterface> {
       }
       return { Authorization: `Bearer ${token}` };
     })
-    .withOnUnauthorized(async () => {
-      const token = await authClient.getToken();
-      if (token) {
-        return true;
-      }
-      authClient.logout();
-      return false;
-    })
+    .withOnUnauthorized(handleUnauthorized)
     .build()
     .open();
+}
+
+/** After a 401: get a new token and retry, or log out when there is none. */
+async function handleUnauthorized(): Promise<boolean> {
+  const token = await authClient.getToken({ forceRefresh: true });
+  if (token) {
+    return true;
+  }
+  await authClient.logout();
+  return false;
 }
 
 async function deleteLocalDatabase(name: string): Promise<void> {
@@ -192,15 +195,7 @@ function startSyncStrategies(db: DBInterface): void {
       syncUrl: SYNC_URL,
       dbName: DB_NAME,
       getToken: () => authClient.getToken(),
-      onUnauthorized: async () => {
-        // Match POST /v3/sync: try a forced refresh once, else log out.
-        const token = await authClient.getToken({ forceRefresh: true });
-        if (token) {
-          return true;
-        }
-        await authClient.logout();
-        return false;
-      },
+      onUnauthorized: handleUnauthorized,
     }),
   ];
 }

@@ -112,6 +112,20 @@ describe("AuthClient", () => {
     expect(token).to.equal("a1");
   });
 
+  it("getToken with forceRefresh fetches new tokens while the access token is valid", async () => {
+    await seedTokens({ access: "rejected", refresh: "r1", expiresIn: 3600 });
+    // Like OpenAuth: given a valid `access`, refresh returns no tokens and makes no request.
+    const client = new AuthClient({
+      refresh: async (_refresh: string, options?: { access?: string }) =>
+        options?.access
+          ? { ["err"]: false }
+          : { ["err"]: false, tokens: { access: "new", refresh: "r2", expiresIn: 3600 } },
+    } as any);
+
+    expect(await client.getToken({ forceRefresh: true })).to.equal("new");
+    expect(await readStoredValue("access_token")).to.equal("new");
+  });
+
   it("logout clears auth state and emits unauthenticated", async () => {
     await seedTokens({ access: "a1", refresh: "r1", expiresIn: 3600 });
     const client = new AuthClient({} as any);
