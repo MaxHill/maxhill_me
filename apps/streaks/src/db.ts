@@ -16,26 +16,23 @@ export type DB = CRDTDatabase<{
 export type Habit = {
   _key: string;
   name: string;
-  /** How many days a week the habit should be done, 1 to 7. */
+  /** How many times a week the habit should be done. */
   timesPerWeek: number;
   createdAt: string;
 };
 
-/** One day a habit was done. Its key is `checkinKey(habitId, date)`. */
+/**
+ * One time a habit was done. A day can have several. Each registration is
+ * its own row, so two devices that register on the same day keep both.
+ */
 export type Checkin = {
   _key: string;
   habitId: string;
   /** Local date, YYYY-MM-DD. */
   date: string;
+  /** ISO time it was registered. Rows from before this field have none. */
+  createdAt?: string;
 };
-
-/**
- * One row per habit and day, so two devices that check off the same day
- * write the same row instead of creating duplicates.
- */
-export function checkinKey(habitId: string, date: string): string {
-  return `${habitId}:${date}`;
-}
 
 let databasePromise: Promise<DB> | undefined;
 let stopSync: (() => void) | undefined;

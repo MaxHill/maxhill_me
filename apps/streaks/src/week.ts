@@ -70,3 +70,12 @@ export function weekStreak(
   }
   return streak;
 }
+
+/** How many times each date appears in `dates`. */
+export function countByDate(dates: Iterable<string>): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const date of dates) {
+    counts.set(date, (counts.get(date) ?? 0) + 1);
+  }
+  return counts;
+}

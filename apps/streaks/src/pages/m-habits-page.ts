@@ -1,17 +1,29 @@
 import { MElement } from "@maxhill/web-component-utils";
 import { html, render } from "lit-html";
 import { createRef, "ref" as reference } from "lit-html/directives/ref.js";
-import { checkinKey, getDB, type Checkin, type DB, type Habit } from "../db";
-import { addDays, countInWeek, parseDate, today, weekDays, weekStart, weekStreak } from "../week";
+import { getDB, type Checkin, type DB, type Habit } from "../db";
+import {
+  addDays,
+  countByDate,
+  countInWeek,
+  parseDate,
+  today,
+  weekDays,
+  weekStart,
+  weekStreak,
+} from "../week";
 import { page } from "../parts/page";
 import { habitForm, type HabitInput } from "../parts/habit-form";
 import { habitRow } from "../parts/habit-row";
+import { celebrate } from "../parts/celebrate";
+import { undoToast } from "../parts/undo-toast";
 import { goTo, PageCommands } from "../page-commands";
 
+const TOAST_MS = 4_000;
 const weekLabel = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short" });
 
 /**
- * Every habit with the days of one week to check off.
+ * Every habit with the days of one week to register.
  * Route: /
  */
 export class MHabitsPage extends MElement {
@@ -20,9 +32,12 @@ export class MHabitsPage extends MElement {
   private db!: DB;
   private unsubscribe: (() => void) | undefined;
   private habits: Habit[] = [];
-  private doneByHabit = new Map<string, Set<string>>();
+  /** Each habit's registrations, oldest first. */
+  private checkinsByHabit = new Map<string, Checkin[]>();
   /** 0 is the current week, -1 the one before. */
   private weekOffset = 0;
+  private toast: { message: string; onUndo: () => void } | undefined;
+  private toastTimer: number | undefined;
   private dialog = createRef<HTMLDialogElement>();
   private commands = new PageCommands();
 
@@ -38,6 +53,7 @@ export class MHabitsPage extends MElement {
   disconnectedCallback() {
     this.commands.clear();
     this.unsubscribe?.();
+    clearTimeout(this.toastTimer);
   }
 
   private async load() {
@@ -45,22 +61,68 @@ export class MHabitsPage extends MElement {
     for await (const row of this.db.table("habits").index("byCreatedAt").query()) {
       habits.push(row as Habit);
     }
-    const doneByHabit = new Map<string, Set<string>>();
+    const checkinsByHabit = new Map<string, Checkin[]>();
     for await (const row of this.db.table("checkins").query()) {
       const checkin = row as Checkin;
-      const dates = doneByHabit.get(checkin.habitId) ?? new Set();
-      doneByHabit.set(checkin.habitId, dates.add(checkin.date));
+      checkinsByHabit.set(checkin.habitId, [
+        ...(checkinsByHabit.get(checkin.habitId) ?? []),
+        checkin,
+      ]);
+    }
+    for (const checkins of checkinsByHabit.values()) {
+      checkins.sort((a, b) => (a.createdAt ?? "").localeCompare(b.createdAt ?? ""));
     }
     this.habits = habits;
-    this.doneByHabit = doneByHabit;
+    this.checkinsByHabit = checkinsByHabit;
     this.render();
   }
 
-  private toggle = async (habitId: string, date: string, done: boolean) => {
-    const checkins = this.db.table("checkins");
-    const key = checkinKey(habitId, date);
-    await (done ? checkins.deleteRow(key) : checkins.setRow(key, { habitId, date }));
+  private dates(habit: Habit): string[] {
+    return (this.checkinsByHabit.get(habit._key) ?? []).map((checkin) => checkin.date);
+  }
+
+  private register = async (habit: Habit, date: string, button?: HTMLElement) => {
+    const before = countInWeek(this.dates(habit), weekStart(date));
+    const goalMet = before < habit.timesPerWeek && before + 1 >= habit.timesPerWeek;
+    if (button) {
+      celebrate(button, { step: before + 1, goalMet });
+    }
+    const key = crypto.randomUUID();
+    await this.db.table("checkins").setRow(key, {
+      habitId: habit._key,
+      date,
+      createdAt: new Date().toISOString(),
+    });
+    this.showToast(
+      goalMet
+        ? `${habit.name}: weekly goal met!`
+        : `${habit.name}: ${before + 1}/${habit.timesPerWeek}`,
+      () => void this.db.table("checkins").deleteRow(key),
+    );
   };
+
+  /** Remove the latest registration of `habit` on `date`. */
+  private unregister = async (habit: Habit, date: string) => {
+    const latest = (this.checkinsByHabit.get(habit._key) ?? [])
+      .filter((checkin) => checkin.date === date)
+      .at(-1);
+    if (latest) {
+      await this.db.table("checkins").deleteRow(latest._key);
+    }
+  };
+
+  private showToast(message: string, undo: () => void) {
+    clearTimeout(this.toastTimer);
+    this.toast = { message, onUndo: () => { undo(); this.hideToast(); } };
+    this.toastTimer = window.setTimeout(() => this.hideToast(), TOAST_MS);
+    this.render();
+  }
+
+  private hideToast() {
+    clearTimeout(this.toastTimer);
+    this.toast = undefined;
+    this.render();
+  }
 
   private create = async ({ name, timesPerWeek }: HabitInput) => {
     const _key = crypto.randomUUID();
@@ -105,7 +167,7 @@ export class MHabitsPage extends MElement {
     if (this.habits.length === 0) {
       return html`
         <m-empty-state title="$ streaks --list"
-          message="No habits yet. Add one and choose how many days a week to do it.">
+          message="No habits yet. Add one and choose how many times a week to do it.">
           <button slot="action" type="button" class="button"
             @click=${this.openDialog}>New habit</button>
         </m-empty-state>
@@ -115,15 +177,16 @@ export class MHabitsPage extends MElement {
       ${this.renderWeekNavigation(start)}
       <ul class="habit-list">
         ${this.habits.map((habit) => {
-          const done = this.doneByHabit.get(habit._key) ?? new Set<string>();
+          const dates = this.dates(habit);
           return habitRow({
             habit,
             days,
-            done,
+            counts: countByDate(dates),
             today: currentDate,
-            count: countInWeek(done, start),
-            streak: weekStreak(done, habit.timesPerWeek, currentDate),
-            onToggle: (date, isDone) => void this.toggle(habit._key, date, isDone),
+            count: countInWeek(dates, start),
+            streak: weekStreak(dates, habit.timesPerWeek, currentDate),
+            onAdd: (date, button) => void this.register(habit, date, button),
+            onRemove: (date) => void this.unregister(habit, date),
           });
         })}
       </ul>
@@ -135,16 +198,14 @@ export class MHabitsPage extends MElement {
     this.commands.set([
       { id: "new-habit", label: "New habit", group: "Habits", keywords: "add create",
         run: this.openDialog },
-      ...this.habits.flatMap((habit) => {
-        const done = this.doneByHabit.get(habit._key)?.has(currentDate) ?? false;
-        return [
-          { id: `today-${habit._key}`, group: "Today", keywords: "check done toggle",
-            label: `${done ? "Undo" : "Check off"} ${habit.name}`,
-            run: () => void this.toggle(habit._key, currentDate, done) },
-          { id: `open-${habit._key}`, group: "Habits", keywords: "history settings",
-            label: `Open ${habit.name}`, run: () => goTo(`/habits/${habit._key}`) },
-        ];
-      }),
+      ...this.habits.flatMap((habit) => [
+        { id: `today-${habit._key}`, group: "Today", keywords: "register done check",
+          label: `Add ${habit.name} today`,
+          run: () => void this.register(habit, currentDate, this.querySelector<HTMLElement>(
+            `[data-habit="${habit._key}"] .day[data-today]`) ?? undefined) },
+        { id: `open-${habit._key}`, group: "Habits", keywords: "history settings",
+          label: `Open ${habit.name}`, run: () => goTo(`/habits/${habit._key}`) },
+      ]),
       { id: "previous-week", label: "Previous week", group: "Week", keywords: "back earlier",
         run: () => this.showWeek(this.weekOffset - 1) },
       ...(this.weekOffset < 0
@@ -172,6 +233,7 @@ export class MHabitsPage extends MElement {
             <h2>New habit</h2>
             ${form}
           </dialog>
+          ${undoToast(this.toast)}
         `,
       }),
       this,

@@ -16,20 +16,21 @@ export function progress(count: number, timesPerWeek: number, streak: number): T
 export function habitRow(options: {
   habit: Habit;
   days: string[];
-  done: ReadonlySet<string>;
+  counts: ReadonlyMap<string, number>;
   today: string;
   count: number;
   streak: number;
-  onToggle: (date: string, done: boolean) => void;
+  onAdd: (date: string, button: HTMLElement) => void;
+  onRemove: (date: string) => void;
 }): TemplateResult {
-  const { habit, days, done, today, count, streak, onToggle } = options;
+  const { habit, days, counts, today, count, streak, onAdd, onRemove } = options;
   return html`
-    <li class="habit-row">
+    <li class="habit-row" data-habit=${habit._key}>
       <div class="habit-row-header">
         <a class="habit-name" href="/habits/${habit._key}">${habit.name}</a>
         ${progress(count, habit.timesPerWeek, streak)}
       </div>
-      ${weekStrip({ days, done, today, onToggle })}
+      ${weekStrip({ days, counts, today, onAdd, onRemove })}
     </li>
   `;
 }

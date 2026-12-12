@@ -2,6 +2,18 @@ import { html, nothing, type TemplateResult } from "lit-html";
 
 export type HabitInput = { name: string; timesPerWeek: number };
 
+/** Make a stepper button change the number input next to it. */
+function step(direction: 1 | -1) {
+  return (event: Event) => {
+    const input = (event.currentTarget as HTMLElement).parentElement?.querySelector("input");
+    if (direction > 0) {
+      input?.stepUp();
+    } else {
+      input?.stepDown();
+    }
+  };
+}
+
 /** Name and weekly target for a new or existing habit. */
 export function habitForm(options: {
   habit?: HabitInput;
@@ -30,17 +42,14 @@ export function habitForm(options: {
         value=${habit?.name ?? ""}
       ></m-input>
       <fieldset class="target">
-        <legend>Days per week</legend>
-        <div class="target-options">
-          ${[1, 2, 3, 4, 5, 6, 7].map(
-            (count) => html`
-              <label>
-                <input type="radio" name="timesPerWeek" value=${count}
-                  ?checked=${count === target} />
-                <span>${count}</span>
-              </label>
-            `,
-          )}
+        <legend>Times per week</legend>
+        <div class="stepper">
+          <button type="button" class="button" data-variant="secondary" aria-label="Fewer"
+            @click=${step(-1)}>−</button>
+          <input type="number" name="timesPerWeek" min="1" max="99" required
+            aria-label="Times per week" value=${target} />
+          <button type="button" class="button" data-variant="secondary" aria-label="More"
+            @click=${step(1)}>+</button>
         </div>
       </fieldset>
       <div class="form-actions">

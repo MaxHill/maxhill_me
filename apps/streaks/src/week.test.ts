@@ -34,6 +34,12 @@ describe("weekStreak", () => {
     expect(weekStreak(dates, 2, current)).toBe(1);
   });
 
+  it("counts every registration on the same day toward the target", () => {
+    // Three registrations on one Tuesday meet a target of three; two would not.
+    expect(weekStreak(["2026-12-08", "2026-12-08", "2026-12-08"], 3, current)).toBe(1);
+    expect(weekStreak(["2026-12-08", "2026-12-08"], 3, current)).toBe(0);
+  });
+
   it("does not let extra check-ins in one week cover another", () => {
     const dates = ["2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10"];
     expect(weekStreak(dates, 2, "2026-12-23")).toBe(0);
