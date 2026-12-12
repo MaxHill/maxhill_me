@@ -199,6 +199,45 @@ body {
   border-top: 1px solid var(--color-stroke);
 }
 
+/* While a habit is dragged the others slide to make room. */
+.habit-list.reordering > .habit-row:not(.dragging) {
+  transition: transform 150ms ease;
+}
+
+.habit-row.dragging {
+  position: relative;
+  z-index: 5;
+  background: var(--color-background);
+  box-shadow: 0 8px 24px oklch(0% 0 0 / 0.18);
+}
+
+.drag-handle {
+  display: grid;
+  place-items: center;
+  margin-inline-start: calc(var(--size-1) * -1);
+  padding: var(--size-1);
+  color: var(--color-text-softer);
+  background: none;
+  border: none;
+  border-radius: var(--radius-box);
+  cursor: grab;
+  /* Dragging must not scroll the page. */
+  touch-action: none;
+
+  &:hover {
+    color: var(--color-text);
+  }
+
+  &:focus-visible {
+    outline: var(--outline);
+    outline-offset: 2px;
+  }
+
+  .dragging & {
+    cursor: grabbing;
+  }
+}
+
 .habit-row {
   display: flex;
   flex-direction: column;
@@ -209,12 +248,12 @@ body {
 
 .habit-row-header {
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
+  align-items: center;
   gap: var(--size-2);
 }
 
 .habit-name {
+  flex: 1;
   min-width: 0;
   overflow: hidden;
   font: var(--h3);

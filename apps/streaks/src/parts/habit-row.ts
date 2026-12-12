@@ -1,6 +1,7 @@
 import { html, type TemplateResult } from "lit-html";
 import type { Habit } from "../db";
 import { weekStrip } from "./week-strip";
+import { dragHandle } from "./drag-handle";
 
 /** How many times this week against the target, and the streak in weeks. */
 export function progress(count: number, timesPerWeek: number, streak: number): TemplateResult {
@@ -22,11 +23,13 @@ export function habitRow(options: {
   streak: number;
   onAdd: (date: string, button: HTMLElement) => void;
   onRemove: (date: string) => void;
+  onMove: (offset: number) => void;
 }): TemplateResult {
-  const { habit, days, counts, today, count, streak, onAdd, onRemove } = options;
+  const { habit, days, counts, today, count, streak, onAdd, onRemove, onMove } = options;
   return html`
     <li class="habit-row" data-habit=${habit._key}>
       <div class="habit-row-header">
+        ${dragHandle({ label: habit.name, onMove })}
         <a class="habit-name" href="/habits/${habit._key}">${habit.name}</a>
         ${progress(count, habit.timesPerWeek, streak)}
       </div>

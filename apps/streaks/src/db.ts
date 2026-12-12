@@ -19,6 +19,11 @@ export type Habit = {
   /** How many times a week the habit should be done. */
   timesPerWeek: number;
   createdAt: string;
+  /**
+   * Where the habit sorts on the overview, lowest first. Habits without one
+   * sort by creation time, in the same milliseconds scale.
+   */
+  position?: number;
 };
 
 /**

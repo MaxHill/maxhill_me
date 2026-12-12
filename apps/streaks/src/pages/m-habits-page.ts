@@ -1,6 +1,7 @@
 import { MElement } from "@maxhill/web-component-utils";
 import { html, render } from "lit-html";
 import { createRef, "ref" as reference } from "lit-html/directives/ref.js";
+import { repeat } from "lit-html/directives/repeat.js";
 import { getDB, type Checkin, type DB, type Habit } from "../db";
 import {
   addDays,
@@ -20,6 +21,12 @@ import { undoToast } from "../parts/undo-toast";
 import { goTo, PageCommands } from "../page-commands";
 
 const TOAST_MS = 4_000;
+/** Spacing for a habit moved to either end of the list. */
+const POSITION_STEP = 1_000;
+
+function sortKey(habit: Habit): number {
+  return habit.position ?? Date.parse(habit.createdAt);
+}
 const weekLabel = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short" });
 
 /**
@@ -72,7 +79,7 @@ export class MHabitsPage extends MElement {
     for (const checkins of checkinsByHabit.values()) {
       checkins.sort((a, b) => (a.createdAt ?? "").localeCompare(b.createdAt ?? ""));
     }
-    this.habits = habits;
+    this.habits = habits.sort((a, b) => sortKey(a) - sortKey(b));
     this.checkinsByHabit = checkinsByHabit;
     this.render();
   }
@@ -111,6 +118,31 @@ export class MHabitsPage extends MElement {
     }
   };
 
+  /**
+   * Move `habit` by `offset` places. Only its own position changes, to a
+   * number between its new neighbours, so moves on two devices never conflict.
+   */
+  private move = (habit: Habit, offset: number) => {
+    const others = this.habits.filter((other) => other !== habit);
+    const index = Math.max(0, Math.min(others.length, this.habits.indexOf(habit) + offset));
+    const before = others[index - 1];
+    const after = others[index];
+    const position = before && after ? (sortKey(before) + sortKey(after)) / 2
+      : before ? sortKey(before) + POSITION_STEP
+      : after ? sortKey(after) - POSITION_STEP
+      : sortKey(habit);
+    habit.position = position;
+    others.splice(index, 0, habit);
+    this.habits = others;
+    // Re-inserting the moved row blurs its handle; keep keyboard moves going.
+    const handleFocused = document.activeElement?.classList.contains("drag-handle");
+    this.render();
+    if (handleFocused) {
+      this.querySelector<HTMLElement>(`[data-habit="${habit._key}"] .drag-handle`)?.focus();
+    }
+    void this.db.table("habits").setField(habit._key, "position", position);
+  };
+
   private showToast(message: string, undo: () => void) {
     clearTimeout(this.toastTimer);
     this.toast = { message, onUndo: () => { undo(); this.hideToast(); } };
@@ -130,6 +162,7 @@ export class MHabitsPage extends MElement {
       name,
       timesPerWeek,
       createdAt: new Date().toISOString(),
+      position: Math.max(Date.now(), ...this.habits.map((habit) => sortKey(habit) + POSITION_STEP)),
     });
     this.dialog.value?.close();
   };
@@ -176,7 +209,7 @@ export class MHabitsPage extends MElement {
     return html`
       ${this.renderWeekNavigation(start)}
       <ul class="habit-list">
-        ${this.habits.map((habit) => {
+        ${repeat(this.habits, (habit) => habit._key, (habit) => {
           const dates = this.dates(habit);
           return habitRow({
             habit,
@@ -187,6 +220,7 @@ export class MHabitsPage extends MElement {
             streak: weekStreak(dates, habit.timesPerWeek, currentDate),
             onAdd: (date, button) => void this.register(habit, date, button),
             onRemove: (date) => void this.unregister(habit, date),
+            onMove: (offset) => this.move(habit, offset),
           });
         })}
       </ul>
@@ -205,6 +239,10 @@ export class MHabitsPage extends MElement {
             `[data-habit="${habit._key}"] .day[data-today]`) ?? undefined) },
         { id: `open-${habit._key}`, group: "Habits", keywords: "history settings",
           label: `Open ${habit.name}`, run: () => goTo(`/habits/${habit._key}`) },
+        { id: `up-${habit._key}`, group: "Order", keywords: "reorder sort",
+          label: `Move ${habit.name} up`, run: () => this.move(habit, -1) },
+        { id: `down-${habit._key}`, group: "Order", keywords: "reorder sort",
+          label: `Move ${habit.name} down`, run: () => this.move(habit, 1) },
       ]),
       { id: "previous-week", label: "Previous week", group: "Week", keywords: "back earlier",
         run: () => this.showWeek(this.weekOffset - 1) },
