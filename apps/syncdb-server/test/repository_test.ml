@@ -65,7 +65,37 @@ let assert_insert_and_fetch () =
   | Ok _ -> failwith "expected one row"
   | Error err -> failwith (Sync.Repository.error_to_string err)
 
+(* A write that meets another connection's lock waits for it instead of
+   failing at once with SQLITE_BUSY. *)
+let assert_write_waits_for_lock () =
+  Eio_main.run @@ fun env ->
+  Eio.Switch.run @@ fun sw ->
+  let db_path = Filename.concat (Filename.get_temp_dir_name ()) "sync-ocaml-busy-test.db" in
+  (try Unix.unlink db_path with _ -> ());
+  let connect () =
+    match
+      Caqti_eio_unix.connect ~sw ~stdenv:(env :> Caqti_eio.stdenv)
+        (Sync.Repository.sqlite_uri db_path)
+    with
+    | Ok conn -> conn
+    | Error err -> failwith (Caqti_error.show err)
+  in
+  let holder = connect () in
+  let writer = connect () in
+  assert (Sync.Repository.init_schema holder = Ok ());
+  exec_sql holder "BEGIN IMMEDIATE";
+  Eio.Fiber.both
+    (fun () ->
+      Eio.Time.sleep (Eio.Stdenv.clock env) 0.2;
+      exec_sql holder "COMMIT")
+    (fun () ->
+      match Sync.Repository.insert_crdt_operation writer (make_op 1L) with
+      | Ok _ -> ()
+      | Error err -> failwith (Sync.Repository.error_to_string err));
+  (try Unix.unlink db_path with _ -> ())
+
 let () =
+  assert_write_waits_for_lock ();
   assert_init_schema_and_client_state ();
   assert_migration_required_on_existing_unknown_schema ();
   assert_insert_and_fetch ()
