@@ -1,3 +1,5 @@
+import { assert } from "@maxhill/stdx";
+
 export type ChangeSource = "local" | "remote";
 
 /** Filter for subscribe: include local writes, remote applies, or both. */
@@ -19,19 +21,37 @@ function sourceMatches(filter: SourceFilter, source: ChangeSource): boolean {
   return filter === "all" || filter === source;
 }
 
-function eventKey(event: TableChangeEvent): string {
-  return `${event.table}:${event.source}`;
-}
-
+/**
+ * Change events for one local database. Every event goes through a
+ * BroadcastChannel named after that database, so subscribers in every tab
+ * that opens it, this one included, hear about it the same way. Tabs share
+ * one replica, so another tab's write arrives as a local change here too.
+ */
 export class TableSubscriptions {
   /** @internal table name → subscriptions */
   subscriptions: Map<string, Subscription[]> = new Map();
 
   private databaseSubscriptions: Subscription[] = [];
 
-  /** Deduped pending events for the next microtask flush. */
-  private pendingNotifications = new Map<string, TableChangeEvent>();
-  private notificationScheduled = false;
+  // A channel does not deliver to itself, so one posts and the other listens.
+  private channels: { sender: BroadcastChannel; receiver: BroadcastChannel } | undefined;
+
+  constructor(private localDatabaseName: string) {}
+
+  open(): void {
+    const channelName = `syncdb:${this.localDatabaseName}`;
+    const receiver = new BroadcastChannel(channelName);
+    receiver.onmessage = (message: MessageEvent<TableChangeEvent>) => {
+      this.dispatch(message.data);
+    };
+    this.channels = { sender: new BroadcastChannel(channelName), receiver };
+  }
+
+  close(): void {
+    this.channels?.sender.close();
+    this.channels?.receiver.close();
+    this.channels = undefined;
+  }
 
   subscribe(
     table: string,
@@ -90,44 +110,23 @@ export class TableSubscriptions {
   }
 
   notify(table: string, source: ChangeSource): void {
-    const event: TableChangeEvent = { table, source };
-    this.pendingNotifications.set(eventKey(event), event);
-    if (!this.notificationScheduled) {
-      this.notificationScheduled = true;
-      queueMicrotask(() => this.flushNotifications());
-    }
+    assert(this.channels, "Cannot notify a change before the database is open");
+    this.channels.sender.postMessage({ table, source } satisfies TableChangeEvent);
   }
 
-  private flushNotifications(): void {
-    this.notificationScheduled = false;
-
-    const events = [...this.pendingNotifications.values()];
-    this.pendingNotifications.clear();
-
-    for (const event of events) {
-      const tableHandlers = this.subscriptions.get(event.table);
-      if (tableHandlers) {
-        for (const entry of [...tableHandlers]) {
-          if (!sourceMatches(entry.source, event.source)) {
-            continue;
-          }
-          try {
-            entry.handler(event);
-          } catch (error) {
-            console.error(error);
-          }
-        }
+  private dispatch(event: TableChangeEvent): void {
+    const handlers = [
+      ...(this.subscriptions.get(event.table) ?? []),
+      ...this.databaseSubscriptions,
+    ];
+    for (const entry of handlers) {
+      if (!sourceMatches(entry.source, event.source)) {
+        continue;
       }
-
-      for (const entry of [...this.databaseSubscriptions]) {
-        if (!sourceMatches(entry.source, event.source)) {
-          continue;
-        }
-        try {
-          entry.handler(event);
-        } catch (error) {
-          console.error(error);
-        }
+      try {
+        entry.handler(event);
+      } catch (error) {
+        console.error(error);
       }
     }
   }

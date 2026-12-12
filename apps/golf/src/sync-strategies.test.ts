@@ -1,5 +1,10 @@
 import { expect } from "@open-wc/testing";
-import { createRequestSync, onLocalWrite, onSchedule } from "./sync-strategies";
+import {
+  createRequestSync,
+  onLocalWrite,
+  onSchedule,
+  onUpstreamChange,
+} from "./sync-strategies";
 
 describe("onSchedule", () => {
   it("fires startup kick then interval syncs", async () => {
@@ -106,5 +111,47 @@ describe("createRequestSync", () => {
 
     await requestSync("x");
     expect(syncCount).to.equal(0);
+  });
+});
+
+describe("onUpstreamChange", () => {
+  const originalFetch = globalThis.fetch;
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+  });
+
+  it("keeps one subscription per browser and hands it over when that tab stops", async () => {
+    let subscribeCount = 0;
+    globalThis.fetch = (async (_url: RequestInfo | URL, init?: RequestInit) => {
+      subscribeCount += 1;
+      // A stream that stays open until its tab stops.
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          init?.signal?.addEventListener("abort", () => controller.error(new Error("aborted")));
+        },
+      });
+      return new Response(body, { status: 200 });
+    }) as typeof fetch;
+
+    const openTab = () =>
+      onUpstreamChange({
+        db: { clientId: "c1", sync: async () => {}, subscribe: () => () => {} },
+        requestSync: async () => {},
+        syncUrl: "http://example.test/v3/sync",
+        dbName: "golf-lock-test",
+        getToken: async () => "tok",
+      });
+    const wait = () => new Promise((resolve) => setTimeout(resolve, 50));
+
+    const first = openTab();
+    const second = openTab();
+    await wait();
+    expect(subscribeCount).to.equal(1);
+
+    first.stop();
+    await wait();
+    expect(subscribeCount).to.equal(2);
+    second.stop();
   });
 });
