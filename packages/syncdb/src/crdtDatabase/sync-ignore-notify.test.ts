@@ -70,7 +70,10 @@ describe("CRDTDatabase sync notifications", () => {
       ],
     });
 
-    await Promise.resolve();
+    // A later local write arrives after any event the sync sent.
+    const localWrite = new Promise<void>((resolve) => db.subscribe(() => resolve(), "local"));
+    await db.table("users").setRow("u2", { name: "barrier" });
+    await localWrite;
     expect(notifications).toHaveLength(0);
     await expect(db.table("users").get("remote")).resolves.toBeUndefined();
   });

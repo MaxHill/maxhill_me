@@ -77,6 +77,12 @@ export class Lifecycle {
       request.onerror = () => reject(request.error);
       request.onsuccess = () => {
         this.completeOpen(request.result, dbName, version).then((db) => {
+          // Another tab is opening a newer version, for example to add an index.
+          // Close so its upgrade is not blocked until this tab goes away.
+          db.onversionchange = () => {
+            console.warn(`Closing '${dbName}': another tab is upgrading it. Reload this tab.`);
+            db.close();
+          };
           this.db = db;
           resolve(db);
         }, reject);

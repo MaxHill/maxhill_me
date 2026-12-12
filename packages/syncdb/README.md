@@ -219,6 +219,10 @@ between(low, high, {
 
 Subscribe when the UI must refresh after writes.
 
+Every tab that opens the same local database gets every event, the tab that
+made the change included. Events go through a `BroadcastChannel`, so a handler
+runs in a later task, not during the write.
+
 ### One table
 
 ```ts
@@ -257,7 +261,7 @@ db.subscribe(handler, "all");
 
 | `source` | When it fires |
 | --- | --- |
-| `local` | `setRow`, `setField`, or `deleteRow` on this replica. `setField` syncs as a one-field `setRow`. |
+| `local` | `setRow`, `setField`, or `deleteRow` on this replica, in any tab. `setField` syncs as a one-field `setRow`. |
 | `remote` | `db.sync()` applied operations from other replicas |
 | `all` | Both (default) |
 

@@ -184,9 +184,8 @@ describe("CRDTDatabase", () => {
       users.subscribe(handler);
 
       await users.setRow("u1", { name: "Alice", age: 25 });
-      await Promise.resolve();
 
-      expect(handler).toHaveBeenCalledTimes(1);
+      await vi.waitFor(() => expect(handler).toHaveBeenCalledTimes(1));
       expect(handler).toHaveBeenCalledWith({ table: "users", source: "local" });
     });
 
@@ -195,9 +194,10 @@ describe("CRDTDatabase", () => {
       db.subscribe(handler);
 
       await db.table("users").setRow("u1", { name: "Alice", age: 25 });
-      await Promise.resolve();
 
-      expect(handler).toHaveBeenCalledWith({ table: "users", source: "local" });
+      await vi.waitFor(() =>
+        expect(handler).toHaveBeenCalledWith({ table: "users", source: "local" }),
+      );
     });
 
     it("should filter database subscribers by source", async () => {
@@ -207,9 +207,9 @@ describe("CRDTDatabase", () => {
       db.subscribe(remoteOnly, "remote");
 
       await db.table("users").setRow("u1", { name: "Alice", age: 25 });
-      await Promise.resolve();
 
-      expect(localOnly).toHaveBeenCalledTimes(1);
+      // Both handlers see the same event, so once one has it the other has had its chance.
+      await vi.waitFor(() => expect(localOnly).toHaveBeenCalledTimes(1));
       expect(remoteOnly).toHaveBeenCalledTimes(0);
     });
 
@@ -221,9 +221,8 @@ describe("CRDTDatabase", () => {
       users.subscribe(handler);
 
       await users.setField("u1", "age", 26);
-      await Promise.resolve();
 
-      expect(handler).toHaveBeenCalledTimes(1);
+      await vi.waitFor(() => expect(handler).toHaveBeenCalledTimes(1));
     });
 
     it("should save setField writes as setRow operations", async () => {
@@ -263,9 +262,8 @@ describe("CRDTDatabase", () => {
       users.subscribe(handler);
 
       await users.deleteRow("u1");
-      await Promise.resolve();
 
-      expect(handler).toHaveBeenCalledTimes(1);
+      await vi.waitFor(() => expect(handler).toHaveBeenCalledTimes(1));
     });
 
     it("should not notify after unsubscribe", async () => {
@@ -275,13 +273,14 @@ describe("CRDTDatabase", () => {
       const unsubscribe = users.subscribe(handler);
 
       await users.setRow("u1", { name: "Alice", age: 25 });
-      await Promise.resolve();
-      expect(handler).toHaveBeenCalledTimes(1);
+      await vi.waitFor(() => expect(handler).toHaveBeenCalledTimes(1));
 
       unsubscribe();
+      const stillSubscribed = vi["fn"]();
+      users.subscribe(stillSubscribed);
 
       await users.setRow("u2", { name: "Bob", age: 30 });
-      await Promise.resolve();
+      await vi.waitFor(() => expect(stillSubscribed).toHaveBeenCalledTimes(1));
       expect(handler).toHaveBeenCalledTimes(1); // Not called again
     });
   });

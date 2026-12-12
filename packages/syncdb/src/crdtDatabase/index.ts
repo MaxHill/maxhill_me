@@ -50,7 +50,7 @@ export class CRDTDatabase<TSchema extends DatabaseSchema = EmptySchema> {
     this.tables = tables;
     this.dbName = dbName;
     this.syncRemote = syncRemote;
-    this.tableSubscriptions = new TableSubscriptions();
+    this.tableSubscriptions = new TableSubscriptions(localDatabaseName);
 
     this.lifecycle = storageRepository;
     this.clientState = new ClientState();
@@ -64,6 +64,7 @@ export class CRDTDatabase<TSchema extends DatabaseSchema = EmptySchema> {
   async open(): Promise<CRDTDatabase<TSchema>> {
     await this.lifecycle.open(this.localDatabaseName);
     await this.loadClientState();
+    this.tableSubscriptions.open();
     return this;
   }
 
@@ -164,6 +165,7 @@ export class CRDTDatabase<TSchema extends DatabaseSchema = EmptySchema> {
   }
 
   async close(): Promise<void> {
+    this.tableSubscriptions.close();
     this.lifecycle.close();
   }
 }
