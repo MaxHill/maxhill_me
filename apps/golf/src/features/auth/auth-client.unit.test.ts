@@ -102,6 +102,22 @@ describe("AuthClient", () => {
     expect(await readStoredValue("refresh_token")).to.equal(null);
   });
 
+  it("getToken keeps the tokens when the refresh request fails offline", async () => {
+    await seedTokens({ access: "a1", refresh: "r1", expiresIn: 1 });
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const client = new AuthClient({
+      refresh: async () => {
+        throw new TypeError("Failed to fetch");
+      },
+    } as any);
+    const states: boolean[] = [];
+    client.onAuthChange((authenticated) => states.push(authenticated));
+
+    expect(await client.getToken()).to.equal("a1");
+    expect(states).to.deep.equal([]);
+    expect(await readStoredValue("refresh_token")).to.equal("r1");
+  });
+
   it("getToken returns cached token when not near expiry", async () => {
     await seedTokens({ access: "a1", refresh: "r1", expiresIn: 3600 });
     const client = new AuthClient({
