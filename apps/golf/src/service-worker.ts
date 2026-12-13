@@ -53,7 +53,10 @@ sw.addEventListener("fetch", (event) => {
     return;
   }
 
-  const normalizedUrl = normalizeUrl(event.request.url);
+  // Every route is the same single page, so /bag … also works offline.
+  const normalizedUrl = event.request.mode === "navigate"
+    ? `${requestUrl.origin}/index.html`
+    : normalizeUrl(event.request.url);
 
   event.respondWith(
     caches.match(normalizedUrl).then((response) => {
