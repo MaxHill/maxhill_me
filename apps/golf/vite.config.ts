@@ -103,7 +103,8 @@ function serviceWorkerCachePlugin(): Plugin {
       const allFiles = walk(distDir)
         .map((abs) => "/" + relative(distDir, abs).split("\\").join("/"))
         // Exclude source maps, the SW itself, and button-sound audio: the
-        // build emits every sound, but a page plays one and loads it on demand.
+        // build emits every sound, but a page plays one, and the SW caches
+        // that one when the page first loads it.
         .filter(
           (p) =>
             !p.endsWith(".map") &&

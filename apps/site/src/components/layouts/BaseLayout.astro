@@ -78,6 +78,9 @@ const { title, bodyClass } = Astro.props;
         
         <script>
             import "@maxhill/components/register-all";
+            if (import.meta.env.PROD && "serviceWorker" in navigator) {
+                void navigator.serviceWorker.register("/service-worker.js");
+            }
         </script>
     </body>
 </html>

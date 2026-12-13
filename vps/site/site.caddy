@@ -2,4 +2,7 @@ maxhill.me {
     root * /opt/site/current
     file_server
     encode zstd gzip
+    # Never cache the service worker, so a deploy reaches visitors at once.
+    @nocache path /service-worker.js
+    header @nocache Cache-Control "no-store, no-cache, must-revalidate"
 }

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SoundName } from '../src/index';
 
 const constructed: Array<{ src: Array<string> }> = [];
+const howlerGlobal: { autoSuspend?: boolean } = {};
 
 vi.mock('howler', () => ({
   Howl: class {
@@ -9,6 +10,7 @@ vi.mock('howler', () => ({
       constructed.push(options);
     }
   },
+  Howler: howlerGlobal,
 }));
 
 import {
@@ -41,6 +43,8 @@ describe('preloading', () => {
       expect(constructed).toHaveLength(1);
     });
     expect(constructed[0]?.src[0]).toContain(`${DEFAULT_NAME}.mp3`);
+    // A suspended audio context delays the next click until the press ends.
+    expect(howlerGlobal.autoSuspend).toBe(false);
   });
 
   it('load fetches a different file for a different name', async () => {

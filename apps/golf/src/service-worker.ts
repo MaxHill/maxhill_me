@@ -46,6 +46,13 @@ sw.addEventListener("fetch", (event) => {
     return;
   }
 
+  // Button-sound audio is not precached: the build emits every sound, but
+  // the app plays one. Keep the one it loads so clicks work offline.
+  if (requestUrl.pathname.endsWith(".mp3")) {
+    event.respondWith(cacheOnFetch(event.request));
+    return;
+  }
+
   const normalizedUrl = normalizeUrl(event.request.url);
 
   event.respondWith(
@@ -63,4 +70,18 @@ function normalizeUrl(url: string): string {
   }
 
   return urlObj.toString();
+}
+
+/** Serve from the cache, or fetch and keep a copy for offline use. */
+async function cacheOnFetch(request: Request): Promise<Response> {
+  const cached = await caches.match(request);
+  if (cached) {
+    return cached;
+  }
+  const response = await fetch(request);
+  if (response.ok) {
+    const cache = await caches.open(CACHE_NAME);
+    await cache.put(request, response.clone());
+  }
+  return response;
 }

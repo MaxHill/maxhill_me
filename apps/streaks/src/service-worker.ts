@@ -24,9 +24,29 @@ sw.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET" || url.origin !== sw.location.origin) {
     return;
   }
+  // Button-sound audio is not precached: the build emits every sound, but
+  // the app plays one. Keep the one it loads so clicks work offline.
+  if (url.pathname.endsWith(".mp3")) {
+    event.respondWith(cacheOnFetch(event.request));
+    return;
+  }
   // Every route is the same single page, so /habits/… also works offline.
   const key = event.request.mode === "navigate" ? "/index.html" : `${url.origin}${url.pathname}`;
   event.respondWith(
     caches.match(key).then((response) => response ?? fetch(event.request)),
   );
 });
+
+/** Serve from the cache, or fetch and keep a copy for offline use. */
+async function cacheOnFetch(request: Request): Promise<Response> {
+  const cached = await caches.match(request);
+  if (cached) {
+    return cached;
+  }
+  const response = await fetch(request);
+  if (response.ok) {
+    const cache = await caches.open(CACHE_NAME);
+    await cache.put(request, response.clone());
+  }
+  return response;
+}

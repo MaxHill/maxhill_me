@@ -56,15 +56,17 @@ function loadHowl(name: SoundName): Promise<Howl> {
   let howl = howlCache.get(key);
 
   if (!howl) {
-    howl = import('howler').then(
-      ({ Howl }) =>
-        new Howl({
-          src: [resolveSoundUrl(name, currentPath)],
-          sprite: SPRITE_DATA[name],
-          format: ['mp3'],
-          html5: false,
-        }),
-    );
+    howl = import('howler').then(({ Howl, Howler }) => {
+      // Vendored change: howler suspends the audio context after 30 s of
+      // silence, and resuming it delays the next click until the press ends.
+      Howler.autoSuspend = false;
+      return new Howl({
+        src: [resolveSoundUrl(name, currentPath)],
+        sprite: SPRITE_DATA[name],
+        format: ['mp3'],
+        html5: false,
+      });
+    });
     howlCache.set(key, howl);
   }
   return howl;

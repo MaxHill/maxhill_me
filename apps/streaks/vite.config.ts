@@ -49,7 +49,7 @@ function serviceWorkerPlugin(): Plugin {
       const dist = resolve(__dirname, "dist");
       const workerPath = join(dist, "service-worker.js");
       // Button-sound audio is left out: the build emits every sound, but the
-      // app plays one and loads it on demand.
+      // app plays one, and the service worker caches that one on first load.
       const files = walk(dist)
         .map((path) => `/${relative(dist, path).split("\\").join("/")}`)
         .filter((path) => !/\.(map|mp3)$/.test(path) && path !== "/service-worker.js")
