@@ -3,6 +3,10 @@
 Read `CONTEXT.md` before you change code or docs.
 It is the durable source for repo vocabulary and domain language.
 
+Read `DESIGN.md` before you change anything people see: layout, styles,
+copy, motion, sound, or icons. It describes the shared look and the
+direction for new UI work.
+
 ## Local setup
 
 On a fresh clone, or when tools, dependencies, or the sync server's opam
