@@ -40,7 +40,7 @@ map onto it. Components use the semantic tokens, never the scales.
 | --- | --- | --- |
 | Primary | `#f97316` orange | Filled buttons use the 800 step, a burnt rust |
 | Light background | `#db9640` amber, mixed with white | Cream, like old computer plastic |
-| Dark background | `#737373` gray, mixed with black | Near-black screen |
+| Dark background | `#08090a` | Near-black screen, a hint of blue |
 | Neutral | `#8b8c93` | Borders, softer text |
 | Constructive | `#5ab983` green | Done, met, success |
 | Destructive | `#ef5655` red | Delete, errors |

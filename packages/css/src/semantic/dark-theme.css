@@ -81,7 +81,7 @@
         /*  ------------------------------------------------------------------------
         /*  Colors - Backgrounds                                                                    
         /*  ------------------------------------------------------------------------ */
-        --color-background: color-mix(in oklch, var(--gray-seed), var(--tint-soft) 96%);
+        --color-background: #08090a;
         --color-surface: color-mix(in oklch, var(--gray-seed), var(--tint-soft) 70%);
         --color-surface-raised: color-mix(in oklch, var(--gray-seed), var(--tint-soft) 65%);
 
