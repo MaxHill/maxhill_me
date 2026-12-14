@@ -11,6 +11,8 @@ type t = {
   checkpoint_threshold_operations : int option;
   checkpoint_threshold_bytes : int option;
   auth : auth;
+  admin_tenant_id : string option;
+      (** The one tenant that may read [GET /admin/databases]. None: nobody. *)
 }
 
 (** [init ?getenv ()] reads config from environment variables via [getenv]

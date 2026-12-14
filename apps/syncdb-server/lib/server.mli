@@ -9,6 +9,7 @@ type context = {
   clock : float Eio.Time.clock_ty Eio.Std.r;
   checkpoint_threshold_operations : int option;
   checkpoint_threshold_bytes : int option;
+  admin_tenant_id : string option;
 }
 
 val route

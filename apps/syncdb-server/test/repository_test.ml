@@ -94,7 +94,31 @@ let assert_write_waits_for_lock () =
       | Error err -> failwith (Sync.Repository.error_to_string err));
   (try Unix.unlink db_path with _ -> ())
 
+let assert_list_databases_counts_clients () =
+  with_connection @@ fun conn ->
+  assert (Sync.Repository.init_schema conn = Ok ());
+  List.iter
+    (fun (tenant_id, db_name, client_id) ->
+      match Sync.Repository.get_or_create_client_state conn ~tenant_id ~db_name ~client_id with
+      | Ok _ -> ()
+      | Error err -> failwith (Sync.Repository.error_to_string err))
+    [ ("user-2", "golf", "c3");
+      ("user-1", "golf", "c1");
+      ("user-1", "streaks", "c1");
+      ("user-1", "golf", "c2") ];
+  match Sync.Repository.list_databases conn with
+  | Error err -> failwith (Sync.Repository.error_to_string err)
+  | Ok databases ->
+      let rows =
+        List.map
+          (fun ({ tenant_id; db_name; clients } : Sync.Repository.database_usage) ->
+            (tenant_id, db_name, clients))
+          databases
+      in
+      assert (rows = [ ("user-1", "golf", 2); ("user-1", "streaks", 1); ("user-2", "golf", 1) ])
+
 let () =
+  assert_list_databases_counts_clients ();
   assert_write_waits_for_lock ();
   assert_init_schema_and_client_state ();
   assert_migration_required_on_existing_unknown_schema ();

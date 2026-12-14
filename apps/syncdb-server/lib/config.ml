@@ -11,6 +11,7 @@ type t = {
   checkpoint_threshold_operations : int option;
   checkpoint_threshold_bytes : int option;
   auth : auth;
+  admin_tenant_id : string option;
 }
 
 (* Env-var driven. The service unit ships an EnvironmentFile= at
@@ -90,4 +91,5 @@ let init ?(getenv = Sys.getenv_opt) () =
           |> List.filter (fun audience -> audience <> "");
         allowed_algs = parse_allowed_algs (opt "AUTH_ALLOWED_ALGS");
       };
+    admin_tenant_id = opt "ADMIN_TENANT_ID";
   }

@@ -4,7 +4,7 @@ import { loadConfig } from "./config"
 import { buildIssuer, DEV_LOGIN_EMAIL } from "./index"
 import { openDatabase } from "./sqlite-storage"
 import { subjects } from "./subjects"
-import { getEmailForUser } from "./user-database"
+import { getEmailForUser, tenantIDFor } from "./user-database"
 
 const ISSUER = "http://localhost:3002"
 const CALLBACK = "http://localhost:4173/callback"
@@ -46,7 +46,13 @@ test("dev login signs in the dev account without a form", async () => {
   if (verified.err) {
     throw verified.err
   }
-  expect(getEmailForUser(db, verified.subject.properties.userID)).toBe(DEV_LOGIN_EMAIL)
+  const userID = verified.subject.properties.userID
+  expect(getEmailForUser(db, userID)).toBe(DEV_LOGIN_EMAIL)
+  // The sync server keys data by the token's sub, and the admin endpoint
+  // derives it from the user ID, so the two must agree.
+  const encodedPayload = exchanged.tokens.access.split(".")[1] ?? ""
+  const payload = JSON.parse(Buffer.from(encodedPayload, "base64url").toString()) as { sub: string }
+  expect(await tenantIDFor(userID)).toBe(payload.sub)
 })
 
 test("without DEV_LOGIN there is no dev route and sign-in asks for email", async () => {

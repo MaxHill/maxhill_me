@@ -55,6 +55,7 @@ let () =
       clock;
       checkpoint_threshold_operations = config.checkpoint_threshold_operations;
       checkpoint_threshold_bytes = config.checkpoint_threshold_bytes;
+      admin_tenant_id = config.admin_tenant_id;
     }
   in
   Sync.Server.start env ~sw ~port:config.port ~context

@@ -40,7 +40,7 @@ function resolveAllowedTokenOrigin(origin: string | null): string | null {
 
 function tokenCorsHeaders(origin: string | null): Headers {
   const headers = new Headers({
-    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+    "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
     "Access-Control-Allow-Headers": "Authorization, Content-Type",
     Vary: "Origin",
   });

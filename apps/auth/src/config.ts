@@ -1,10 +1,12 @@
-import { object, string, url, pipe, parse, minLength, boolean } from "valibot"
+import { object, optional, string, url, pipe, parse, minLength, boolean } from "valibot"
 
 const ConfigSchema = object({
   issuer: pipe(string(), url()),
   dbPath: pipe(string(), minLength(1)),
   resendApiKey: pipe(string(), minLength(1)),
   devLogin: boolean(),
+  /** The one sync tenant that may read GET /admin/users. Unset: nobody. */
+  adminTenantID: optional(pipe(string(), minLength(1))),
 })
 
 export type Config = ReturnType<typeof parseConfig>
@@ -23,6 +25,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     dbPath: env.DB_PATH,
     resendApiKey: env.RESEND_API_KEY,
     devLogin: env.DEV_LOGIN === "true",
+    adminTenantID: env.ADMIN_TENANT_ID?.trim() || undefined,
   })
   if (config.devLogin && new URL(config.issuer).hostname !== "localhost") {
     throw new Error("DEV_LOGIN is only allowed with a localhost ISSUER")

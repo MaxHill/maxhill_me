@@ -133,6 +133,12 @@ let of_row
     version_vector;
   }
 
+let list_databases_query =
+  let open Caqti_request.Infix in
+  (Caqti_type.unit ->* Caqti_type.(t3 string string int))
+    "SELECT tenant_id, db_name, COUNT(*) FROM client_sync_state \
+     GROUP BY tenant_id, db_name ORDER BY tenant_id, db_name"
+
 let count_operations_query =
   let open Caqti_request.Infix in
   (Caqti_type.(t2 string string) ->! Caqti_type.int)
@@ -375,4 +381,17 @@ let count_operations_with_pool pool ~tenant_id ~db_name =
     Caqti_eio.Pool.use (fun conn -> Ok (count_operations conn ~tenant_id ~db_name)) pool
   with
   | Ok result -> result
+  | Error err -> Error (Database (Caqti_error.show err))
+
+(** One database a tenant has synced, without its contents. *)
+type database_usage = {
+  tenant_id : string;
+  db_name : string;
+  clients : int;  (** Devices (client ids) that have synced it. *)
+}
+
+let list_databases (module Db : Caqti_eio.CONNECTION) =
+  match Db.collect_list list_databases_query () with
+  | Ok rows ->
+      Ok (List.map (fun (tenant_id, db_name, clients) -> { tenant_id; db_name; clients }) rows)
   | Error err -> Error (Database (Caqti_error.show err))

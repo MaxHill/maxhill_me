@@ -48,43 +48,77 @@ export function openDatabase(dbPath: string): Database {
   return db
 }
 
-/** Apply relational schema changes that CREATE TABLE IF NOT EXISTS cannot make. */
+/**
+ * Schema changes that CREATE TABLE IF NOT EXISTS cannot make, in order. A database's
+ * `user_version` counts how many have run. Append new ones; never edit or reorder them.
+ */
+const migrations: ((db: Database) => void)[] = [
+  function dropTenantOwnerColumn(db) {
+    const columns = db
+      .query<{ name: string }, []>("PRAGMA table_info(tenants)")
+      .all()
+      .map(({ name }) => name)
+    if (!columns.includes("personal_owner_user_id")) {
+      return
+    }
+    db.exec(`
+      CREATE TABLE tenants_migration (
+        id         TEXT PRIMARY KEY,
+        name       TEXT NOT NULL,
+        created_at INTEGER NOT NULL
+      );
+      INSERT INTO tenants_migration (id, name, created_at)
+        SELECT id, name, created_at FROM tenants;
+      DROP TABLE tenants;
+      ALTER TABLE tenants_migration RENAME TO tenants;
+    `)
+  },
+
+  // The roles a membership may have. A membership with any other role is rejected.
+  function addRoles(db) {
+    db.exec(`
+      CREATE TABLE roles (
+        name TEXT PRIMARY KEY
+      );
+      INSERT INTO roles (name) VALUES ('owner'), ('member');
+
+      CREATE TABLE memberships_migration (
+        tenant_id  TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+        user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        role       TEXT NOT NULL REFERENCES roles(name),
+        created_at INTEGER NOT NULL,
+        PRIMARY KEY (tenant_id, user_id)
+      );
+      INSERT INTO memberships_migration (tenant_id, user_id, role, created_at)
+        SELECT tenant_id, user_id, role, created_at FROM memberships;
+      DROP TABLE memberships;
+      ALTER TABLE memberships_migration RENAME TO memberships;
+      CREATE INDEX memberships_by_user ON memberships(user_id);
+    `)
+  },
+]
+
+/** Run the migrations this database has not had yet, each in its own transaction. */
 export function migrateDatabase(db: Database): void {
-  const tenantColumns = db
-    .query<{ name: string }, []>("PRAGMA table_info(tenants)")
-    .all()
-    .map(({ name }) => name)
-
-  if (!tenantColumns.includes("personal_owner_user_id")) {
-    db.exec("PRAGMA user_version = 1")
-    return
-  }
-
+  const { user_version: version } = db
+    .query<{ user_version: number }, []>("PRAGMA user_version")
+    .get()!
+  // Rebuilding a table drops it, which must not cascade into the rows that point at it.
   db.exec("PRAGMA foreign_keys = OFF")
   try {
-    db.transaction(() => {
-      db.exec(`
-        CREATE TABLE tenants_migration (
-          id         TEXT PRIMARY KEY,
-          name       TEXT NOT NULL,
-          created_at INTEGER NOT NULL
-        );
-
-        INSERT INTO tenants_migration (id, name, created_at)
-          SELECT id, name, created_at FROM tenants;
-
-        DROP TABLE tenants;
-        ALTER TABLE tenants_migration RENAME TO tenants;
-        PRAGMA user_version = 1;
-      `)
-    })()
+    migrations.slice(version).forEach((migrate, index) => {
+      db.transaction(() => {
+        migrate(db)
+        const errors = db.query("PRAGMA foreign_key_check").all()
+        if (errors.length > 0) {
+          const count = errors.length
+          throw new Error(`Auth migration ${migrate.name} left ${count} foreign key error(s)`)
+        }
+        db.exec(`PRAGMA user_version = ${version + index + 1}`)
+      })()
+    })
   } finally {
     db.exec("PRAGMA foreign_keys = ON")
-  }
-
-  const foreignKeyErrors = db.query("PRAGMA foreign_key_check").all()
-  if (foreignKeyErrors.length > 0) {
-    throw new Error(`Auth database migration left ${foreignKeyErrors.length} foreign key error(s)`)
   }
 }
 

@@ -20,6 +20,13 @@ type client_state = {
   last_client_version : int64;
 }
 
+(** One database a tenant has synced, without its contents. *)
+type database_usage = {
+  tenant_id : string;
+  db_name : string;
+  clients : int;  (** Devices (client ids) that have synced it. *)
+}
+
 type error =
   | Database of string
   | Migration_required
@@ -34,6 +41,9 @@ val error_to_string : error -> string
 val sqlite_uri : string -> Uri.t
 
 val init_schema : connection -> (unit, error) result
+
+(** Every tenant database that a client has synced, by tenant and name. *)
+val list_databases : connection -> (database_usage list, error) result
 val count_operations : connection -> tenant_id:string -> db_name:string -> (int, error) result
 val insert_crdt_operation : connection -> db_crdt_operation -> (int64, error) result
 

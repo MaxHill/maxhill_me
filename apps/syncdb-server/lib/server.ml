@@ -8,6 +8,7 @@ type context = {
   clock : float Eio.Time.clock_ty Eio.Std.r;
   checkpoint_threshold_operations : int option;
   checkpoint_threshold_bytes : int option;
+  admin_tenant_id : string option;
 }
 
 (* Comment frames while blocked on hub await. 15s is enough for typical proxy
@@ -206,6 +207,43 @@ let handle_subscribe (context : context) reqd request uri db_name =
                       Httpun.Body.Writer.close body_writer;
                       raise exn)))
 
+let admin_databases_path = "/admin/databases"
+
+(* Which databases each user has synced, for the admin app. Names and
+   device counts only: never the rows inside them. *)
+let handle_admin_databases (context : context) reqd request =
+  let authorization = Httpun.Headers.get request.Httpun.Request.headers "authorization" in
+  match Auth.validate_bearer context.auth authorization with
+  | Error err ->
+      respond_json reqd
+        { status = `Unauthorized; body = json_error_body (Auth.error_to_string err) }
+  | Ok user when context.admin_tenant_id <> Some user.id ->
+      Log.warn (fun m -> m "admin databases forbidden user_id=%s" user.id);
+      respond_json reqd { status = `Forbidden; body = json_error_body "forbidden" }
+  | Ok _ -> (
+      match
+        Caqti_eio.Pool.use (fun conn -> Ok (Repository.list_databases conn)) context.db_pool
+      with
+      | Ok (Ok databases) ->
+          let database (usage : Repository.database_usage) =
+            `Assoc
+              [ ("userId", `String usage.tenant_id);
+                ("dbName", `String usage.db_name);
+                ("clients", `Int usage.clients) ]
+          in
+          respond_json reqd
+            { status = `OK;
+              body = Yojson.Safe.to_string
+                  (`Assoc [ ("databases", `List (List.map database databases)) ]) }
+      | Ok (Error err) ->
+          Log.err (fun m -> m "admin databases error: %s" (Repository.error_to_string err));
+          respond_json reqd
+            { status = `Internal_server_error; body = json_error_body "internal server error" }
+      | Error err ->
+          Log.err (fun m -> m "admin databases error: %s" (Caqti_error.show err));
+          respond_json reqd
+            { status = `Internal_server_error; body = json_error_body "internal server error" })
+
 let request_handler (context : context) _client_addr reqd =
   let reqd = reqd.Gluten.Reqd.reqd in
   let request = Httpun.Reqd.request reqd in
@@ -217,8 +255,9 @@ let request_handler (context : context) _client_addr reqd =
   match (meth, path) with
   | `OPTIONS, path when path = "/sync" || path = "/v2/sync" || path = current_sync_path ->
       respond_text reqd { status = `No_content; body = "" }
-  | `OPTIONS, path when Option.is_some (subscribe_db_name path) ->
+  | `OPTIONS, path when Option.is_some (subscribe_db_name path) || path = admin_databases_path ->
       respond_text reqd { status = `No_content; body = "" }
+  | `GET, path when path = admin_databases_path -> handle_admin_databases context reqd request
   | `POST, "/sync" | `POST, "/v2/sync" -> respond_json reqd legacy_sync_response
   | `POST, path when path = current_sync_path -> (
       let authorization = Httpun.Headers.get request.headers "authorization" in

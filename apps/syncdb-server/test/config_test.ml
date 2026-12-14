@@ -23,7 +23,8 @@ let assert_defaults_from_env () =
   assert (config.checkpoint_threshold_bytes = None);
   assert (config.auth.issuer = "https://issuer.example");
   assert (config.auth.audiences = [ "sync-users" ]);
-  assert (config.auth.allowed_algs = [ `RS256; `ES256 ])
+  assert (config.auth.allowed_algs = [ `RS256; `ES256 ]);
+  assert (config.admin_tenant_id = None)
 
 let assert_blank_checkpoint_thresholds_are_absent () =
   let config =
@@ -52,6 +53,7 @@ let assert_env_overrides_defaults () =
              ("AUTH_ISSUER_URL", "https://env-issuer.example");
              ("AUTH_AUDIENCE", "golf-app, streaks-app");
              ("AUTH_ALLOWED_ALGS", "HS256, ES256");
+             ("ADMIN_TENANT_ID", " user:abc ");
            ])
       ()
   in
@@ -62,7 +64,8 @@ let assert_env_overrides_defaults () =
   assert (config.checkpoint_threshold_bytes = Some 65536);
   assert (config.auth.issuer = "https://env-issuer.example");
   assert (config.auth.audiences = [ "golf-app"; "streaks-app" ]);
-  assert (config.auth.allowed_algs = [ `HS256; `ES256 ])
+  assert (config.auth.allowed_algs = [ `HS256; `ES256 ]);
+  assert (config.admin_tenant_id = Some "user:abc")
 
 let assert_app_log_level_from_env () =
   let config =

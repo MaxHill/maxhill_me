@@ -1,7 +1,15 @@
 import { describe, expect, it } from "bun:test"
 import { Database } from "bun:sqlite"
 import { migrateDatabase, openDatabase, SqliteStorage } from "./sqlite-storage"
-import { getEmailForUser, getOrCreateUser } from "./user-database"
+import {
+  createTenant,
+  getEmailForUser,
+  getOrCreateUser,
+  listRoles,
+  listTenants,
+  removeMembership,
+  setMembership,
+} from "./user-database"
 
 function makeDatabase() {
   return openDatabase(":memory:")
@@ -66,7 +74,7 @@ describe("auth user database schema", () => {
       })
       expect(db.query("PRAGMA foreign_key_check").all()).toEqual([])
       expect(db.query<{ user_version: number }, []>("PRAGMA user_version").get()).toEqual({
-        user_version: 1,
+        user_version: 2,
       })
     } finally {
       db.close()
@@ -179,6 +187,48 @@ describe("auth user database provisioning", () => {
           Date.now(),
         )
       }).toThrow()
+      const tenantID = db
+        .query<{ tenant_id: string }, []>("SELECT tenant_id FROM memberships")
+        .get()!.tenant_id
+      expect(() => {
+        db.query("UPDATE memberships SET role = 'superuser' WHERE tenant_id = ?").run(tenantID)
+      }).toThrow()
+    } finally {
+      db.close()
+    }
+  })
+})
+
+describe("auth tenants", () => {
+  it("creates tenants and assigns, re-roles, and removes members", () => {
+    const db = makeDatabase()
+    try {
+      const alice = getOrCreateUser(db, "alice@example.com")
+      const bob = getOrCreateUser(db, "bob@example.com")
+      const team = createTenant(db, "Team")
+
+      expect(setMembership(db, team.id, alice, "owner")).toBe(true)
+      expect(setMembership(db, team.id, bob, "owner")).toBe(true)
+      expect(setMembership(db, team.id, bob, "member")).toBe(true)
+      expect(setMembership(db, team.id, "missing-user", "member")).toBe(false)
+      expect(setMembership(db, "missing-tenant", bob, "member")).toBe(false)
+      expect(setMembership(db, team.id, bob, "admin")).toBe(false)
+      expect(listRoles(db)).toEqual(["member", "owner"])
+
+      const members = () => listTenants(db).find((tenant) => tenant.id === team.id)?.members
+      expect(members()).toEqual([
+        { userId: alice, email: "alice@example.com", role: "owner" },
+        { userId: bob, email: "bob@example.com", role: "member" },
+      ])
+      // Each user's personal tenant is still listed beside the new one.
+      expect(listTenants(db).map((tenant) => tenant.name).sort()).toEqual([
+        "Personal",
+        "Personal",
+        "Team",
+      ])
+
+      removeMembership(db, team.id, alice)
+      expect(members()).toEqual([{ userId: bob, email: "bob@example.com", role: "member" }])
     } finally {
       db.close()
     }

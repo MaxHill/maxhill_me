@@ -40,6 +40,17 @@ export function getOrCreateUser(db: Database, email: string): string {
   })();
 }
 
+/**
+ * The sync tenant ID for a user: the token subject (`sub`) OpenAuth derives
+ * from the subject properties, which the sync server keys each user's data by.
+ */
+export async function tenantIDFor(userID: string): Promise<string> {
+  const data = new TextEncoder().encode(JSON.stringify({ userID }));
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-1", data));
+  const hex = Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  return `user:${hex.slice(0, 16)}`;
+}
+
 export function getEmailForUser(db: Database, userID: string): string | null {
   const user = db
     .query<{ email: string }, [string]>("SELECT email FROM users WHERE id = ?")
@@ -65,12 +76,79 @@ export const routes = (
       GET: (request: Bun.BunRequest<"/me">) =>
         handleMe(request, db, auth, corsHeadersForOrigin),
     },
+    ...adminRoutes(db, auth, config, corsHeadersForOrigin),
     "/me/roles": {
       GET: (request: Bun.BunRequest<"/me/roles">) =>
         handleMeRoles(request, db, auth),
     },
   };
 };
+
+/** Admin-only routes: users, tenants, and tenant members. */
+function adminRoutes(
+  db: Database,
+  auth: ReturnType<typeof createClient>,
+  config: Config,
+  corsHeadersForOrigin: (origin: string | null) => Headers,
+) {
+  /** Runs `handler` only for the admin tenant, adding CORS headers to every answer. */
+  const admin =
+    <Path extends string>(
+      handler: (request: Bun.BunRequest<Path>) => Response | Promise<Response>,
+    ) =>
+    async (request: Bun.BunRequest<Path>): Promise<Response> => {
+      const status = await adminStatus(request, auth, config);
+      const response =
+        status === 200
+          ? await handler(request)
+          : Response.json({ error: status === 401 ? "Unauthorized" : "Forbidden" }, { status });
+      corsHeadersForOrigin(request.headers.get("origin")).forEach((value, key) =>
+        response.headers.set(key, value),
+      );
+      response.headers.set("Cache-Control", "no-store");
+      return response;
+    };
+  const options = (request: Request) => handleMeOptions(request, corsHeadersForOrigin);
+
+  return {
+    "/admin/users": {
+      OPTIONS: options,
+      GET: admin<"/admin/users">(async () => Response.json({ users: await listUsers(db) })),
+    },
+    "/admin/tenants": {
+      OPTIONS: options,
+      GET: admin<"/admin/tenants">(() =>
+        Response.json({ tenants: listTenants(db), roles: listRoles(db) }),
+      ),
+      POST: admin<"/admin/tenants">(async (request) => {
+        const { name } = await readJSON(request);
+        if (typeof name !== "string" || !name.trim() || name.length > 100) {
+          return Response.json({ error: "Name must be 1 to 100 characters" }, { status: 400 });
+        }
+        return Response.json(createTenant(db, name.trim()), { status: 201 });
+      }),
+    },
+    "/admin/tenants/:tenantID/members": {
+      OPTIONS: options,
+      POST: admin<"/admin/tenants/:tenantID/members">(async (request) => {
+        const { userId, role } = await readJSON(request);
+        if (typeof userId !== "string" || typeof role !== "string") {
+          return Response.json({ error: "Expected userId and role" }, { status: 400 });
+        }
+        return setMembership(db, request.params.tenantID, userId, role)
+          ? new Response(null, { status: 204 })
+          : Response.json({ error: "Tenant, user, or role not found" }, { status: 404 });
+      }),
+    },
+    "/admin/tenants/:tenantID/members/:userID": {
+      OPTIONS: options,
+      DELETE: admin<"/admin/tenants/:tenantID/members/:userID">((request) => {
+        removeMembership(db, request.params.tenantID, request.params.userID);
+        return new Response(null, { status: 204 });
+      }),
+    },
+  };
+}
 
 function handleMeOptions(
   request: Request,
@@ -114,6 +192,110 @@ async function handleMe(
 
   headers.set("Cache-Control", "no-store");
   return Response.json({ email }, { status: 200, headers });
+}
+
+/** 200 when the request carries a token of the admin tenant, else 401 or 403. */
+async function adminStatus(
+  request: Request,
+  auth: ReturnType<typeof createClient>,
+  config: Config,
+): Promise<200 | 401 | 403> {
+  const token = request.headers.get("authorization")?.match(/^Bearer\s+(\S+)$/i)?.[1];
+  const verified = token ? await auth.verify(subjects, token) : undefined;
+  if (!verified || verified.err) {
+    return 401;
+  }
+  const tenantID = await tenantIDFor(verified.subject.properties.userID);
+  return config.adminTenantID !== undefined && tenantID === config.adminTenantID ? 200 : 403;
+}
+
+/** Every signed-up user, oldest first, with the tenant ID their sync data is under. */
+async function listUsers(db: Database) {
+  const rows = db
+    .query<{ id: string; email: string; created_at: number }, []>(
+      "SELECT id, email, created_at FROM users ORDER BY created_at",
+    )
+    .all();
+  return await Promise.all(
+    rows.map(async ({ id, email, created_at }) => ({
+      id,
+      email,
+      createdAt: new Date(created_at).toISOString(),
+      tenantId: await tenantIDFor(id),
+    })),
+  );
+}
+
+async function readJSON(request: Request): Promise<Record<string, unknown>> {
+  const body: unknown = await request.json().catch(() => null);
+  return typeof body === "object" && body !== null ? (body as Record<string, unknown>) : {};
+}
+
+/** The roles a membership may have, from the `roles` table. */
+export function listRoles(db: Database): string[] {
+  return db
+    .query<{ name: string }, []>("SELECT name FROM roles ORDER BY name")
+    .all()
+    .map(({ name }) => name);
+}
+
+/** Every tenant, oldest first, with its members. */
+export function listTenants(db: Database) {
+  const tenants = db
+    .query<{ id: string; name: string; created_at: number }, []>(
+      "SELECT id, name, created_at FROM tenants ORDER BY created_at, id",
+    )
+    .all();
+  const members = db
+    .query<{ tenant_id: string; user_id: string; email: string; role: string }, []>(
+      `SELECT memberships.tenant_id, memberships.user_id, users.email, memberships.role
+       FROM memberships JOIN users ON users.id = memberships.user_id
+       ORDER BY memberships.created_at, users.email`,
+    )
+    .all();
+  return tenants.map(({ id, name, created_at }) => ({
+    id,
+    name,
+    createdAt: new Date(created_at).toISOString(),
+    members: members
+      .filter((member) => member.tenant_id === id)
+      .map(({ user_id, email, role }) => ({ userId: user_id, email, role })),
+  }));
+}
+
+export function createTenant(db: Database, name: string) {
+  const tenant = { id: crypto.randomUUID(), name, createdAt: new Date().toISOString() };
+  db.query("INSERT INTO tenants (id, name, created_at) VALUES (?, ?, ?)").run(
+    tenant.id,
+    name,
+    Date.parse(tenant.createdAt),
+  );
+  return { ...tenant, members: [] };
+}
+
+/**
+ * Adds the user to the tenant, or changes their role.
+ * False when the tenant, the user, or the role does not exist.
+ */
+export function setMembership(db: Database, tenantID: string, userID: string, role: string) {
+  const exists = db
+    .query<{ found: number }, [string, string, string]>(
+      `SELECT (SELECT 1 FROM tenants WHERE id = ?) AND (SELECT 1 FROM users WHERE id = ?)
+        AND (SELECT 1 FROM roles WHERE name = ?) AS found`,
+    )
+    .get(tenantID, userID, role);
+  if (!exists?.found) {
+    return false;
+  }
+  db.query(
+    `INSERT INTO memberships (tenant_id, user_id, role, created_at) VALUES (?, ?, ?, ?)
+     ON CONFLICT (tenant_id, user_id) DO UPDATE SET role = excluded.role`,
+  ).run(tenantID, userID, role, Date.now());
+  return true;
+}
+
+export function removeMembership(db: Database, tenantID: string, userID: string) {
+  db.query("DELETE FROM memberships WHERE tenant_id = ? AND user_id = ?").run(tenantID, userID);
 }
 
 async function handleMeRoles(
