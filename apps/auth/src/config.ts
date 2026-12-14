@@ -5,7 +5,7 @@ const ConfigSchema = object({
   dbPath: pipe(string(), minLength(1)),
   resendApiKey: pipe(string(), minLength(1)),
   devLogin: boolean(),
-  /** The one sync tenant that may read GET /admin/users. Unset: nobody. */
+  /** The tenant whose members may use the /admin routes. Unset: nobody. */
   adminTenantID: optional(pipe(string(), minLength(1))),
 })
 

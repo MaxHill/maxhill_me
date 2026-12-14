@@ -15,6 +15,7 @@ export default defineConfig({
         'vps/auth/deploy.ts',
         'vps/golf/deploy.ts',
         'vps/streaks/deploy.ts',
+        'vps/admin/deploy.ts',
         'vps/site/deploy.ts',
         'vps/bootstrap-remote.ts',
         'vps/litestream/deploy-remote.ts',

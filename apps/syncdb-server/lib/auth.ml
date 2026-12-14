@@ -166,3 +166,23 @@ let validate_bearer t authorization_header =
                       match user_id_from_jwt jwt with
                       | Some user_id -> Ok { id = user_id }
                       | None -> Error Token_missing_user_id_claim))))
+
+let is_tenant_member env ~sw ~issuer_url ~tenant_id ~authorization =
+  let uri = Uri.of_string (String.trim issuer_url ^ "/me/roles") in
+  match Piaf.Client.Oneshot.get ~sw ~headers:[ ("authorization", authorization) ] env uri with
+  | Error err ->
+      Log.err (fun m -> m "admin check failed: %s" (Piaf.Error.to_string err));
+      false
+  | Ok response when Piaf.Status.to_code (Piaf.Response.status response) <> 200 -> false
+  | Ok response -> (
+      match Piaf.Body.to_string (Piaf.Response.body response) with
+      | Error _ -> false
+      | Ok body -> (
+          match Yojson.Safe.from_string body with
+          | `List memberships ->
+              List.exists
+                (fun membership ->
+                  Yojson.Safe.Util.member "tenant_id" membership = `String tenant_id)
+                memberships
+          | _ -> false
+          | exception Yojson.Json_error _ -> false))

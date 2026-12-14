@@ -1,0 +1,9 @@
+admin.maxhill.me {
+    root * /opt/admin/current
+    try_files {path} /index.html
+    file_server
+    encode zstd gzip
+    # The page shell must not be cached, so a deploy reaches the next load.
+    @nocache path /index.html
+    header @nocache Cache-Control "no-store, no-cache, must-revalidate"
+}

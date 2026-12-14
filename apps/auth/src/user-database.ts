@@ -97,7 +97,7 @@ function adminRoutes(
       handler: (request: Bun.BunRequest<Path>) => Response | Promise<Response>,
     ) =>
     async (request: Bun.BunRequest<Path>): Promise<Response> => {
-      const status = await adminStatus(request, auth, config);
+      const status = await adminStatus(request, db, auth, config);
       const response =
         status === 200
           ? await handler(request)
@@ -194,9 +194,10 @@ async function handleMe(
   return Response.json({ email }, { status: 200, headers });
 }
 
-/** 200 when the request carries a token of the admin tenant, else 401 or 403. */
+/** 200 when the token's user is a member of the admin tenant, else 401 or 403. */
 async function adminStatus(
   request: Request,
+  db: Database,
   auth: ReturnType<typeof createClient>,
   config: Config,
 ): Promise<200 | 401 | 403> {
@@ -205,8 +206,13 @@ async function adminStatus(
   if (!verified || verified.err) {
     return 401;
   }
-  const tenantID = await tenantIDFor(verified.subject.properties.userID);
-  return config.adminTenantID !== undefined && tenantID === config.adminTenantID ? 200 : 403;
+  if (config.adminTenantID === undefined) {
+    return 403;
+  }
+  const membership = db
+    .query("SELECT 1 FROM memberships WHERE tenant_id = ? AND user_id = ?")
+    .get(config.adminTenantID, verified.subject.properties.userID);
+  return membership ? 200 : 403;
 }
 
 /** Every signed-up user, oldest first, with the tenant ID their sync data is under. */

@@ -82,7 +82,7 @@ raw = true
 depends = ["//packages/components:deploy", "//packages/syncdb:deploy"]
 description = "Run every workspace project's `run` task in parallel (dekit mprocs)."
 run = """
-dekit mprocs --names 'stdx,syncdb,css,oxlint-config,web-component-utils,components,auth,golf,streaks,site,syncdb-server' \
+dekit mprocs --names 'stdx,syncdb,css,oxlint-config,web-component-utils,components,auth,golf,streaks,admin,site,syncdb-server' \
   'mise --cd packages/ts-stdx run --skip-deps run' \
   'mise --cd packages/syncdb run --skip-deps run' \
   'mise --cd packages/css run --skip-deps run' \
@@ -92,6 +92,7 @@ dekit mprocs --names 'stdx,syncdb,css,oxlint-config,web-component-utils,componen
   'mise --cd apps/auth run --skip-deps run' \
   'mise --cd apps/golf run --skip-deps run' \
   'mise --cd apps/streaks run --skip-deps run' \
+  'mise --cd apps/admin run --skip-deps run' \
   'mise --cd apps/site run --skip-deps run' \
   'mise --cd apps/syncdb-server run --skip-deps run'
 """
@@ -102,7 +103,7 @@ dekit mprocs --names 'stdx,syncdb,css,oxlint-config,web-component-utils,componen
 description = "Deploy all apps to the VPS, one at a time."
 run = """
 mise run deploy:sync && mise run deploy:auth && mise run deploy:site \\
-  && mise run deploy:golf && mise run deploy:streaks
+  && mise run deploy:golf && mise run deploy:streaks && mise run deploy:admin
 """
 
 # --- deploy:* — publish an app to the VPS ---
@@ -125,6 +126,10 @@ depends = ["//apps/golf:deploy"]
 [tasks."deploy:streaks"]
 description = "Deploy streaks (static)."
 depends = ["//apps/streaks:deploy"]
+
+[tasks."deploy:admin"]
+description = "Deploy admin (static)."
+depends = ["//apps/admin:deploy"]
 
 [tasks."deploy:alert-on-failure"]
 wait_for = ["bootstrap"]

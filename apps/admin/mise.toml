@@ -23,5 +23,7 @@ description = "Unbounded checks (none defined)."
 run = 'echo "no-op" && exit 0'
 
 [tasks.deploy]
-description = "Deploy admin to the VPS (not set up yet)."
-run = 'echo "admin has no VPS deployment yet: add vps/admin and the deploy:admin task first" && exit 1'
+wait_for = ["//:bootstrap"]
+depends = ["//packages/components:deploy"]
+description = "Deploy admin (static) to VPS."
+run = "pnpm exec tsx ../../vps/admin/deploy.ts"

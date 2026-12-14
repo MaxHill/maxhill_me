@@ -8,7 +8,8 @@ type context = {
   clock : float Eio.Time.clock_ty Eio.Std.r;
   checkpoint_threshold_operations : int option;
   checkpoint_threshold_bytes : int option;
-  admin_tenant_id : string option;
+  is_admin : string -> bool;
+      (** Whether this Authorization header belongs to a member of the admin tenant. *)
 }
 
 (* Comment frames while blocked on hub await. 15s is enough for typical proxy
@@ -217,7 +218,7 @@ let handle_admin_databases (context : context) reqd request =
   | Error err ->
       respond_json reqd
         { status = `Unauthorized; body = json_error_body (Auth.error_to_string err) }
-  | Ok user when context.admin_tenant_id <> Some user.id ->
+  | Ok user when not (context.is_admin (Option.value authorization ~default:"")) ->
       Log.warn (fun m -> m "admin databases forbidden user_id=%s" user.id);
       respond_json reqd { status = `Forbidden; body = json_error_body "forbidden" }
   | Ok _ -> (

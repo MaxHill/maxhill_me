@@ -8,8 +8,8 @@ It also contains the tools that provision and deploy one OVHcloud VPS.
 ### Apps
 
 **App**: A deployable unit with source at `/apps/<name>/`. Today:
-`site` (Astro), `golf` (PWA), `streaks` (habit tracker), `syncdb-server` (OCaml, serves `sync`),
-`auth` (Bun-compiled). _Avoid_: service (ambiguous — see below),
+`site` (Astro), `golf` (PWA), `streaks` (habit tracker), `admin` (user and tenant overview),
+`syncdb-server` (OCaml, serves `sync`), `auth` (Bun-compiled). _Avoid_: service (ambiguous — see below),
 project, package.
 
 **Service app**: An app whose deploy artifact is an executable binary,
@@ -17,7 +17,7 @@ run as a systemd unit and reverse-proxied by Caddy. Today:
 `syncdb-server` and `auth`. _Avoid_: service (unqualified — drifts).
 
 **Static app**: An app whose deploy artifact is a built directory of
-HTML/JS/CSS, served by Caddy's `file_server`. Today: `site`, `golf`, `streaks`.
+HTML/JS/CSS, served by Caddy's `file_server`. Today: `site`, `golf`, `streaks`, `admin`.
 
 **On-box helper**: A systemd unit and a compiled binary.
 Deploy scripts install it.

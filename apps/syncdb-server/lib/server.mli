@@ -9,7 +9,8 @@ type context = {
   clock : float Eio.Time.clock_ty Eio.Std.r;
   checkpoint_threshold_operations : int option;
   checkpoint_threshold_bytes : int option;
-  admin_tenant_id : string option;
+  is_admin : string -> bool;
+      (** Whether this Authorization header belongs to a member of the admin tenant. *)
 }
 
 val route

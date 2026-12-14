@@ -55,7 +55,14 @@ let () =
       clock;
       checkpoint_threshold_operations = config.checkpoint_threshold_operations;
       checkpoint_threshold_bytes = config.checkpoint_threshold_bytes;
-      admin_tenant_id = config.admin_tenant_id;
+      is_admin =
+        (match config.admin_tenant_id with
+        | None -> fun _ -> false
+        | Some tenant_id ->
+            fun authorization ->
+              Eio.Switch.run (fun sw ->
+                  Sync.Auth.is_tenant_member env ~sw ~issuer_url:config.auth.issuer ~tenant_id
+                    ~authorization));
     }
   in
   Sync.Server.start env ~sw ~port:config.port ~context

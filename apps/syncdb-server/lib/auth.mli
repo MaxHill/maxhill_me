@@ -29,3 +29,13 @@ val create_from_jwks
   -> t
 
 val validate_bearer : t -> string option -> (user, error) result
+
+(** Ask auth's [/me/roles], with the caller's own Authorization header, whether
+    the caller is a member of [tenant_id]. Any failure counts as not a member. *)
+val is_tenant_member
+  :  Eio_unix.Stdenv.base
+  -> sw:Eio.Switch.t
+  -> issuer_url:string
+  -> tenant_id:string
+  -> authorization:string
+  -> bool
