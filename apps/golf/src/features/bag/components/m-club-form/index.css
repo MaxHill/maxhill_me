@@ -1,5 +1,6 @@
 :host {
   display: block;
+  container: club-form / inline-size;
 }
 
 .form {
@@ -7,39 +8,32 @@
   gap: var(--size-4);
 }
 
-@media (min-width: 768px) {
+/* Two columns only when the form itself is wide: it also sits in the bag
+   page's narrow edit pane. Only the fields and shot types share a row, so a
+   missing success message or submit button leaves no empty gap. */
+@container club-form (min-width: 44rem) {
   .form {
     grid-template-columns: 1fr 1fr;
-    grid-template-areas:
-      "header header"
-      "success success"
-      "fields shot-types"
-      "button button"
-      "danger danger";
+    column-gap: var(--size-5);
   }
 
-  .success-message {
-    grid-area: success;
+  .form > * {
+    grid-column: 1 / -1;
   }
 
-  .form-header {
-    grid-area: header;
+  .form > .main-inputs {
+    grid-column: 1;
   }
 
-  .main-inputs {
-    grid-area: fields;
+  .form > .shot-types-section {
+    grid-column: 2;
   }
 
-  .shot-types-section {
-    grid-area: shot-types;
-  }
-
-  .submit-button {
-    grid-area: button;
-  }
-
-  .danger-zone {
-    grid-area: danger;
+  /* A full-width bar is a thumb target on a phone, not on a desk. */
+  .form > .submit-button {
+    justify-self: start;
+    width: auto;
+    padding: var(--size-2) var(--size-6);
   }
 }
 
@@ -104,7 +98,8 @@ m-listbox m-option {
 
 /* Club type is a row of keys, like the par keys on the scorecard. */
 .club-type::part(input-wrapper) {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  /* As many keys per row as fit without breaking a word. */
+  grid-template-columns: repeat(auto-fill, minmax(6.5rem, 1fr));
   gap: var(--size-2);
   padding: 0;
   border: none;
@@ -114,6 +109,7 @@ m-listbox m-option {
 
 .club-type m-option {
   display: grid;
+  white-space: nowrap;
   place-items: center;
   min-height: 2.75rem;
   padding: var(--size-1);
@@ -123,10 +119,11 @@ m-listbox m-option {
   border: 1px solid var(--color-stroke);
 }
 
+/* The same selected color as the shot types below. */
 .club-type m-option[aria-selected="true"] {
-  color: var(--color-primary-text-on-loud);
-  background: var(--color-primary-fill-loud);
-  border-color: var(--color-primary-fill-loud);
+  color: var(--color-primary-text-on-mid);
+  background: var(--color-primary-fill-mid);
+  border-color: var(--color-primary-fill-mid);
 }
 
 .shot-type .name {

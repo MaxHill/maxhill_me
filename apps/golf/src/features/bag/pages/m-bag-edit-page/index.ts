@@ -62,8 +62,7 @@ export class MBagEditPage extends MElement {
     render(
       baseLayout({
         submenu: html`
-          <a class="mobile-only-back" href="/bag">← Back to Bag</a>
-          <span class="base-layout-title">Bag</span>
+          <a href="/bag">← Back to Bag</a>
         `,
         content: html`
         <div class="page-container">
