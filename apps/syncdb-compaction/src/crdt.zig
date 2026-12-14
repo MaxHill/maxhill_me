@@ -25,6 +25,11 @@
 /// delete for a field. This lets other replicas merge the delete with writes
 /// they may have seen in a different order.
 ///
+/// Compaction keeps the log bounded. A checkpoint replaces the operations
+/// for one row with the row state those operations fold into. It keeps each
+/// field's contenders and the tombstone with their original dots, so
+/// applying the checkpoint merges like replaying the operations it replaced.
+///
 /// Read more about the theory here:
 /// https://inria.hal.science/inria-00609399/document
 ///
@@ -206,6 +211,16 @@ pub const CRDTOperation = union(enum) {
         row_key: []const u8,
         tombstone: Tombstone,
     },
+    /// Covers the row's operations before `checkpoint_seen_server_version`.
+    /// The server publishes it with a dot that is not a client dot. That dot
+    /// must not date fields or the tombstone, so the operation omits it.
+    checkpoint_row: struct {
+        table_name: []const u8,
+        row_key: RowKey,
+        checkpoint_seen_server_version: i64,
+        fields: RowFieldRegisters,
+        tombstone: Tombstone,
+    },
 
     fn assert_valid(operation: CRDTOperation) void {
         switch (operation) {
@@ -223,6 +238,22 @@ pub const CRDTOperation = union(enum) {
                 assert(remove_row.row_key.len > 0);
                 assert(remove_row.tombstone.is_active());
                 remove_row.tombstone.assert_valid();
+            },
+            .checkpoint_row => |checkpoint_row| {
+                assert(checkpoint_row.table_name.len > 0);
+                assert(checkpoint_row.row_key.len > 0);
+                assert(checkpoint_row.checkpoint_seen_server_version >= 0);
+                assert(checkpoint_row.fields.count <= constants.crdt_fields_count_max);
+                checkpoint_row.tombstone.assert_valid();
+                for (
+                    checkpoint_row.fields.field_keys[0..checkpoint_row.fields.count],
+                    checkpoint_row.fields.field_dots[0..checkpoint_row.fields.count],
+                ) |field_key, dot| {
+                    assert_field_key_valid(field_key);
+                    dot.assert_valid();
+                    // A folded row never keeps a contender its tombstone observed.
+                    assert(!checkpoint_row.tombstone.observes(dot));
+                }
             },
         }
     }
@@ -248,6 +279,14 @@ pub const Tombstone = struct {
                 self.version_vector.put_client_version_max(client_id, version);
             }
         }
+    }
+
+    pub fn observes(tombstone: Tombstone, dot: Dot) bool {
+        tombstone.assert_valid();
+        dot.assert_valid();
+
+        const observed_version = tombstone.version_vector.get(dot.client_id) orelse return false;
+        return dot.version <= observed_version;
     }
 
     pub fn is_active(tombstone: Tombstone) bool {
@@ -392,6 +431,24 @@ pub const ORMapRow = struct {
         return .{ .dot = dot, .version_vector = version_vector };
     }
 
+    /// Folds the row into one operation that can replace its operation log.
+    pub fn checkpoint_for_row(row: *const @This(), checkpoint_seen_server_version: i64) CRDTOperation {
+        row.assert_valid();
+        assert(checkpoint_seen_server_version >= 0);
+
+        // The row drops contenders its tombstone observes when it applies an
+        // operation, so its registers and tombstone already are the folded state.
+        const operation: CRDTOperation = .{ .checkpoint_row = .{
+            .table_name = row.table_name,
+            .row_key = row.row_key,
+            .checkpoint_seen_server_version = checkpoint_seen_server_version,
+            .fields = row.fields,
+            .tombstone = row.tombstone,
+        } };
+        operation.assert_valid();
+        return operation;
+    }
+
     pub fn assert_valid(row: ORMapRow) void {
         assert(row.table_name.len > 0);
         assert(row.row_key.len > 0);
@@ -457,26 +514,44 @@ pub fn apply_operation_to_row(row: *ORMapRow, operation: CRDTOperation) void {
         },
         .remove_row => |remove_row_operation| {
             row.tombstone.merge_tombstone(remove_row_operation.tombstone);
+            remove_fields_observed_by_tombstone(row);
+        },
+        .checkpoint_row => |checkpoint_row_operation| {
+            row.tombstone.merge_tombstone(checkpoint_row_operation.tombstone);
+            remove_fields_observed_by_tombstone(row);
 
-            var index: usize = 0;
-            while (index < row.fields.count) {
-                const dot = row.fields.field_dots[index];
-
-                const should_delete =
-                    if (row.tombstone.version_vector
-                        .get(dot.client_id)) |remove_version_max|
-                        dot.version <= remove_version_max
-                    else
-                        false;
-
-                if (should_delete) {
-                    row.fields.remove_index(index);
-                    // Do not increment, a new index shifted into this index
-                } else {
-                    index += 1;
-                }
+            const fields = checkpoint_row_operation.fields;
+            for (
+                fields.field_keys[0..fields.count],
+                fields.json_values[0..fields.count],
+                fields.field_dots[0..fields.count],
+            ) |field_key, json_value, dot| {
+                if (row.tombstone.observes(dot)) continue;
+                update_field(
+                    .{
+                        .field_key = field_key,
+                        .json_value = json_value,
+                        .dot = dot,
+                    },
+                    row,
+                );
             }
         },
+    }
+}
+
+fn remove_fields_observed_by_tombstone(row: *ORMapRow) void {
+    row.assert_valid();
+    defer row.assert_valid();
+
+    var index: usize = 0;
+    while (index < row.fields.count) {
+        if (row.tombstone.observes(row.fields.field_dots[index])) {
+            row.fields.remove_index(index);
+            // Do not increment, a new index shifted into this index
+        } else {
+            index += 1;
+        }
     }
 }
 
@@ -492,6 +567,10 @@ fn assert_operation_targets_row(row: *const ORMapRow, operation: CRDTOperation) 
         .remove_row => |remove_row_operation| {
             assert(std.mem.eql(u8, row.table_name, remove_row_operation.table_name));
             assert(std.mem.eql(u8, row.row_key, remove_row_operation.row_key));
+        },
+        .checkpoint_row => |checkpoint_row_operation| {
+            assert(std.mem.eql(u8, row.table_name, checkpoint_row_operation.table_name));
+            assert(std.mem.eql(u8, row.row_key, checkpoint_row_operation.row_key));
         },
     }
 }
@@ -527,6 +606,24 @@ fn assert_capacity_for_operation(row: *const ORMapRow, operation: CRDTOperation)
             var missing_version_vector_entries_count: usize = 0;
             const remove_version_vector = remove_row_operation.tombstone.version_vector;
             for (remove_version_vector.client_ids[0..remove_version_vector.count]) |client_id| {
+                if (!row.tombstone.version_vector.contains(client_id)) missing_version_vector_entries_count += 1;
+            }
+            assert(constants.crdt_tombstone_vectors_count_max >= row.tombstone.version_vector.count + missing_version_vector_entries_count);
+        },
+        .checkpoint_row => |checkpoint_row_operation| {
+            const checkpoint_fields = checkpoint_row_operation.fields;
+            var missing_fields_count: @TypeOf(row.fields.count) = 0;
+            for (
+                checkpoint_fields.field_keys[0..checkpoint_fields.count],
+                checkpoint_fields.field_dots[0..checkpoint_fields.count],
+            ) |field_key, dot| {
+                if (row.fields.get_client_index(field_key, dot.client_id) == null) missing_fields_count += 1;
+            }
+            assert(constants.crdt_fields_count_max >= row.fields.count + missing_fields_count);
+
+            var missing_version_vector_entries_count: usize = 0;
+            const checkpoint_version_vector = checkpoint_row_operation.tombstone.version_vector;
+            for (checkpoint_version_vector.client_ids[0..checkpoint_version_vector.count]) |client_id| {
                 if (!row.tombstone.version_vector.contains(client_id)) missing_version_vector_entries_count += 1;
             }
             assert(constants.crdt_tombstone_vectors_count_max >= row.tombstone.version_vector.count + missing_version_vector_entries_count);
@@ -737,5 +834,116 @@ test "apply_operation_to_row applies set_row set and remove_row to same row" {
     } });
 
     try std.testing.expectEqual(@as(usize, 0), row.fields.count);
+    try std.testing.expect(row.tombstone.is_active());
+}
+
+test "checkpoint_row compacts a row log into an equivalent row" {
+    const a = test_client_id("a");
+    const b = test_client_id("b");
+    const c = test_client_id("c");
+    var source = ORMapRow{
+        .table_name = "users",
+        .row_key = "r",
+        .fields = .{},
+        .tombstone = .{ .dot = null },
+    };
+
+    var name_from_a = SetRowOperationFields{};
+    name_from_a.put("name", "\"A\"");
+    const set_city_from_c = blk: {
+        var city_from_c = SetRowOperationFields{};
+        city_from_c.put("city", "\"Lund\"");
+        break :blk CRDTOperation{ .set_row = .{
+            .table_name = "users",
+            .row_key = "r",
+            .fields = city_from_c,
+            .dot = .{ .client_id = c, .version = 1 },
+        } };
+    };
+    apply_operation_to_row(&source, .{ .set_row = .{
+        .table_name = "users",
+        .row_key = "r",
+        .fields = name_from_a,
+        .dot = .{ .client_id = a, .version = 1 },
+    } });
+    var name_from_b = SetRowOperationFields{};
+    name_from_b.put("name", "\"B\"");
+    apply_operation_to_row(&source, .{ .set_row = .{
+        .table_name = "users",
+        .row_key = "r",
+        .fields = name_from_b,
+        .dot = .{ .client_id = b, .version = 2 },
+    } });
+    apply_operation_to_row(&source, set_city_from_c);
+    var tombstone = Tombstone{ .dot = .{ .client_id = c, .version = 3 } };
+    tombstone.version_vector.put_client_version_max(c, 1);
+    apply_operation_to_row(&source, .{ .remove_row = .{
+        .table_name = "users",
+        .row_key = "r",
+        .tombstone = tombstone,
+    } });
+
+    var compacted = ORMapRow{
+        .table_name = "users",
+        .row_key = "r",
+        .fields = .{},
+        .tombstone = .{ .dot = null },
+    };
+    apply_operation_to_row(&compacted, source.checkpoint_for_row(4));
+
+    try std.testing.expectEqualStrings("\"B\"", compacted.fields.get("name").?.value);
+    try std.testing.expect(!compacted.fields.contains("city"));
+    try std.testing.expect(std.meta.eql(source.tombstone, compacted.tombstone));
+
+    // The checkpoint tombstone still drops a replayed write it observed.
+    apply_operation_to_row(&compacted, set_city_from_c);
+    try std.testing.expect(!compacted.fields.contains("city"));
+
+    // A remove that observed only the winner reveals the kept contender.
+    var remove_b = Tombstone{ .dot = .{ .client_id = b, .version = 5 } };
+    remove_b.version_vector.put_client_version_max(b, 2);
+    apply_operation_to_row(&compacted, .{ .remove_row = .{
+        .table_name = "users",
+        .row_key = "r",
+        .tombstone = remove_b,
+    } });
+    try std.testing.expect(compacted.fields.get("name") != null);
+    try std.testing.expectEqualStrings("\"A\"", compacted.fields.get("name").?.value);
+}
+
+test "checkpoint_row merges into a row with concurrent writes" {
+    const a = test_client_id("a");
+    const c = test_client_id("c");
+    const d = test_client_id("d");
+
+    var checkpointed = ORMapRow{
+        .table_name = "users",
+        .row_key = "r",
+        .fields = .{},
+        .tombstone = .{ .dot = null },
+    };
+    checkpointed.fields.put("name", "\"A\"", .{ .client_id = a, .version = 2 });
+    checkpointed.tombstone = .{ .dot = .{ .client_id = a, .version = 3 } };
+    checkpointed.tombstone.version_vector.put_client_version_max(c, 1);
+    const checkpoint = checkpointed.checkpoint_for_row(4);
+
+    var row = ORMapRow{
+        .table_name = "users",
+        .row_key = "r",
+        .fields = .{},
+        .tombstone = .{ .dot = null },
+    };
+    row.fields.put("name", "\"D\"", .{ .client_id = d, .version = 5 });
+    row.fields.put("age", "31", .{ .client_id = c, .version = 1 });
+    row.fields.put("city", "\"Lund\"", .{ .client_id = c, .version = 2 });
+
+    apply_operation_to_row(&row, checkpoint);
+    apply_operation_to_row(&row, checkpoint);
+
+    try std.testing.expectEqualStrings("\"D\"", row.fields.get("name").?.value);
+    try std.testing.expect(row.fields.get_client_index("name", a) != null);
+    try std.testing.expect(!row.fields.contains("age"));
+    try std.testing.expectEqualStrings("\"Lund\"", row.fields.get("city").?.value);
+    try std.testing.expectEqual(@as(usize, 3), row.fields.count);
     try std.testing.expect(row.tombstone.is_active());
 }

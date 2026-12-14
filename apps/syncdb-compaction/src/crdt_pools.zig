@@ -184,6 +184,7 @@ pub const CRDTOperationPoolSlot = struct {
             switch (tag) {
                 .set_row => {},
                 .remove_row => {},
+                .checkpoint_row => {},
             }
         }
 

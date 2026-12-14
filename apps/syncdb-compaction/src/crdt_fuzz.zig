@@ -11,7 +11,7 @@ const KiB = stdx.KiB;
 
 pub fn main(frng: *FRNG, arena: std.mem.Allocator) !void {
     std.log.info("fuzzer={s}", .{"crdt"});
-    var row_pool = try crdt_pools.ORMapRowPool.init(arena, 1);
+    var row_pool = try crdt_pools.ORMapRowPool.init(arena, 2);
     var operation_pool = try crdt_pools.CRDTOperationPool.init(arena, 10);
 
     const table_name = try FRNG.bytes(frng, 10);
@@ -19,6 +19,9 @@ pub fn main(frng: *FRNG, arena: std.mem.Allocator) !void {
     const row_slot = try row_pool.acquire();
     defer row_pool.release(row_slot);
     try row_slot.init_row(table_name, row_key);
+    const compacted_row_slot = try row_pool.acquire();
+    defer row_pool.release(compacted_row_slot);
+    try compacted_row_slot.init_row(table_name, row_key);
 
     var iteration: i32 = 0;
     while (true) {
@@ -42,6 +45,7 @@ pub fn main(frng: *FRNG, arena: std.mem.Allocator) !void {
         const operation_kind = try FRNG.weighted(frng, .{
             .set_row = 9,
             .remove_row = 1,
+            .checkpoint_row = 1,
         });
         switch (operation_kind) {
             .set_row => {
@@ -66,9 +70,67 @@ pub fn main(frng: *FRNG, arena: std.mem.Allocator) !void {
                 row_key,
                 row_slot.row.tombstone_for_remove(dot),
             ),
+            .checkpoint_row => {
+                try compact_row(row_slot, compacted_row_slot, iteration);
+                continue;
+            },
         }
 
-        crdt.apply_operation_to_row(&row_slot.row, operation_slot.operation);
+        apply_operation_to_rows(row_slot, compacted_row_slot, operation_slot.operation);
+    }
+}
+
+/// The compacted row receives only the latest checkpoint and the operations
+/// after it, so it must always match the row that received the full log.
+fn compact_row(
+    row_slot: *crdt_pools.ORMapRowPoolSlot,
+    compacted_row_slot: *crdt_pools.ORMapRowPoolSlot,
+    checkpoint_seen_server_version: i64,
+) !void {
+    assert(row_slot != compacted_row_slot);
+    assert(checkpoint_seen_server_version >= 0);
+
+    const checkpoint = row_slot.row.checkpoint_for_row(checkpoint_seen_server_version);
+    try compacted_row_slot.init_row(row_slot.row.table_name, row_slot.row.row_key);
+    // Applying the same checkpoint twice must not change the compacted row.
+    crdt.apply_operation_to_row(&compacted_row_slot.row, checkpoint);
+    apply_operation_to_rows(row_slot, compacted_row_slot, checkpoint);
+}
+
+fn apply_operation_to_rows(
+    row_slot: *crdt_pools.ORMapRowPoolSlot,
+    compacted_row_slot: *crdt_pools.ORMapRowPoolSlot,
+    operation: crdt.CRDTOperation,
+) void {
+    assert(row_slot != compacted_row_slot);
+    crdt.apply_operation_to_row(&row_slot.row, operation);
+    crdt.apply_operation_to_row(&compacted_row_slot.row, operation);
+    assert_rows_equivalent(&row_slot.row, &compacted_row_slot.row);
+}
+
+fn assert_rows_equivalent(row: *const crdt.ORMapRow, other_row: *const crdt.ORMapRow) void {
+    row.assert_valid();
+    other_row.assert_valid();
+
+    assert(row.fields.count == other_row.fields.count);
+    for (
+        row.fields.field_keys[0..row.fields.count],
+        row.fields.json_values[0..row.fields.count],
+        row.fields.field_dots[0..row.fields.count],
+    ) |field_key, json_value, dot| {
+        const other_index = other_row.fields.get_client_index(field_key, dot.client_id).?;
+        assert(std.meta.eql(other_row.fields.field_dots[other_index], dot));
+        assert(std.mem.eql(u8, other_row.fields.json_values[other_index], json_value));
+    }
+
+    assert(std.meta.eql(row.tombstone.dot, other_row.tombstone.dot));
+    const version_vector = row.tombstone.version_vector;
+    assert(version_vector.count == other_row.tombstone.version_vector.count);
+    for (
+        version_vector.client_ids[0..version_vector.count],
+        version_vector.client_versions[0..version_vector.count],
+    ) |client_id, version| {
+        assert(other_row.tombstone.version_vector.get(client_id).? == version);
     }
 }
 
