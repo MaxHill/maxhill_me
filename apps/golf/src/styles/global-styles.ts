@@ -10,10 +10,12 @@
 
 import globalCSS from "@maxhill/css?inline";
 import projectCSS from "../main.css?inline";
+import patternsCSS from "./patterns.css?inline";
 
-// Create the global stylesheet from @maxhill/css package
+// Create the global stylesheet from @maxhill/css package, plus golf's shared
+// patterns (readout, hairline rows, quiet buttons) so every page can use them.
 export const globalStyleSheet = new CSSStyleSheet();
-globalStyleSheet.replaceSync(globalCSS);
+globalStyleSheet.replaceSync(globalCSS + patternsCSS);
 
 // Create project-specific stylesheet (includes :root variables and body styles)
 const projectStyleSheet = new CSSStyleSheet();

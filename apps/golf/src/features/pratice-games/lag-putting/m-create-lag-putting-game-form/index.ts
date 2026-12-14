@@ -112,8 +112,7 @@ export class MCreateLagPuttingGameForm extends MElement {
                 this.dispatchEvent(new CreateLagPuttCancelEvent({}));
               }}"
               type="button"
-              class="button"
-              data-variant="secondary"
+              class="quiet-button"
               value="no"
             >
               Cancel

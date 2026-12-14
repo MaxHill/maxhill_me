@@ -271,8 +271,7 @@ export class MLagPuttingListingPage extends MElement {
                         </a>
                         <button
                           type="button"
-                          class="button game-edit-button"
-                          data-variant="secondary"
+                          class="quiet-button game-edit-button"
                           @click="${() => this.handleOpenEditDialog(game)}"
                         >
                           Edit
@@ -298,9 +297,7 @@ export class MLagPuttingListingPage extends MElement {
               >
                 New round
               </button>
-              <a href="/lag-putting/regler" class="button" data-variant="secondary">
-                Rules
-              </a>
+              <a href="/lag-putting/regler" class="quiet-button">Rules</a>
             </div>
 
             ${this.renderCreateDialog()} ${this.renderEditDialog()}
@@ -308,6 +305,9 @@ export class MLagPuttingListingPage extends MElement {
               this.hasGames
                 ? html`
                     <div class="game-list">
+                      <div class="game-list-head" aria-hidden="true">
+                        <span>Date</span><span>Course</span><span>Putts</span><span>Score</span>
+                      </div>
                       ${asyncAppend(games, (game) =>
                         this.renderGameRow(game as LagPuttingGame))}
                     </div>

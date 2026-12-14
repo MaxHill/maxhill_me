@@ -106,57 +106,25 @@ export class MLandingPage extends MElement {
             onDismiss: () => this.dismiss(),
           })}
 
-          <section class="hero">
-            <p class="eyebrow">Golf practice workspace</p>
-            <m-fit-text font-display class="title"
-              >Train with intent</m-fit-text
-            >
-            <p class="intro">
-              Start a round, tune your bag, and keep your sessions moving
-              forward.
-            </p>
-          </section>
+          <m-fit-text font-display class="title">Train with intent</m-fit-text>
 
-          <section class="actions" aria-label="Next actions">
-            <a class="action-card box" href="/rounds">
+          <nav class="actions" aria-label="Golf">
+            <a class="action" href="/rounds">
               <div class="art" data-art="golfer" aria-hidden="true"></div>
-              <div class="action-body">
-                <p class="action-kicker">On the course</p>
-                <h2>Tiger Five rounds</h2>
-                <p>
-                  Score any number of holes and count the mistakes that cost
-                  you strokes.
-                </p>
-              </div>
-              <span class="action-link">Play a round →</span>
+              <h2>Tiger Five</h2>
+              <p>Score rounds, count mistakes</p>
             </a>
-
-            <a class="action-card box" href="/lag-putting">
+            <a class="action" href="/lag-putting">
               <div class="art" data-art="golfball-big" aria-hidden="true"></div>
-              <div class="action-body">
-                <p class="action-kicker">Practice game</p>
-                <h2>Lag Putting</h2>
-                <p>
-                  Start a round, score each putt, and track consistency over 18
-                  holes.
-                </p>
-              </div>
-              <span class="action-link">Open game →</span>
+              <h2>Lag Putting</h2>
+              <p>18 putts from 8 to 22 meters</p>
             </a>
-
-            <a class="action-card box" href="/bag">
+            <a class="action" href="/bag">
               <div class="art" data-art="clubs" aria-hidden="true"></div>
-              <div class="action-body">
-                <p class="action-kicker">Equipment</p>
-                <h2>Manage bag</h2>
-                <p>
-                  Update clubs and shot types so your practice data stays
-                  useful.
-                </p>
-              </div>
-              <span class="action-link">View bag →</span>
+              <h2>Bag</h2>
+              <p>Your clubs and shot types</p>
             </a>
-          </section>
+          </nav>
         </div>
       `,
       }),

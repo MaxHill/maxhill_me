@@ -1,4 +1,4 @@
-:host { 
+:host {
     display: block;
 }
 
@@ -10,100 +10,38 @@
 
 .section-heading {
     margin: 0;
-    font-weight: 700;
 }
 
-.shot-type-info .name {
-    font: var(--p);
-    font-weight: 700;
-    color: var(--color-text);
-    display: flex;
-    align-items: center;
-    gap: var(--size-2);
-}
-
-.shot-types {
+/* Name, then the description muted, between hairlines. */
+.shot-type-row {
     display: flex;
     flex-direction: column;
-    gap: var(--size-1);
-}
-
-.shot-type-card {
-    cursor: pointer;
-}
-
-.shot-type-card:focus-visible {
-    outline: var(--outline);
-    outline-offset: var(--outline-offset);
-}
-
-.shot-type-content {
-    display: flex;
-    flex-direction: column;
-    gap: var(--size-1);
-    padding: var(--size-3) var(--size-4);
-}
-
-.shot-type-content .name {
-    font: var(--p);
-    font-weight: 700;
-    color: var(--color-text);
-    display: flex;
-    align-items: center;
-    gap: var(--size-2);
-}
-
-.shot-type-content .description {
-    font: var(--p2);
-    color: var(--color-text-weak);
-}
-
-.shot-type-info {
-    display: flex;
-    flex-direction: column;
-    gap: var(--size-1);
-    flex: 1;
-}
-
-.shot-type-info .name {
-    font: var(--p);
-    font-weight: 700;
-    color: var(--color-text);
-    display: flex;
-    align-items: center;
-    gap: var(--size-2);
-}
-
-.shot-type-info .description {
-    font: var(--p2);
-    color: var(--color-text-weak);
-}
-
-.edit-button {
-    font: var(--p2);
-    color: var(--color-text);
+    gap: var(--size-00);
+    color: inherit;
     text-decoration: none;
-    padding: var(--size-2) var(--size-3);
-    white-space: nowrap;
-    border: var(--border);
-    background-color: var(--color-surface);
-    min-height: 44px;
-    display: inline-flex;
-    align-items: center;
 }
 
-.edit-button:hover {
-    background-color: var(--color-primary-fill-softer);
-    border-color: var(--color-primary-stroke-mid);
+.shot-type-row .name {
+    font-family: var(--ff-display);
 }
 
-.edit-button:focus-visible {
-    outline: 2px solid var(--color-primary-stroke-loud);
+.shot-type-row .description {
+    font: var(--p2);
+    color: var(--color-text-softer);
+}
+
+a.shot-type-row:hover .name {
+    color: var(--color-text-link);
+}
+
+a.shot-type-row:focus-visible {
+    outline: var(--outline);
     outline-offset: 2px;
 }
 
 .create-shot-type-button {
     align-self: flex-start;
+    margin-inline-start: calc(-1 * var(--size-1));
 }
 
 .create-shot-type-dialog {

@@ -182,12 +182,12 @@ export class MHabitsPage extends MElement {
       this.weekOffset === 0 ? "This week" : `Week of ${weekLabel.format(parseDate(start))}`;
     return html`
       <div class="week-navigation">
-        <button type="button" class="button" data-variant="secondary" data-size="compact"
-          aria-label="Previous week" @click=${() => this.showWeek(this.weekOffset - 1)}>‹</button>
+        <button type="button" class="icon-button week-arrow" aria-label="Previous week"
+          @click=${() => this.showWeek(this.weekOffset - 1)}>‹</button>
         <button type="button" class="week-label" ?disabled=${this.weekOffset === 0}
           @click=${() => this.showWeek(0)}>${label}</button>
-        <button type="button" class="button" data-variant="secondary" data-size="compact"
-          aria-label="Next week" ?disabled=${this.weekOffset === 0}
+        <button type="button" class="icon-button week-arrow" aria-label="Next week"
+          ?disabled=${this.weekOffset === 0}
           @click=${() => this.showWeek(this.weekOffset + 1)}>›</button>
       </div>
     `;

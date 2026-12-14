@@ -64,7 +64,6 @@
   margin: 0;
   font: var(--h2);
   font-family: var(--ff-display);
-  font-weight: 700;
 }
 
 .form > div {
@@ -72,8 +71,15 @@
   gap: var(--size-3);
 }
 
-summary {
-  font: var(--p);
+/* Optional specs fold away under a hairline instead of a box. */
+.optional-specs {
+  padding-block: var(--size-2);
+  border-bottom: var(--border);
+}
+
+.optional-specs summary {
+  font-family: var(--ff-display);
+  color: var(--color-text-mid);
   cursor: pointer;
   user-select: none;
 }
@@ -84,19 +90,52 @@ summary {
   gap: var(--size-3);
 }
 
-.shot-type li {
-  padding: var(--size-2);
+/* The listboxes drop their box; hairlines above and below group the options. */
+m-listbox::part(input-wrapper) {
+  padding: var(--size-1) 0;
+  background: none;
+  border: none;
+  border-block: var(--border);
+}
+
+m-listbox m-option {
+  padding: var(--size-1) var(--size-2);
+}
+
+/* Club type is a row of keys, like the par keys on the scorecard. */
+.club-type::part(input-wrapper) {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--size-2);
+  padding: 0;
+  border: none;
+  /* Keep the focus ring clear of the keys. */
+  outline-offset: var(--size-1);
+}
+
+.club-type m-option {
   display: grid;
-  gap: var(--size-1);
+  place-items: center;
+  min-height: 2.75rem;
+  padding: var(--size-1);
+  font-family: var(--ff-display);
+  color: var(--color-text);
+  background: var(--color-background);
+  border: 1px solid var(--color-stroke);
+}
+
+.club-type m-option[aria-selected="true"] {
+  color: var(--color-primary-text-on-loud);
+  background: var(--color-primary-fill-loud);
+  border-color: var(--color-primary-fill-loud);
 }
 
 .shot-type .name {
-  font: var(--h2);
+  font-family: var(--ff-display);
 }
 
 .shot-type .description {
   font: var(--p2);
-  color: var(--color-text-muted);
+  opacity: 0.75;
 }
 
 .submit-button {
@@ -116,6 +155,7 @@ summary {
 
 .create-shot-type-button {
   align-self: flex-start;
+  margin-inline-start: calc(-1 * var(--size-1));
 }
 
 /* Dialog for creating new shot type */

@@ -220,7 +220,7 @@ export class MClubForm extends MElement {
   };
 
   private renderOptionalSpecs() {
-    return html`<details class="optional-specs box" data-padding="2">
+    return html`<details class="optional-specs">
       <summary>Optional specs</summary>
       <m-input
         min="2"
@@ -292,12 +292,12 @@ export class MClubForm extends MElement {
 
       <button
         type="button"
-        class="button create-shot-type-button"
-        data-variant="secondary"
+        class="quiet-button create-shot-type-button"
+        data-tone="link"
         @click=${this.handleOpenDialog}
         aria-label="Create new shot type"
       >
-        + Create New Shot Type
+        + Add shot type
       </button>
     </div>`;
   }
@@ -317,6 +317,7 @@ export class MClubForm extends MElement {
 
       <m-listbox
         ${reference(this.clubTypeCombobox)}
+        class="club-type"
         required
         name="clubType"
         @change=${this.handleAutosave}

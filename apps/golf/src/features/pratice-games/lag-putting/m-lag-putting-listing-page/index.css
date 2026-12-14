@@ -6,15 +6,17 @@
 
 .actions-bar {
   display: flex;
+  align-items: center;
   gap: var(--size-2);
   padding-inline: var(--body-margin);
   padding-block-end: var(--size-3);
 }
 
-/* ---- Game list ---- */
+/* ---- Game list: rows between hairlines, inside the page margin ---- */
 
 .game-list {
-  border-block-start: 1px solid var(--color-stroke);
+  margin-inline: var(--body-margin);
+  border-block-start: var(--border);
 }
 
 m-empty-state {
@@ -23,8 +25,9 @@ m-empty-state {
 
 .game-row {
   display: flex;
-  align-items: stretch;
-  border-block-end: 1px solid var(--color-stroke);
+  align-items: center;
+  gap: var(--size-2);
+  border-block-end: var(--border);
 }
 
 .game-row-link {
@@ -32,27 +35,23 @@ m-empty-state {
   grid-template-columns: 1fr auto auto;
   align-items: center;
   gap: var(--size-3);
-  padding: var(--size-3) var(--body-margin);
+  padding-block: var(--size-3);
   text-decoration: none;
   color: inherit;
   flex: 1;
 }
 
-.game-row:has(.game-row-link:hover) {
-  background: var(--color-neutral-fill-softer);
+.game-row-link:hover .game-date {
+  color: var(--color-text-link);
 }
 
 .game-row-link:focus-visible {
-  outline: none;
-}
-.game-row:has(.game-row-link:focus-visible) {
   outline: var(--outline);
-  outline-offset: -2px;
+  outline-offset: 2px;
 }
 
 .game-edit-button {
-  margin: auto var(--body-margin) auto 0;
-  align-self: center;
+  margin-inline-end: calc(-1 * var(--size-1));
 }
 
 .game-meta {
@@ -130,10 +129,61 @@ m-empty-state {
 @media (max-width: 640px) {
   .game-row-link {
     gap: var(--size-2);
-    padding-inline-end: var(--size-2);
+  }
+}
+
+/* ---- Desktop: a table with a column per field ---- */
+
+.game-list-head {
+  display: none;
+}
+
+@media (width >= 900px) {
+  .game-list-head {
+    display: grid;
+    /* The last track stands in for the Edit button column. */
+    grid-template-columns: 10rem minmax(0, 1fr) 5rem 5rem 4rem;
+    gap: var(--size-4);
+    padding-block: var(--size-2);
+    border-block-end: var(--border);
+    font-family: var(--ff-display);
+    font-size: var(--font-size-0);
+    color: var(--color-text-softer);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+
+    > :nth-child(n + 3) {
+      text-align: end;
+    }
+  }
+
+  .game-row {
+    gap: var(--size-4);
+  }
+
+  .game-row-link {
+    grid-template-columns: 10rem minmax(0, 1fr) 5rem 5rem;
+    gap: var(--size-4);
+    padding-block: var(--size-2);
+  }
+
+  .game-meta {
+    display: contents;
+  }
+
+  .game-details {
+    font: var(--p);
+    color: inherit;
+  }
+
+  .game-score,
+  .game-progress {
+    font: var(--p);
+    font-family: var(--ff-display);
   }
 
   .game-edit-button {
-    margin-inline-end: var(--size-2);
+    justify-content: end;
+    width: 4rem;
   }
 }

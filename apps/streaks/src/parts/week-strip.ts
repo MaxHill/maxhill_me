@@ -2,7 +2,7 @@ import { html, nothing, type TemplateResult } from "lit-html";
 import { parseDate } from "../week";
 
 const LONG_PRESS_MS = 500;
-const weekday = new Intl.DateTimeFormat(undefined, { weekday: "narrow" });
+export const weekday = new Intl.DateTimeFormat(undefined, { weekday: "narrow" });
 const fullDate = new Intl.DateTimeFormat(undefined, {
   weekday: "long",
   day: "numeric",
@@ -21,7 +21,8 @@ function cancelPress(): void {
 /**
  * One button per day, showing how many times the habit was done. A tap
  * registers one more; a long press or right-click removes the latest one.
- * Days after `today` cannot be registered yet.
+ * Days after `today` cannot be registered yet. A `compact` strip shows only the
+ * count, as one row of the history grid.
  */
 export function weekStrip(options: {
   days: string[];
@@ -29,15 +30,16 @@ export function weekStrip(options: {
   today: string;
   onAdd: (date: string, button: HTMLElement) => void;
   onRemove: (date: string) => void;
+  compact?: boolean;
 }): TemplateResult {
-  const { days, counts, today, onAdd, onRemove } = options;
+  const { days, counts, today, onAdd, onRemove, compact = false } = options;
   const remove = (date: string) => {
     longPressed = true;
     navigator.vibrate?.(20);
     onRemove(date);
   };
   return html`
-    <div class="week-strip">
+    <div class="week-strip" ?data-compact=${compact}>
       ${days.map((date) => {
         const count = counts.get(date) ?? 0;
         const day = parseDate(date);
@@ -73,9 +75,12 @@ export function weekStrip(options: {
               longPressed = false;
             }}
           >
-            <span class="day-name">${weekday.format(day)}</span>
-            <span class="day-number">${day.getDate()}</span>
-            ${count > 1 ? html`<span class="day-count">×${count}</span>` : nothing}
+            ${compact
+              ? html`${count > 0 ? count : nothing}`
+              : html`
+                <span class="day-name">${weekday.format(day)}</span>
+                <span class="day-number">${day.getDate()}</span>
+                ${count > 1 ? html`<span class="day-count">×${count}</span>` : nothing}`}
           </button>
         `;
       })}

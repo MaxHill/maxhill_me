@@ -154,8 +154,7 @@ export class MRoundsListingPage extends MElement {
                   <button class="button">Start round</button>
                   <button
                     type="button"
-                    class="button"
-                    data-variant="secondary"
+                    class="quiet-button"
                     @click=${this.closeDialog}
                   >
                     Cancel
@@ -166,6 +165,10 @@ export class MRoundsListingPage extends MElement {
 
             ${this.rounds.length
               ? html`<div class="round-list">
+                  <div class="round-list-head" aria-hidden="true">
+                    <span>Date</span><span>Course</span><span>Holes</span><span>Tiger 5</span
+                    ><span>To par</span>
+                  </div>
                   ${this.rounds.map((entry) => this.renderRow(entry))}
                 </div>`
               : html`

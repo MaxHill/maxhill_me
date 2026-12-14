@@ -128,17 +128,18 @@ export class MLagPuttingScorecardPage extends MElement {
         const mostVisible = visible[0].target as HTMLElement;
         const puttId = mostVisible.id; // "putt-1", "putt-2", etc.
 
-        const links = nav.querySelectorAll("a");
-        links.forEach((link) => link.removeAttribute("data-active"));
-
-        const matchingLink = nav.querySelector(`a[href="#${puttId}"]`);
-        if (matchingLink) {
-          matchingLink.setAttribute("data-active", "");
-          matchingLink.scrollIntoView({
-            behavior: "instant",
-            block: "nearest",
-            inline: "nearest",
-          });
+        // Mark the putt in both the phone tabs and the desktop scorecard.
+        // Neither binds these attributes, so renders leave them alone.
+        const markers = this.shadowRoot!.querySelectorAll<HTMLElement>("[data-putt-target]");
+        for (const marker of markers) {
+          const active = marker.dataset.puttTarget === puttId;
+          marker.toggleAttribute("data-active", active);
+          if (marker.classList.contains("putt-row")) {
+            marker.setAttribute("aria-current", active ? "true" : "false");
+          }
+          if (active && marker.offsetParent) {
+            marker.scrollIntoView({ behavior: "instant", block: "nearest", inline: "nearest" });
+          }
         }
       },
       {
@@ -388,7 +389,8 @@ export class MLagPuttingScorecardPage extends MElement {
       ${RESULT_OPTIONS.map(([value, className, label, scoreName]) => html`
         <m-option value=${value} class=${className}
           ?selected=${this.getListboxValue(putt) === value}>
-          <span>${label}</span><span class="score-name">${scoreName}</span>
+          <span class="led" aria-hidden="true"></span><span>${label}</span
+          ><span class="score-name">${scoreName}</span>
         </m-option>
       `)}
     </m-listbox>`;
@@ -400,22 +402,73 @@ export class MLagPuttingScorecardPage extends MElement {
     const totalScore = this.lagPuttingGameService.calculateTotalScore(
       game.putts,
     );
-    return html` <div class="hud">
-      <div class="hud-cell">
-        <span class="hud-label">Out</span>
-        <span class="hud-value">${this.formatScore(outScore)}</span>
+    return html`<dl class="readout hud">
+      <div><dt>Out</dt><dd>${this.formatScore(outScore)}</dd></div>
+      <div><dt>In</dt><dd>${this.formatScore(inScore)}</dd></div>
+      <div><dt>Total</dt><dd class="hud-value--total">${this.formatScore(totalScore)}</dd></div>
+    </dl>`;
+  }
+
+  /** Phone putt tabs, colored by result; the desktop scorecard replaces them. */
+  private renderNavStrip(game: LagPuttingGame) {
+    return html`<nav
+      class="nav-strip"
+      aria-label="Putt navigation"
+      ${reference(this.navStripRef)}
+      @click="${this.handleNavClick}"
+    >
+      ${game.putts.map(
+        (putt, index) => html`
+          <a
+            href="${`#putt-${index + 1}`}"
+            data-putt-target="${`putt-${index + 1}`}"
+            class="${this.getScoreClass(putt)}"
+            ?data-completed="${putt.result !== null}"
+            >${index + 1}</a
+          >
+        `,
+      )}
+    </nav>`;
+  }
+
+  /** Desktop only: all 18 putts; pressing one scrolls the result keys to it. */
+  private renderPuttTable(game: LagPuttingGame) {
+    return html`<section class="putt-table" aria-label="Scorecard">
+      <div class="putt-table-head" aria-hidden="true">
+        <span>#</span><span>Dist.</span><span>Result</span><span>Score</span>
       </div>
-      <div class="hud-cell">
-        <span class="hud-label">In</span>
-        <span class="hud-value">${this.formatScore(inScore)}</span>
-      </div>
-      <div class="hud-cell">
-        <span class="hud-label">Total</span>
-        <span class="hud-value hud-value--total"
-          >${this.formatScore(totalScore)}</span
-        >
-      </div>
-    </div>`;
+      <ol>
+        ${game.putts.map((putt, index) => {
+          const option = RESULT_OPTIONS.find(([value]) => value === this.getListboxValue(putt));
+          const score = putt.result ? this.lagPuttingGameService.calculateHoleScore(putt) : null;
+          return html`<li>
+            <button
+              type="button"
+              class="putt-row ${option?.[1] ?? ""}"
+              data-putt-target="putt-${index + 1}"
+              aria-label="Putt ${index + 1}, ${putt.distance}m, ${option
+                ? `${option[2]}, ${option[3]}`
+                : "not played"}"
+              @click=${() => this.goToPutt(index)}
+            >
+              <span>${index + 1}</span>
+              <span>${putt.distance}m</span>
+              <span class="putt-row-result">
+                ${option
+                  ? html`<span class="led" aria-hidden="true"></span>${option[2]}`
+                  : html`<span class="putt-row-empty">–</span>`}
+              </span>
+              <span
+                class="putt-row-score"
+                ?data-negative=${score !== null && score < 0}
+                ?data-positive=${score !== null && score > 0}
+                >${score === null ? "" : this.formatScore(score)}</span
+              >
+            </button>
+          </li>`;
+        })}
+      </ol>
+    </section>`;
   }
 
   private render() {
@@ -436,23 +489,7 @@ export class MLagPuttingScorecardPage extends MElement {
         content: html`
         ${this.renderScores(game)}
 
-        <nav
-          class="nav-strip"
-          aria-label="Putt navigation"
-          ${reference(this.navStripRef)}
-          @click="${this.handleNavClick}"
-        >
-          ${game.putts.map(
-            (putt, index) => html`
-              <a
-                href="${`#putt-${index + 1}`}"
-                class="${this.getScoreClass(putt)}"
-                ?data-completed="${putt.result !== null}"
-                >${index + 1}</a
-              >
-            `,
-          )}
-        </nav>
+        ${this.renderNavStrip(game)}
 
         <div class="putts-container" ${reference(this.puttsContainerRef)}>
           ${game.putts.map((putt, index) => {
@@ -482,6 +519,8 @@ export class MLagPuttingScorecardPage extends MElement {
             `;
           })}
         </div>
+
+        ${this.renderPuttTable(game)}
       `,
       }),
       this.shadowRoot!,

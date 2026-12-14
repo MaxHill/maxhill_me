@@ -24,16 +24,10 @@ export function renderSyncBanner({
     <div class="sync-banner">
       <p>Sign in to sync your data across devices.</p>
       <div class="sync-banner-actions">
-        <button class="button" data-size="compact" @click=${onSignIn}>
+        <button class="quiet-button" data-tone="link" @click=${onSignIn}>
           Sign in
         </button>
-        <button
-          class="button"
-          data-size="compact"
-          data-variant="secondary"
-          data-style="neutral"
-          @click=${onDismiss}
-        >
+        <button class="quiet-button" @click=${onDismiss}>
           Dismiss
         </button>
       </div>

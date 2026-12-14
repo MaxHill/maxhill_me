@@ -145,8 +145,83 @@ body {
 
   h2 {
     margin: 0;
-    font: var(--h3);
+    font: var(--h2);
     font-family: var(--ff-display);
+  }
+}
+
+/* A button that reads as text: secondary and destructive actions. */
+.quiet-button {
+  align-self: start;
+  padding: var(--size-1);
+  margin-inline-start: calc(-1 * var(--size-1));
+  font: var(--p2);
+  font-family: var(--ff-display);
+  color: var(--color-text-link);
+  background: none;
+  border: none;
+  border-radius: var(--radius-input);
+  cursor: pointer;
+
+  &[data-tone="destructive"] {
+    color: var(--color-destructive-text-colorful);
+  }
+
+  &:hover {
+    background-color: var(--color-primary-fill-softer);
+  }
+
+  &[data-tone="destructive"]:hover {
+    background-color: var(--color-destructive-fill-softer);
+  }
+
+  &:focus-visible {
+    outline: var(--outline);
+  }
+}
+
+/* A row of counters split by hairlines, read like a display panel. */
+.readout {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 0;
+  padding-block: var(--size-2);
+  border-block: var(--border);
+
+  div {
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column-reverse;
+    gap: var(--size-1);
+    min-width: 5rem;
+    padding-inline: var(--size-3);
+  }
+
+  div:first-child {
+    padding-inline-start: 0;
+  }
+
+  div + div {
+    border-inline-start: var(--border);
+  }
+
+  dt {
+    font-family: var(--ff-display);
+    font-size: var(--font-size-0);
+    color: var(--color-text-softer);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+  }
+
+  dd {
+    margin: 0;
+    font: var(--h1);
+    font-family: var(--ff-display);
+    font-variant-numeric: tabular-nums;
+  }
+
+  [data-met] dd {
+    color: var(--color-constructive-text-colorful);
   }
 }
 
@@ -172,6 +247,18 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
+}
+
+.week-arrow {
+  width: var(--size-7);
+  height: var(--size-7);
+  font: var(--h2);
+  line-height: 1;
+
+  &:disabled {
+    opacity: 0.35;
+    cursor: default;
+  }
 }
 
 .week-label {
@@ -208,7 +295,7 @@ body {
   position: relative;
   z-index: 5;
   background: var(--color-background);
-  box-shadow: 0 8px 24px oklch(0% 0 0 / 0.18);
+  border-top: var(--border);
 }
 
 .drag-handle {
@@ -328,7 +415,10 @@ body {
     border-color: var(--color-constructive-fill-loud);
   }
 
+  /* Days still to come are not keys yet: just their date, faint. */
   &:disabled {
+    background: none;
+    border-color: transparent;
     opacity: 0.35;
     cursor: default;
   }
@@ -350,7 +440,7 @@ body {
   line-height: 1.1rem;
   color: var(--color-background);
   background: var(--color-text);
-  border-radius: 999px;
+  border-radius: var(--radius-box);
 }
 
 /* Sparks from parts/celebrate.ts, positioned at the pressed day. */
@@ -416,10 +506,11 @@ body {
 
 /* ---------- History ---------- */
 
+/* Twelve weeks as a grid of small squares, like a status panel: no borders, filled when done. */
 .history {
   display: flex;
   flex-direction: column;
-  gap: var(--size-2);
+  gap: 3px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -438,8 +529,45 @@ body {
 }
 
 .history-count {
+  font: var(--p2);
   font-family: var(--ff-display);
+  color: var(--color-text-softer);
   text-align: end;
+}
+
+.history-day-name {
+  font-family: var(--ff-display);
+  font-size: var(--font-size-0);
+  color: var(--color-text-softer);
+  text-align: center;
+}
+
+.week-strip[data-compact] {
+  gap: 3px;
+
+  .day {
+    min-height: 0;
+    aspect-ratio: 1;
+    justify-content: center;
+    padding: 0;
+    font-size: var(--font-size-0);
+    background: var(--color-neutral-fill-softer);
+    border: none;
+  }
+
+  .day[data-done] {
+    background: var(--color-constructive-fill-loud);
+  }
+
+  .day[data-today] {
+    outline: 1px solid var(--color-text);
+    outline-offset: -1px;
+  }
+
+  .day:disabled {
+    background: none;
+    opacity: 1;
+  }
 }
 
 /* ---------- Habit form ---------- */
@@ -451,7 +579,8 @@ body {
 
   legend {
     margin-bottom: var(--size-1);
-    font: var(--p2);
+    font-family: var(--ff-display);
+    color: var(--color-text-mid);
   }
 }
 
@@ -480,4 +609,71 @@ body {
   display: flex;
   justify-content: space-between;
   gap: var(--size-2);
+}
+
+/* ---------- Desktop ---------- */
+
+.habit-layout {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-3);
+}
+
+/* Wide screens get their own layout, not the phone column stretched: each habit
+   on one line with its week beside it, and the habit page in two columns. */
+@media (min-width: 900px) {
+  .page {
+    max-width: 64rem;
+  }
+
+  .week-navigation {
+    align-self: end;
+    width: 28rem;
+  }
+
+  .habit-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 28rem;
+    align-items: center;
+    gap: var(--size-4);
+  }
+
+  .habit-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 20rem;
+    grid-template-areas:
+      "history readout"
+      "history settings"
+      "history delete"
+      "history .";
+    grid-template-rows: auto auto auto 1fr;
+    gap: var(--size-4) var(--size-7);
+    align-items: start;
+  }
+
+  .habit-history {
+    grid-area: history;
+    max-width: 26rem;
+  }
+
+  .habit-readout {
+    grid-area: readout;
+
+    div {
+      padding-inline: var(--size-2);
+    }
+
+    dd {
+      font: var(--h2);
+      font-family: var(--ff-display);
+    }
+  }
+
+  .habit-settings {
+    grid-area: settings;
+  }
+
+  .habit-delete {
+    grid-area: delete;
+  }
 }

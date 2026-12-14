@@ -7,91 +7,43 @@
   gap: var(--size-3);
 }
 
+.add-club {
+  justify-self: start;
+  margin-inline-start: calc(-1 * var(--size-1));
+}
+
 .section-heading {
   margin: 0;
-  font-weight: 700;
 }
 
-.clubs {
-  display: grid;
-  gap: var(--size-3);
-  grid-template-columns: repeat(
-    auto-fill,
-    minmax(min(var(--size-fluid-8, 16rem), 100%), 1fr)
-  );
-  grid-auto-rows: 1fr;
+/* Name, then type and shot types muted, between hairlines. */
+.club-row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-00);
+  color: inherit;
+  text-decoration: none;
 }
 
-m-card {
-  height: 100%;
-  cursor: pointer;
+.club-row .name {
+  font-family: var(--ff-display);
 }
 
-m-card.selected {
-  background: var(--color-primary-fill-mid);
-  border-color: var(--color-primary-fill-mid);
-  color: var(--color-primary-text-on-mid);
-}
-
-m-card.selected .club-type,
-m-card.selected .shot-types {
-  color: var(--color-text-on-primary);
-  opacity: 0.9;
-}
-
-m-card:focus-visible {
-  outline: var(--outline);
-  outline-offset: var(--outline-offset);
-}
-
-m-card .card-content {
-  display: grid;
-  grid-auto-rows: auto auto 1fr;
-  gap: var(--size-2);
-  padding: var(--size-3);
-  height: 100%;
-}
-
-.card-content .name {
-  font: var(--h1);
-}
-
-.card-content .club-type {
+.club-row .meta {
   font: var(--p2);
-  color: var(--color-text-muted);
+  color: var(--color-text-softer);
+}
+
+.club-type {
   text-transform: capitalize;
 }
 
-.card-content .shot-types {
-  font: var(--p2);
-  color: var(--color-text-muted);
-  margin-top: auto;
+a.club-row:hover .name,
+.club-row[aria-current="true"] .name {
+  color: var(--color-text-link);
 }
 
-.add-club-card {
-  border: 2px dashed var(--border-color, currentColor) !important;
-  background: transparent !important;
-  aspect-ratio: 1/1;
-}
-
-.add-club-card:hover {
-  border-color: var(--color-primary) !important;
-  color: var(--color-primary);
-}
-
-.add-club-content {
-  display: grid;
-  place-items: center;
-  gap: var(--size-2);
-  padding: var(--size-3);
-  height: 100%;
-}
-
-.add-club-content .plus-icon {
-  font-size: 3rem;
-  line-height: 1;
-}
-
-.add-club-content .label {
-  font: var(--p2);
+a.club-row:focus-visible {
+  outline: var(--outline);
+  outline-offset: 2px;
 }

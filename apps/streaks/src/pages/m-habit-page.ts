@@ -14,8 +14,7 @@ import {
 } from "../week";
 import { page } from "../parts/page";
 import { habitForm, type HabitInput } from "../parts/habit-form";
-import { progress } from "../parts/habit-row";
-import { weekStrip } from "../parts/week-strip";
+import { weekday, weekStrip } from "../parts/week-strip";
 import { celebrate } from "../parts/celebrate";
 import { undoToast } from "../parts/undo-toast";
 import { goTo, PageCommands } from "../page-commands";
@@ -137,6 +136,14 @@ export class MHabitPage extends MElement {
       addDays(thisWeek, -7 * index));
     return html`
       <ol class="history">
+        <li class="history-week" aria-hidden="true">
+          <span></span>
+          <div class="week-strip" data-compact>
+            ${weekDays(thisWeek).map((date) => html`
+              <span class="history-day-name">${weekday.format(parseDate(date))}</span>`)}
+          </div>
+          <span></span>
+        </li>
         ${starts.map((start) => {
           const count = countInWeek(this.dates, start);
           return html`
@@ -148,6 +155,7 @@ export class MHabitPage extends MElement {
                 today: currentDate,
                 onAdd: (date, button) => void this.register(habit, date, button),
                 onRemove: (date) => void this.unregister(date),
+                compact: true,
               })}
               <span class="history-count" ?data-met=${count >= habit.timesPerWeek}>
                 ${count}/${habit.timesPerWeek}
@@ -162,23 +170,29 @@ export class MHabitPage extends MElement {
   private renderHabit(habit: Habit) {
     const currentDate = today();
     const count = countInWeek(this.dates, weekStart(currentDate));
+    const streak = weekStreak(this.dates, habit.timesPerWeek, currentDate);
     return html`
-      <section class="section">
-        ${progress(count, habit.timesPerWeek,
-          weekStreak(this.dates, habit.timesPerWeek, currentDate))}
-      </section>
-      <section class="section">
+      <div class="habit-layout">
+      <dl class="readout habit-readout">
+        <div ?data-met=${count >= habit.timesPerWeek}>
+          <dt>This week</dt><dd>${count}/${habit.timesPerWeek}</dd>
+        </div>
+        <div><dt>${streak === 1 ? "Week" : "Weeks"} streak</dt><dd>${streak}</dd></div>
+        <div><dt>All time</dt><dd>${this.checkins.length}</dd></div>
+      </dl>
+      <section class="section habit-history">
         <h2>Last ${HISTORY_WEEKS} weeks</h2>
         ${this.renderHistory(habit, currentDate)}
       </section>
-      <section class="section">
+      <section class="section habit-settings">
         <h2>Settings</h2>
-        ${habitForm({ habit, submitLabel: "Save", onSubmit: (input) => void this.save(input) })}
+        ${habitForm({ habit, onChange: (input) => void this.save(input) })}
       </section>
-      <section class="section">
-        <button type="button" class="button" data-style="destructive"
+      <section class="section habit-delete">
+        <button type="button" class="quiet-button" data-tone="destructive"
           @click=${() => void this.deleteHabit()}>Delete habit</button>
       </section>
+      </div>
       ${undoToast(this.toast)}
     `;
   }

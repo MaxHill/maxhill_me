@@ -48,18 +48,14 @@ export function renderDangerZone({
   return html`
     <details
       ${reference(applyAttrs)}
-      class=${`danger-zone box ${className}`.trim()}
-      data-variant="surface"
-      data-gap="2"
-      data-padding="2"
+      class=${`danger-zone ${className}`.trim()}
     >
       <summary class="danger-zone-summary">${title}</summary>
       ${description ? html`<p data-text="softer">${description}</p>` : nothing}
       <button
-        data-margin="bs-2"
         type="button"
-        class="button"
-        data-style="destructive"
+        class="quiet-button"
+        data-tone="destructive"
         @click=${onAction}
       >
         ${actionLabel}

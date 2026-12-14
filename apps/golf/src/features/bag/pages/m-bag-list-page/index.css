@@ -2,17 +2,11 @@
   display: contents;
 }
 
-.page-container {
-  display: grid;
-  grid-template-rows: 1fr;
-  min-height: 100vh;
-  width: 100%;
-}
-
 .content {
   display: grid;
   grid-template-columns: 1fr;
-  gap: var(--size-6);
+  align-items: start;
+  gap: var(--size-7);
   padding: 0 var(--body-margin) var(--body-margin);
 }
 

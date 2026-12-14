@@ -10,8 +10,10 @@
     color: var(--color-text);
 }
 
+/* The page already insets its content by the body margin. */
 .form--page {
     padding-block-start: 0;
+    padding-inline: 0;
 }
 
 .form-actions {

@@ -6,7 +6,6 @@ import { get_DB } from "../../../../db";
 import { ShotType } from "../../shot-type-service";
 import { globalStyleSheet } from "../../../../styles/global-styles";
 import { html, render } from "lit-html";
-import "@maxhill/components/m-card";
 import { sortClubs } from "./club-order";
 
 const baseStyleSheet = new CSSStyleSheet();
@@ -65,8 +64,8 @@ export class MClubList extends MElement {
     newValue: unknown,
   ): void {
     super.attributeChangedCallback(name, oldValue, newValue);
-    // Re-render when the selection changes so the `.selected` class on the
-    // matching <m-card> stays in sync. Skipped pre-connection to avoid
+    // Re-render when the selection changes so `aria-current` on the
+    // matching row stays in sync. Skipped pre-connection to avoid
     // rendering before data has loaded.
     if (this.isConnected && this.clubs.length > 0) {
       this.render();
@@ -99,17 +98,25 @@ export class MClubList extends MElement {
     }
   }
 
-  private renderAddClubCard() {
-    return html`                            <m-card
-                              href="/bag/add"
-                              class="add-club-card"
-                              aria-label="Add new club to bag"
-                            >
-                              <div class="add-club-content">
-                                <span class="plus-icon">+</span>
-                                <span class="label">Add club</span>
-                              </div>
-                            </m-card>`;
+  private renderClub(club: Club) {
+    const selected = club._key === this.selectedClubKey;
+    const shotTypes = club.shotTypes?.length
+      ? club.shotTypes.map((shotType: ShotType) => shotType.name).join(", ")
+      : "No shot types";
+    const body = html`
+      <span class="name">${club.name}</span>
+      <span class="meta"><span class="club-type">${club.clubType}</span> · ${shotTypes}</span>
+    `;
+    const current = selected ? "true" : "false";
+    return html`
+      <li>
+        ${this.interactive
+          ? html`<a class="club-row" href="/bag/edit/${club._key}" aria-current=${current}
+              >${body}</a
+            >`
+          : html`<div class="club-row" aria-current=${current}>${body}</div>`}
+      </li>
+    `;
   }
 
   private render() {
@@ -120,46 +127,14 @@ export class MClubList extends MElement {
           ${
             this.clubs.length > 0
               ? html`
-                  <div
-                    class="clubs"
-                    role="list"
-                    aria-label="List of clubs in your bag"
-                  >
-                    ${this.clubs.map(
-                      (club) => html`
-                        <m-card
-                          href=${this.interactive ? `/bag/edit/${club._key}` : undefined}
-                          class=${club._key === this.selectedClubKey ? "selected" : ""}
-                          role="listitem"
-                          aria-label=${`${club.name}, ${club.shotTypes?.length || 0} shot types`}
-                          aria-current=${club._key === this.selectedClubKey ? "true" : undefined}
-                        >
-                          <div class="card-content">
-                            <div class="name">${club.name}</div>
-                            <div class="club-type">${club.clubType}</div>
-                            <div class="shot-types">
-                              ${
-                                club.shotTypes && club.shotTypes.length > 0
-                                  ? club.shotTypes
-                                      .map(
-                                        (shotType: ShotType) => shotType.name,
-                                      )
-                                      .join(", ")
-                                  : "No shot types"
-                              }
-                            </div>
-                          </div>
-                        </m-card>
-                      `,
-                    )}
-                    ${
-                      this.interactive
-                        ? html`
-${this.renderAddClubCard()}
-                          `
-                        : null
-                    }
-                  </div>
+                  <ul class="rows" aria-label="List of clubs in your bag">
+                    ${this.clubs.map((club) => this.renderClub(club))}
+                  </ul>
+                  ${this.interactive
+                    ? html`<a class="quiet-button add-club" data-tone="link" href="/bag/add"
+                        >+ Add club</a
+                      >`
+                    : null}
                 `
               : html`
                   <m-empty-state

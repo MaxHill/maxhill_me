@@ -35,47 +35,53 @@ export class MLagPuttingRulesPage extends MElement {
   }
 
   private renderBenchmarks() {
-    return html`<section>
+    return html`<section class="rules-benchmarks">
       <h2>Benchmarks</h2>
 
-      <h3>Men</h3>
-      ${this.renderMensBenchmarks()}
+      <div class="benchmark-tables">
+        <div>
+          <h3>Men</h3>
+          ${this.renderMensBenchmarks()}
+        </div>
 
-      <h3>Women</h3>
-      <table>
-        <thead>
-          <tr>
-            <th>Level</th>
-            <th>Average</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr>
-            <td>World Class</td>
-            <td>+1.0</td>
-          </tr>
-          <tr>
-            <td>LET</td>
-            <td>+3.6</td>
-          </tr>
-          <tr>
-            <td>HCP +2</td>
-            <td>+5.8</td>
-          </tr>
-          <tr>
-            <td>HCP Scratch</td>
-            <td>+7.6</td>
-          </tr>
-          <tr>
-            <td>HCP 5</td>
-            <td>+11.9</td>
-          </tr>
-          <tr>
-            <td>HCP 10</td>
-            <td>+16.3</td>
-          </tr>
-        </tbody>
-      </table>
+        <div>
+          <h3>Women</h3>
+          <table>
+            <thead>
+              <tr>
+                <th>Level</th>
+                <th>Average</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>World Class</td>
+                <td>+1.0</td>
+              </tr>
+              <tr>
+                <td>LET</td>
+                <td>+3.6</td>
+              </tr>
+              <tr>
+                <td>HCP +2</td>
+                <td>+5.8</td>
+              </tr>
+              <tr>
+                <td>HCP Scratch</td>
+                <td>+7.6</td>
+              </tr>
+              <tr>
+                <td>HCP 5</td>
+                <td>+11.9</td>
+              </tr>
+              <tr>
+                <td>HCP 10</td>
+                <td>+16.3</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
 
       <p class="note">Max score: -36</p>
       <p class="note">Men's record: -15 (Johan Edfors, 2011-12-01)</p>
@@ -126,7 +132,7 @@ export class MLagPuttingRulesPage extends MElement {
   }
 
   private renderScoring() {
-    return html`<section>
+    return html`<section class="rules-scoring">
       <h2>Scoring</h2>
       <table>
         <thead>
@@ -186,41 +192,43 @@ export class MLagPuttingRulesPage extends MElement {
             </a>
           </p>
 
-          <section>
-            <h2>Purpose</h2>
-            <p>
-              Score test for lag putting. A competition-style test of distance
-              control from 8-22 meters with varying putts throughout.
-            </p>
-          </section>
+          <div class="rules-text">
+            <section>
+              <h2>Purpose</h2>
+              <p>
+                Score test for lag putting. A competition-style test of distance
+                control from 8-22 meters with varying putts throughout.
+              </p>
+            </section>
 
-          <section>
-            <h2>Instructions</h2>
-            <p>
-              18 putts from 8 to 22 meters. One putt per position. Each putt
-              should be unique and randomly chosen. Measure from the center of
-              the hole to the center of the ball. If performed during warm-up or
-              practice play, one putt per hole.
-            </p>
-          </section>
+            <section>
+              <h2>Instructions</h2>
+              <p>
+                18 putts from 8 to 22 meters. One putt per position. Each putt
+                should be unique and randomly chosen. Measure from the center of
+                the hole to the center of the ball. If performed during warm-up or
+                practice play, one putt per hole.
+              </p>
+            </section>
 
-          <section>
-            <h2>Equipment</h2>
-            <p>Putter, ball, tape measure, tape on putter at 50 cm.</p>
-          </section>
+            <section>
+              <h2>Equipment</h2>
+              <p>Putter, ball, tape measure, tape on putter at 50 cm.</p>
+            </section>
 
-          <section>
-            <h2>Distances</h2>
-            <p>18 putts in the following sequence (repeated 3 times):</p>
-            <div class="distance-sequence">
-              <span>22m</span>
-              <span>12m</span>
-              <span>18m</span>
-              <span>10m</span>
-              <span>14m</span>
-              <span>8m</span>
-            </div>
-          </section>
+            <section>
+              <h2>Distances</h2>
+              <p>18 putts in the following sequence (repeated 3 times):</p>
+              <div class="distance-sequence">
+                <span>22m</span>
+                <span>12m</span>
+                <span>18m</span>
+                <span>10m</span>
+                <span>14m</span>
+                <span>8m</span>
+              </div>
+            </section>
+          </div>
 
           ${this.renderScoring()} ${this.renderBenchmarks()}
         </div>

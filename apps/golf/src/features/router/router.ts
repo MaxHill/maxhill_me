@@ -108,7 +108,7 @@ const routes = [
       return baseLayout({
         submenu: html`<a href="/bag" aria-label="Go back to bag page">← Back to Bag</a>`,
         content: html`
-          <div class="stack" data-gap="4">
+          <div class="stack" data-gap="4" data-padding="i-body">
             <m-club-form></m-club-form>
           </div>
         `,
@@ -122,7 +122,7 @@ const routes = [
       return baseLayout({
         submenu: html`<a href="/bag" aria-label="Go back to bag page">← Back to Bag</a>`,
         content: html`
-          <div class="stack" data-gap="4">
+          <div class="stack" data-gap="4" data-padding="i-body">
             <m-club-form club-key="${context["params"].key}"></m-club-form>
           </div>
         `,
@@ -148,6 +148,7 @@ const routes = [
           <div
             class="stack"
             data-gap="4"
+            data-padding="i-body"
             style="max-width: var(--size-content-3);"
           >
             <m-shot-type-form
@@ -165,7 +166,7 @@ const routes = [
       return baseLayout({
         submenu: html`<a href="/" aria-label="Go back to home page">← Back to Home</a>`,
         content: html`
-          <div class="stack" data-gap="4">
+          <div class="stack" data-gap="4" data-padding="i-body">
             <h1>404 - Page Not Found</h1>
             <p>The page you're looking for doesn't exist.</p>
           </div>

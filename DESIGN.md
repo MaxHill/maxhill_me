@@ -5,8 +5,9 @@ a monospace screen, and keys that click. The style is cassette futurism,
 built on a strict token system and the modern web platform.
 
 This file describes the look the apps share today and the direction new
-work should take. The site (`apps/site`), golf (`apps/golf`), and streaks
-(`apps/streaks`) all use it, through `@maxhill/css` and `@maxhill/components`.
+work should take. The site (`apps/site`), golf (`apps/golf`), streaks
+(`apps/streaks`), and admin (`apps/admin`) all use it, through
+`@maxhill/css` and `@maxhill/components`.
 
 ## Principles
 
@@ -66,6 +67,10 @@ uppercase Departure Mono with wide letter spacing.
 
 - **Square corners.** `--radius-box` and `--radius-input` are 0. App icons
   are the one exception: the operating system expects a rounded square.
+- **Lines between things, not boxes around them.** Lists are rows split by
+  hairlines (`--border`), set inside the page margin, with no card around
+  each item. Use a box only for something that floats, such as a dialog,
+  popover, or toast, or for a key you press.
 - **Hairline borders.** Use `--border` (1px, `--color-stroke`) to separate
   things, not shadows or fills.
 - **No soft shadows, no gradients** on controls and surfaces. Gradients are
@@ -114,6 +119,17 @@ Motion is quick and physical, like a key that springs back.
 
 ## Interaction patterns
 
+- **Readouts for numbers:** a row of large display-font numbers, each over
+  a small uppercase label, split by vertical hairlines, like the counters
+  on a hardware panel. Admin's overview and streaks' habit page use one.
+- **One filled button per screen** for the main action. Other actions are
+  quiet text or icon buttons, and destructive ones are quiet text in the
+  destructive color.
+- **Keys stay keys.** Buttons that are the main thing you press, such as
+  streaks' days or golf's score and result keys, keep their key look.
+- **Pick from a list in a popover:** a quiet text button opens an
+  `m-listbox` in an `m-popover-menu`, and picking saves at once, as in
+  admin's role and member pickers.
 - **Top menu:** `maxhill.me /<app>` on the left; the command palette,
   mute, and menu buttons on the right. The menu holds account, theme, and
   CRT settings.
@@ -140,10 +156,7 @@ Places where the code does not match this file yet:
 - **`--h3` is used but not defined.** Golf and streaks style labels with
   `font: var(--h3)`, which falls back to default text styling.
 - **Some edit forms have a Save button** instead of saving as you edit:
-  streaks' habit settings, golf's club form, and golf's lag putting game
-  form.
-- **Streaks' count badge is a rounded pill, and a dragged habit casts a
-  soft shadow,** against the square-corner and no-shadow rules.
+  golf's club form and golf's lag putting game form.
 - **Streaks has no CRT slider** in its menu; the site and golf do.
 - **Golf and streaks load every shared component** through `register-all`,
   about 80 KB gzipped, because importing single components fails their

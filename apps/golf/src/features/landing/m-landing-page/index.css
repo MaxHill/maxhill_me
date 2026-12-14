@@ -10,16 +10,16 @@
   margin: 0 auto;
 }
 
-/* One-line notice; wraps its actions under the text on narrow screens. */
+/* One-line notice between hairlines; wraps its actions under the text on
+   narrow screens. */
 .sync-banner {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: var(--size-2) var(--size-3);
-  padding: var(--size-2) var(--size-3);
-  border: var(--border);
-  background: var(--color-surface);
+  gap: var(--size-1) var(--size-3);
+  padding-block: var(--size-2);
+  border-block: var(--border);
 
   p {
     margin: 0;
@@ -30,90 +30,67 @@
 
 .sync-banner-actions {
   display: flex;
-  gap: var(--size-2);
-
-  .button {
-    font: var(--p2);
-  }
-}
-
-.hero {
-  display: grid;
-  gap: var(--size-3);
-}
-
-.eyebrow {
-  font: var(--p2);
-  color: var(--color-text-softer);
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  margin: 0;
+  gap: var(--size-1);
+  margin-inline-start: calc(-1 * var(--size-1));
 }
 
 .title {
   --max-font-size: 4.5rem;
 }
 
-.intro {
-  max-width: 48ch;
-  margin: 0;
-  font: var(--h3);
-  color: var(--color-text-mid);
-}
-
+/* Three keys to the app's parts: art first, a title, and one short line.
+   A row each on phones, side by side on wider screens. */
 .actions {
   display: grid;
-  grid-template-columns: 1fr;
-  gap: var(--size-3);
-}
-
-/* Text on the left, a small artwork mark on the right, link at the bottom. */
-.action-card {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-rows: 1fr auto;
-  column-gap: var(--size-4);
-  row-gap: var(--size-4);
-  text-decoration: none;
-  color: inherit;
-  padding: var(--size-4);
-}
-
-.action-card:hover {
-  border-color: var(--color-stroke-strong);
-}
-
-.action-card:focus-visible {
-  outline: var(--outline);
-  outline-offset: 2px;
-}
-
-.action-card:is(:hover, :focus-visible) .art {
-  background-color: var(--color-text-link);
-}
-
-.action-card:is(:hover, :focus-visible) .action-link {
-  color: var(--color-text-link);
-}
-
-.action-kicker {
-  font: var(--p2);
-  color: var(--color-text-softer);
-}
-
-.action-body {
-  display: grid;
-  align-content: start;
   gap: var(--size-2);
 }
 
+.action {
+  display: grid;
+  grid-template-columns: var(--size-9) minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  align-items: center;
+  column-gap: var(--size-3);
+  padding: var(--size-3);
+  color: inherit;
+  text-decoration: none;
+  border: var(--border);
+  border-radius: var(--radius-box);
+
+  h2 {
+    align-self: end;
+    margin: 0;
+    font: var(--h2);
+    font-family: var(--ff-display);
+  }
+
+  p {
+    align-self: start;
+    margin: 0;
+    font: var(--p2);
+    color: var(--color-text-softer);
+  }
+
+  &:hover {
+    border-color: var(--color-text-link);
+  }
+
+  &:is(:hover, :focus-visible) .art {
+    background-color: var(--color-text-link);
+  }
+
+  &:focus-visible {
+    outline: var(--outline);
+    outline-offset: 2px;
+  }
+}
+
 .art {
-  grid-column: 2;
   grid-row: 1 / span 2;
-  inline-size: var(--size-11);
+  inline-size: 100%;
   aspect-ratio: 1;
   pointer-events: none;
-  background-color: var(--color-text-softer);
+  background-color: var(--color-text);
   -webkit-mask-position: center;
   -webkit-mask-repeat: no-repeat;
   -webkit-mask-size: contain;
@@ -137,46 +114,27 @@
   mask-image: url("/golfer.svg");
 }
 
-.ascii {
-  margin: 0;
-  padding: var(--size-2) var(--size-3);
-  font-size: 0.66rem;
-  font-weight: 400;
-  letter-spacing: 0;
-  font-family: var(--ff-display);
-  line-height: 1.1;
-  white-space: pre;
-  font-kerning: none;
-  font-variant-ligatures: none;
-  font-feature-settings: "liga" 0, "calt" 0, "dlig" 0;
-  color: var(--color-primary-text-colorful);
-  background: color-mix(in oklab, var(--color-background), var(--color-primary-fill-softer) 22%);
-  overflow-x: auto;
-}
-
-.action-card h2 {
-  font: var(--h2);
-  margin: 0;
-}
-
-.action-card p {
-  margin: 0;
-  max-width: 40ch;
-}
-
-.action-link {
-  font: var(--p2);
-  color: var(--color-text-mid);
-}
-
-@media (min-width: 900px) {
+@media (min-width: 720px) {
   .actions {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--size-3);
   }
-}
 
-@media (width <= 480px) {
+  .action {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto;
+    align-content: start;
+    row-gap: var(--size-1);
+    padding: var(--size-4);
+
+    h2 {
+      margin-top: var(--size-3);
+    }
+  }
+
   .art {
-    inline-size: var(--size-9);
+    grid-row: auto;
+    inline-size: 60%;
+    justify-self: center;
   }
 }

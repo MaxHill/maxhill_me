@@ -47,11 +47,9 @@ export class MBagListPage extends MElement {
         content: applicationPage({
           title: "Bag",
           content: html`
-            <div class="page-container">
-              <div class="content">
-                <m-club-list interactive class="club-list"></m-club-list>
-                <m-shot-type-list interactive class="shot-type-list"></m-shot-type-list>
-              </div>
+            <div class="content">
+              <m-club-list interactive class="club-list"></m-club-list>
+              <m-shot-type-list interactive class="shot-type-list"></m-shot-type-list>
             </div>
           `,
         }),

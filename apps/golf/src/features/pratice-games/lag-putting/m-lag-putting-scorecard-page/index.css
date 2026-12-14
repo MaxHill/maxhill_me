@@ -14,6 +14,8 @@
 }
 
 .base-layout-content {
+  /* Auto inline margins center the column but stop a flex item stretching. */
+  inline-size: 100%;
   padding-block-start: 0;
 }
 
@@ -33,32 +35,8 @@
 /* ---- HUD ---- */
 
 .hud {
-  display: grid;
-  grid-template-columns: 1fr 1fr 1fr;
-  gap: 1px;
-  background: var(--color-stroke);
-  border-block-end: 1px solid var(--color-stroke);
-}
-
-.hud-cell {
-  background: var(--color-background);
-  padding: var(--size-1) var(--size-2) var(--size-2);
-  text-align: center;
-}
-
-.hud-label {
-  font: var(--p2);
-  font-family: var(--ff-display);
-  text-transform: uppercase;
-  color: var(--color-text-softer);
-  letter-spacing: 0.05em;
-  display: block;
-  margin-block-end: 2px;
-}
-
-.hud-value {
-  font: var(--h2);
-  font-family: var(--ff-display);
+  flex: none;
+  margin: var(--size-2) var(--body-margin) 0;
 }
 
 .hud-value--total {
@@ -72,7 +50,8 @@
   overflow-x: auto;
   overflow-y: hidden;
   gap: 0;
-  border-block-end: 1px solid var(--color-stroke);
+  margin-block-start: var(--size-3);
+  border-block: var(--border);
   scrollbar-width: none;
 
   &::-webkit-scrollbar {
@@ -204,51 +183,83 @@
   color: var(--color-destructive-text-colorful);
 }
 
-/* ---- Listbox options ---- */
+/* ---- Result keys: neutral keys, the result color only as an LED ---- */
 
 .putt-card m-listbox {
   flex: 1;
   min-height: 0;
-  border-block-start: 1px solid var(--color-stroke);
   --listbox-align: stretch;
 }
 
 .putt-card m-listbox::part(input-wrapper) {
-  padding: 0;
-  gap: 0;
+  padding: 0 var(--body-margin) var(--size-2);
+  gap: var(--size-1);
   border: none;
   border-radius: 0;
   outline: none;
   background: transparent;
   overflow-y: auto;
   height: 100%;
-  grid-template-rows: repeat(11, minmax(2.75rem, 1fr));
+  grid-template-rows: repeat(11, minmax(2.5rem, 1fr));
   align-items: stretch;
 }
 
 .putt-card m-option {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: var(--size-2);
   padding-inline: var(--size-3);
+  border: var(--border);
+  background: var(--color-background);
+  color: var(--color-text);
   font: var(--p);
   font-family: var(--ff-display);
   cursor: pointer;
 }
 
+.putt-card m-option:hover {
+  border-color: var(--color-stroke-strong);
+}
+
+/* Only the pressed key lights up in its result color. */
+.putt-card m-option[aria-selected="true"] {
+  background: var(--result-fill);
+  border-color: var(--result-fill);
+  color: var(--result-text);
+}
+
 .putt-card m-option[aria-selected="true"]::after {
   content: "✓";
-  font-weight: 700;
   margin-inline-start: var(--size-2);
 }
 
-.putt-card m-option[focused] {
-  filter: brightness(0.85);
+m-listbox:focus-visible m-option[focused] {
+  outline: var(--outline);
+  outline-offset: -2px;
+}
+
+.led {
+  flex: none;
+  inline-size: 0.75rem;
+  block-size: 0.75rem;
+  background: var(--result-fill);
+  border: 1px solid var(--result-stroke);
+}
+
+m-option[aria-selected="true"] .led {
+  background: currentColor;
+  border-color: currentColor;
 }
 
 .score-name {
+  margin-inline-start: auto;
   font: var(--p2);
-  opacity: 0.75;
+  color: var(--color-text-softer);
+}
+
+m-option[aria-selected="true"] .score-name {
+  color: inherit;
+  opacity: 0.8;
 }
 
 /* ---- Reduced motion ---- */
@@ -259,29 +270,177 @@
   }
 }
 
-/* ---- Score colors ---- */
+/* ---- Result colors, used by the LEDs and the pressed key ---- */
 
 .holed {
-  background: var(--color-constructive-fill-loud);
-  color: var(--color-constructive-text-on-loud);
+  --result-fill: var(--color-constructive-fill-loud);
+  --result-stroke: var(--color-constructive-fill-loud);
+  --result-text: var(--color-constructive-text-on-loud);
 }
 .birdie {
-  background: var(--color-constructive-fill-mid);
-  color: var(--color-constructive-text-on-mid);
+  --result-fill: var(--color-constructive-fill-mid);
+  --result-stroke: var(--color-constructive-fill-mid);
+  --result-text: var(--color-constructive-text-on-mid);
 }
 .par {
-  background: var(--color-constructive-fill-soft);
-  color: var(--color-constructive-text-on-soft);
+  --result-fill: var(--color-constructive-fill-soft);
+  --result-stroke: var(--color-constructive-stroke-mid);
+  --result-text: var(--color-constructive-text-on-soft);
 }
 .bogey {
-  background: var(--color-destructive-fill-soft);
-  color: var(--color-destructive-text-on-soft);
+  --result-fill: var(--color-destructive-fill-soft);
+  --result-stroke: var(--color-destructive-stroke-mid);
+  --result-text: var(--color-destructive-text-on-soft);
 }
 .double-bogey {
-  background: var(--color-destructive-fill-mid);
-  color: var(--color-destructive-text-on-mid);
+  --result-fill: var(--color-destructive-fill-mid);
+  --result-stroke: var(--color-destructive-fill-mid);
+  --result-text: var(--color-destructive-text-on-mid);
 }
 .tripple-bogey {
-  background: var(--color-destructive-fill-loud);
-  color: var(--color-destructive-text-on-loud);
+  --result-fill: var(--color-destructive-fill-loud);
+  --result-stroke: var(--color-destructive-fill-loud);
+  --result-text: var(--color-destructive-text-on-loud);
+}
+
+/* ---- Desktop scorecard: hidden on phones, where the putt tabs do its job ---- */
+
+.putt-table {
+  display: none;
+}
+
+.putt-table-head,
+.putt-row {
+  display: grid;
+  grid-template-columns: 2rem 3rem minmax(0, 1fr) 3.5rem;
+  align-items: center;
+  gap: var(--size-2);
+}
+
+.putt-table-head {
+  padding-block: var(--size-1);
+  font-family: var(--ff-display);
+  font-size: var(--font-size-0);
+  color: var(--color-text-softer);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  border-bottom: var(--border);
+
+  > :last-child {
+    text-align: end;
+  }
+}
+
+.putt-table ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.putt-table li {
+  border-bottom: var(--border);
+}
+
+/* A thicker break between the out and in nines. */
+.putt-table li:nth-child(9) {
+  border-bottom-color: var(--color-stroke-strong);
+}
+
+.putt-row {
+  width: 100%;
+  padding-block: var(--size-1);
+  border: none;
+  background: none;
+  color: var(--color-text);
+  font: var(--p2);
+  font-family: var(--ff-display);
+  font-variant-numeric: tabular-nums;
+  text-align: start;
+  cursor: pointer;
+}
+
+.putt-row:hover {
+  background: var(--color-primary-fill-softer);
+}
+
+.putt-row:focus-visible {
+  outline: var(--outline);
+  outline-offset: -2px;
+}
+
+/* The putt the keys show now. */
+.putt-row[data-active] {
+  box-shadow: inset 3px 0 0 var(--color-text);
+  padding-inline-start: var(--size-1);
+}
+
+.putt-row-result {
+  display: flex;
+  align-items: center;
+  gap: var(--size-1);
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.putt-row-result .led {
+  inline-size: 0.5rem;
+  block-size: 0.5rem;
+}
+
+.putt-row-empty {
+  color: var(--color-text-softer);
+}
+
+.putt-row-score {
+  text-align: end;
+}
+
+.putt-row-score[data-negative] {
+  color: var(--color-constructive-text-colorful);
+}
+
+.putt-row-score[data-positive] {
+  color: var(--color-destructive-text-colorful);
+}
+
+@media (width >= 900px) {
+  .base-layout-content {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 20rem;
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-areas:
+      "putts hud"
+      "putts table";
+    column-gap: var(--size-7);
+    padding-inline: var(--body-margin);
+  }
+
+  .hud {
+    grid-area: hud;
+    margin: var(--size-3) 0 0;
+  }
+
+  .nav-strip {
+    display: none;
+  }
+
+  .putts-container {
+    grid-area: putts;
+  }
+
+  .putt-header {
+    padding-inline: 0;
+  }
+
+  .putt-card m-listbox::part(input-wrapper) {
+    padding-inline: 0;
+  }
+
+  .putt-table {
+    display: block;
+    grid-area: table;
+    min-height: 0;
+    overflow-y: auto;
+    margin-block-start: var(--size-3);
+  }
 }

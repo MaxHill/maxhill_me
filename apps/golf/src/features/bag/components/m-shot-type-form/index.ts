@@ -190,9 +190,8 @@ export class MShotTypeForm extends MElement {
           <div class="form-actions stack" data-direction="row">
             <button class="button" type="submit">${submitLabel}</button>
             <button
-              class="button"
+              class="quiet-button"
               type="button"
-              data-variant="secondary"
               @click=${() => {
                 this.dispatchEvent(
                   new CustomEvent("cancel", { bubbles: true, composed: true }),

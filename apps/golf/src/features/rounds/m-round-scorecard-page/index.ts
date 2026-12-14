@@ -290,26 +290,15 @@ export class MRoundScorecardPage extends MElement {
     window.dispatchEvent(new PopStateEvent("popstate"));
   };
 
-  private renderHud() {
+  /** The round's readout. Phones show it above the hole tabs, desktops in the summary. */
+  private renderHud(placement: "phone" | "desktop") {
     const summary = summarizeRound(this.holes);
-    return html`<div class="hud">
-      <div class="hud-cell">
-        <span class="hud-label">To par</span>
-        <span class="hud-value">${summary.holesPlayed ? formatToPar(summary.toPar) : "–"}</span>
-      </div>
-      <div class="hud-cell">
-        <span class="hud-label">Strokes</span>
-        <span class="hud-value">${summary.strokes || "–"}</span>
-      </div>
-      <div class="hud-cell">
-        <span class="hud-label">Thru</span>
-        <span class="hud-value">${summary.holesPlayed}</span>
-      </div>
-      <div class="hud-cell">
-        <span class="hud-label">Tiger 5</span>
-        <span class="hud-value hud-value--tiger">${summary.tigerFive}</span>
-      </div>
-    </div>`;
+    return html`<dl class="readout hud hud--${placement}">
+      <div><dt>To par</dt><dd>${summary.holesPlayed ? formatToPar(summary.toPar) : "–"}</dd></div>
+      <div><dt>Strokes</dt><dd>${summary.strokes || "–"}</dd></div>
+      <div><dt>Thru</dt><dd>${summary.holesPlayed}</dd></div>
+      <div><dt>Tiger 5</dt><dd class="hud-value--tiger">${summary.tigerFive}</dd></div>
+    </dl>`;
   }
 
   private renderHoleStrip() {
@@ -420,9 +409,7 @@ export class MRoundScorecardPage extends MElement {
         ${isLast && this.holes.length > 1
           ? html`<button
               type="button"
-              class="button"
-              data-variant="secondary"
-              data-size="compact"
+              class="quiet-button"
               @click=${() => this.removeLastHole()}
             >
               Remove hole
@@ -459,8 +446,7 @@ export class MRoundScorecardPage extends MElement {
         ${previous
           ? html`<button
               type="button"
-              class="button"
-              data-variant="secondary"
+              class="quiet-button"
               @click=${() => this.selectHole(previous.holeNumber)}
             >
               ← Hole ${previous.holeNumber}
@@ -477,14 +463,64 @@ export class MRoundScorecardPage extends MElement {
     </section>`;
   }
 
+  /** Desktop only: every hole's par, score, and Tiger Five count at a glance. */
+  private renderHoleList() {
+    const summary = summarizeRound(this.holes);
+    return html`<table class="hole-list">
+      <caption class="visually-hidden">Holes</caption>
+      <thead>
+        <tr>
+          <th scope="col">Hole</th>
+          <th scope="col">Par</th>
+          <th scope="col">Score</th>
+          <th scope="col">T5</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${this.holes.map((hole) => {
+          const scored = typeof hole.score === "number";
+          const diff = scored ? hole.score! - hole.par : 0;
+          const mistakes = tigerFiveMistakes(hole).length;
+          const current = hole.holeNumber === this.activeHoleNumber;
+          return html`<tr ?data-active=${current}>
+            <td>
+              <button
+                type="button"
+                class="hole-link"
+                aria-current=${current ? "true" : "false"}
+                aria-label="Hole ${hole.holeNumber}"
+                @click=${() => this.selectHole(hole.holeNumber)}
+              >
+                ${hole.holeNumber}
+              </button>
+            </td>
+            <td>${hole.par}</td>
+            <td ?data-under=${scored && diff < 0} ?data-over=${scored && diff > 0}>
+              ${scored ? hole.score : "–"}
+            </td>
+            <td ?data-on=${mistakes > 0}>${mistakes || ""}</td>
+          </tr>`;
+        })}
+      </tbody>
+      <tfoot>
+        <tr>
+          <th scope="row">Total</th>
+          <td>${summary.holesPlayed ? summary.strokes - summary.toPar : "–"}</td>
+          <td>${summary.strokes || "–"}</td>
+          <td>${summary.tigerFive || ""}</td>
+        </tr>
+      </tfoot>
+    </table>`;
+  }
+
   private renderBreakdown() {
     const { byCategory, tigerFive } = summarizeRound(this.holes);
     return html`<section class="breakdown" aria-label="Tiger Five this round">
       <h2>Tiger Five this round <span class="breakdown-total">${tigerFive}</span></h2>
-      <dl class="breakdown-grid">
+      <dl class="breakdown-list">
         ${TIGER_FIVE.map(
           ({ category, label }) => html`<div
-            class="breakdown-cell"
+            class="breakdown-row"
             ?data-on=${byCategory[category] > 0}
           >
             <dt>${label}</dt>
@@ -516,18 +552,22 @@ export class MRoundScorecardPage extends MElement {
                 .value=${round.courseName}
                 @change=${this.handleCourseNameChange}
               />
-              ${this.renderHud()} ${this.renderHoleStrip()}
-              ${hole ? this.renderHole(hole) : nothing} ${this.renderBreakdown()}
-              <div class="danger">
-                <button
-                  type="button"
-                  class="button"
-                  data-style="destructive"
-                  data-variant="secondary"
-                  @click=${this.handleDeleteRound}
-                >
-                  Delete round
-                </button>
+              ${this.renderHud("phone")} ${this.renderHoleStrip()}
+              <div class="scorecard-layout">
+                ${hole ? this.renderHole(hole) : html`<span></span>`}
+                <aside class="scorecard-summary" aria-label="Round summary">
+                  ${this.renderHud("desktop")} ${this.renderHoleList()} ${this.renderBreakdown()}
+                  <div class="danger">
+                    <button
+                      type="button"
+                      class="quiet-button"
+                      data-tone="destructive"
+                      @click=${this.handleDeleteRound}
+                    >
+                      Delete round
+                    </button>
+                  </div>
+                </aside>
               </div>
             `
           : html`<m-empty-state

@@ -6,7 +6,6 @@ import { createRef, "ref" as reference } from "lit-html/directives/ref.js";
 import { get_DB } from "../../../../db";
 import { ShotType, ShotTypeService } from "../../shot-type-service";
 import { globalStyleSheet } from "../../../../styles/global-styles";
-import "@maxhill/components/m-card";
 
 const baseStyleSheet = new CSSStyleSheet();
 baseStyleSheet.replaceSync(styles);
@@ -106,38 +105,33 @@ export class MShotTypeList extends MElement {
       <div class="shot-type-container">
         <h2 class="section-heading h2 ff-display">Shot Types</h2>
         ${this.shotTypes.length > 0 ? html`
-          <div class="shot-types" role="list" aria-label="List of shot types">
-            ${this.shotTypes.map(shotType => {
-              const key = shotType._key;
-              return html`
-              <m-card 
-                href=${this.interactive ? `/bag/shot-type/edit/${key}` : undefined}
-                role="listitem"
-                aria-label=${`${shotType.name}, ${shotType.description || "no description"}`}
-                class="shot-type-card"
-              >
-                <div class="shot-type-content">
-                  <div class="name">
-                    ${shotType.name}
-                  </div>
-                  ${shotType.description
-                    ? html`<div class="description">${shotType.description}</div>`
-                    : null}
-                </div>
-              </m-card>
-            `})}
-            ${this.interactive ? html`
-              <button
-                type="button"
-                class="button create-shot-type-button"
-                data-variant="secondary"
-                data-margin="bs-2"
-                @click=${this.openCreateDialog}
-              >
-                + Create New Shot Type
-              </button>
-            ` : null}
-          </div>
+          <ul class="rows" aria-label="List of shot types">
+            ${this.shotTypes.map((shotType) => {
+              const body = html`
+                <span class="name">${shotType.name}</span>
+                ${shotType.description
+                  ? html`<span class="description">${shotType.description}</span>`
+                  : null}
+              `;
+              return html`<li>
+                ${this.interactive
+                  ? html`<a class="shot-type-row" href="/bag/shot-type/edit/${shotType._key}"
+                      >${body}</a
+                    >`
+                  : html`<div class="shot-type-row">${body}</div>`}
+              </li>`;
+            })}
+          </ul>
+          ${this.interactive ? html`
+            <button
+              type="button"
+              class="quiet-button create-shot-type-button"
+              data-tone="link"
+              @click=${this.openCreateDialog}
+            >
+              + Add shot type
+            </button>
+          ` : null}
         ` : html`
           <m-empty-state
             title="$ shottype --list"

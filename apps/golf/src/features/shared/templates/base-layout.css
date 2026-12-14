@@ -1,4 +1,7 @@
+/* Pages keep to a readable column on wide screens; the submenu's hairline
+   spans the window while its links line up with the column. */
 .base-layout {
+  --content-max: 64rem;
   min-inline-size: 0;
 }
 
@@ -7,13 +10,15 @@
   align-items: center;
   gap: var(--size-2);
   min-height: var(--size-7);
-  padding-inline: var(--body-margin);
+  padding-inline: max(var(--body-margin), calc((100% - var(--content-max)) / 2 + var(--body-margin)));
   padding-block: var(--size-1);
   border-bottom: var(--border);
 }
 
 .base-layout-content {
   min-inline-size: 0;
+  max-inline-size: var(--content-max);
+  margin-inline: auto;
   padding-block-start: var(--size-3);
 }
 
