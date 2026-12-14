@@ -22,28 +22,14 @@ const {
   data-unset-option={unsetOption}
   {...attrs}
 >
-  {
-    unsetOption === "system" && (
-      <label class="radio-input">
-        <input type="radio" name="theme" value="system" />
-        System
-      </label>
-    )
-  }
-  {
-    unsetOption === "none" && (
-      <label class="radio-input">
-        <input type="radio" name="theme" value="none" />
-        None
-      </label>
-    )
-  }
-  <label class="radio-input">
-    <input type="radio" name="theme" value="light" />
-    Light
-  </label>
-  <label class="radio-input">
-    <input type="radio" name="theme" value="dark" />
-    Dark
-  </label>
+  <m-listbox name="theme" aria-label="Theme">
+    {
+      [unsetOption, "light", "dark"].map((value) => (
+        <m-option value={value}>
+          <span class="theme-swatch" data-swatch={value} aria-hidden="true" />
+          {value[0].toUpperCase() + value.slice(1)}
+        </m-option>
+      ))
+    }
+  </m-listbox>
 </form>

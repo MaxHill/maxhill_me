@@ -19,6 +19,8 @@ class ThemeControls {
   private mediaQuery = window.matchMedia("(prefers-color-scheme: dark)");
   private previews = new WeakMap<Element, PreviewTheme>();
   private preference: Theme = "system";
+  /** True while this class selects options, so the change it causes is not a pick. */
+  private syncing = false;
 
   start(): void {
     const scheme = document.querySelector<HTMLMetaElement>(
@@ -94,11 +96,15 @@ class ThemeControls {
           this.previews.set(target, theme);
           this.apply(target, theme);
         }
+        this.syncing = true;
         form
-          .querySelectorAll<HTMLInputElement>('input[name="theme"]')
-          .forEach((input) => {
-            input.checked = input.value === theme;
+          .querySelectorAll<HTMLElement & { selected: boolean }>(
+            '[name="theme"] m-option',
+          )
+          .forEach((option) => {
+            option.selected = option.getAttribute("value") === theme;
           });
+        this.syncing = false;
       });
     const label = document.getElementById("theme-label");
     if (label) {
@@ -108,13 +114,17 @@ class ThemeControls {
   }
 
   private change(event: Event): void {
-    const input = event.target;
-    if (!(input instanceof HTMLInputElement) || input.name !== "theme") {
+    const control = event.target;
+    if (
+      this.syncing ||
+      !(control instanceof HTMLElement) ||
+      control.getAttribute("name") !== "theme"
+    ) {
       return;
     }
-    const form = input.closest("form.theme-switcher");
+    const form = control.closest("form.theme-switcher");
     const target = form ? targetFor(form) : null;
-    const theme = input.value;
+    const theme = String((control as HTMLElement & { value: unknown }).value);
     if (
       !form ||
       !target ||
@@ -164,7 +174,10 @@ class ThemeControls {
   }
 }
 
-/** Bind theme controls, including controls added by Astro navigation. */
+/**
+ * Bind theme controls, including controls added by Astro navigation. A control is a
+ * `form.theme-switcher` holding an `m-listbox name="theme"` of `m-option`s.
+ */
 export function installThemeSwitchers(): () => void {
   const controls = new ThemeControls();
   controls.start();

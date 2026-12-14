@@ -49,9 +49,11 @@
       <div class="menu-section">
         <h3 class="menu-title">Theme</h3>
         <form class="theme-switcher" data-target="html" data-persist="true">
-          <label class="radio-input"><input type="radio" name="theme" value="system" /> System</label>
-          <label class="radio-input"><input type="radio" name="theme" value="light" /> Light</label>
-          <label class="radio-input"><input type="radio" name="theme" value="dark" /> Dark</label>
+          <m-listbox name="theme" aria-label="Theme">
+            <m-option value="system"><span class="theme-swatch" data-swatch="system" aria-hidden="true"></span>System</m-option>
+            <m-option value="light"><span class="theme-swatch" data-swatch="light" aria-hidden="true"></span>Light</m-option>
+            <m-option value="dark"><span class="theme-swatch" data-swatch="dark" aria-hidden="true"></span>Dark</m-option>
+          </m-listbox>
         </form>
       </div>
     </m-popover-menu>
@@ -59,9 +61,9 @@
     <!-- One palette, opened with Cmd+K / Ctrl+K or the search button. -->
     <m-command-palette id="command-palette" placeholder="Search actions and settings…"></m-command-palette>
     <m-command command="click" commandfor=".refresh-button" data-group="Dashboard" data-label="Refresh" data-keywords="reload update"></m-command>
-    <m-command command="click" commandfor='.theme-switcher input[value="system"]' data-group="Settings" data-label="Use system theme" data-keywords="theme appearance color mode"></m-command>
-    <m-command command="click" commandfor='.theme-switcher input[value="light"]' data-group="Settings" data-label="Use light theme" data-keywords="theme appearance color mode"></m-command>
-    <m-command command="click" commandfor='.theme-switcher input[value="dark"]' data-group="Settings" data-label="Use dark theme" data-keywords="theme appearance color mode"></m-command>
+    <m-command command="click" commandfor='.theme-switcher m-option[value="system"]' data-group="Settings" data-label="Use system theme" data-keywords="theme appearance color mode"></m-command>
+    <m-command command="click" commandfor='.theme-switcher m-option[value="light"]' data-group="Settings" data-label="Use light theme" data-keywords="theme appearance color mode"></m-command>
+    <m-command command="click" commandfor='.theme-switcher m-option[value="dark"]' data-group="Settings" data-label="Use dark theme" data-keywords="theme appearance color mode"></m-command>
     <m-command command="click" commandfor=".sound-toggle" data-group="Settings" data-label="Mute or unmute sounds" data-keywords="sound audio click"></m-command>
     <m-command id="command_account" command="click" commandfor=".auth-status button" data-group="Account" data-label="Sign in to sync" data-keywords="account login logout sync"></m-command>
 

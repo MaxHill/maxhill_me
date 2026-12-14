@@ -8,9 +8,11 @@ const formMarkup = (target: string, unset = "system") => html`
     data-persist="true"
     data-unset-option=${unset}
   >
-    <label><input type="radio" name="theme" value=${unset} />${unset}</label>
-    <label><input type="radio" name="theme" value="light" />Light</label>
-    <label><input type="radio" name="theme" value="dark" />Dark</label>
+    <m-listbox name="theme">
+      <m-option value=${unset}>${unset}</m-option>
+      <m-option value="light">Light</m-option>
+      <m-option value="dark">Dark</m-option>
+    </m-listbox>
   </form>
 `;
 
@@ -21,14 +23,22 @@ let originalTheme: string | null;
 let originalStored: string | null;
 let originalStorage: PropertyDescriptor | undefined;
 
+type Picked = HTMLElement & { value?: string; selected?: boolean };
+
+/** Picks an option the way m-listbox reports it: a new value, then a bubbling change. */
 function select(index: number, value: string) {
   const form = container.querySelectorAll("form")[index];
-  form.querySelector<HTMLInputElement>(`input[value="${value}"]`)!.click();
+  const listbox = form.querySelector<Picked>("m-listbox")!;
+  listbox.value = value;
+  listbox.dispatchEvent(new Event("change", { bubbles: true }));
 }
 
 function selected(index: number) {
   const form = container.querySelectorAll("form")[index];
-  return form.querySelector<HTMLInputElement>("input:checked")?.value;
+  return [...form.querySelectorAll<Picked>("m-option")]
+    .filter((option) => option.selected)
+    .map((option) => option.getAttribute("value"))
+    .join();
 }
 
 function setupThemeControls() {

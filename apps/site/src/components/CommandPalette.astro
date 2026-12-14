@@ -35,7 +35,7 @@ const themes = [
     themes.map(({ value, label }) => (
         <m-command
             command="click"
-            commandfor={`.theme-switcher input[value="${value}"]`}
+            commandfor={`.theme-switcher m-option[value="${value}"]`}
             data-group="Settings"
             data-label={label}
             data-keywords="theme appearance color mode"

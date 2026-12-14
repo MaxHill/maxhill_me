@@ -1,0 +1,65 @@
+/*
+ * The theme picker in each app's menu: an m-listbox of System, Light, and Dark.
+ * Each row shows a small swatch of the screen that theme gives you.
+ */
+
+/* The menu popover is the box, so the listbox drops its own. */
+.theme-switcher m-listbox::part(input-wrapper) {
+  padding: 0;
+  background: none;
+  border: none;
+  outline: none;
+}
+
+.theme-switcher m-option {
+  display: flex;
+  gap: var(--size-2);
+  align-items: center;
+  padding: var(--size-2);
+  font: var(--p2);
+}
+
+.theme-switcher m-option + m-option {
+  border-top: var(--border);
+}
+
+.theme-swatch {
+  --swatch-light: #fbf3e9;
+  --swatch-dark: #08090a;
+
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  border: var(--border);
+  background: var(--swatch-light);
+
+  /* A preview set to None inherits the page, so its swatch is empty. */
+  &[data-swatch="none"] {
+    background: none;
+  }
+
+  &[data-swatch="dark"] {
+    background: var(--swatch-dark);
+  }
+
+  /* Split down the middle: it follows whichever the system picks. */
+  &[data-swatch="system"] {
+    background: linear-gradient(
+      to right,
+      var(--swatch-light) 50%,
+      var(--swatch-dark) 50%
+    );
+  }
+}
+
+/* Outside a menu, such as above a color table, the options sit in a row. */
+.theme-switcher:not(m-popover-menu .theme-switcher) {
+  m-listbox::part(input-wrapper) {
+    display: flex;
+  }
+
+  m-option + m-option {
+    border-top: none;
+    border-left: var(--border);
+  }
+}

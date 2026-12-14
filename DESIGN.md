@@ -129,7 +129,9 @@ Motion is quick and physical, like a key that springs back.
   streaks' days or golf's score and result keys, keep their key look.
 - **Pick from a list in a popover:** a quiet text button opens an
   `m-listbox` in an `m-popover-menu`, and picking saves at once, as in
-  admin's role and member pickers.
+  admin's role and member pickers. Inside a menu that is already open,
+  such as the theme picker, the listbox sits in the menu directly; each
+  theme row shows a swatch of the screen it gives you.
 - **Top menu:** `maxhill.me /<app>` on the left; the command palette,
   mute, and menu buttons on the right. The menu holds account, theme, and
   CRT settings.
