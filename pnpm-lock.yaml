@@ -36,6 +36,34 @@ importers:
         specifier: ^4.22.4
         version: 4.22.4
 
+  apps/admin:
+    dependencies:
+      '@maxhill/button-sounds':
+        specifier: workspace:*
+        version: link:../../packages/button-sounds
+      '@maxhill/components':
+        specifier: workspace:*
+        version: link:../../packages/components
+      '@maxhill/css':
+        specifier: workspace:*
+        version: link:../../packages/css
+      '@maxhill/web-component-utils':
+        specifier: workspace:*
+        version: link:../../packages/web-component-utils
+      '@openauthjs/openauth':
+        specifier: ^0.4.3
+        version: 0.4.3(arctic@2.3.4)(hono@4.10.8)
+      lit-html:
+        specifier: ^3.2.1
+        version: 3.3.2
+    devDependencies:
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+      vite:
+        specifier: ^6.0.11
+        version: 6.4.1(@types/node@24.9.1)(tsx@4.22.4)(yaml@2.8.1)
+
   apps/auth:
     dependencies:
       '@openauthjs/openauth':

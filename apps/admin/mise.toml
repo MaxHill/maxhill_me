@@ -1,0 +1,27 @@
+# Canonical verbs (O(1) build interface):
+#   run    — start the local built-from-source copy
+#   test   — bounded automated checks
+#   fuzz   — unbounded checks (none defined)
+#   deploy — publish
+
+[tasks.run]
+depends = ["//packages/components:deploy"]
+description = "Run the Vite dev server."
+run = "pnpm exec vite"
+
+[tasks.test]
+depends = ["//packages/components:deploy"]
+wait_for = ["//:bootstrap:local"]
+description = "Oxlint and type-check."
+run = """
+pnpm exec oxlint .
+pnpm exec tsc --noEmit
+"""
+
+[tasks.fuzz]
+description = "Unbounded checks (none defined)."
+run = 'echo "no-op" && exit 0'
+
+[tasks.deploy]
+description = "Deploy admin to the VPS (not set up yet)."
+run = 'echo "admin has no VPS deployment yet: add vps/admin and the deploy:admin task first" && exit 1'

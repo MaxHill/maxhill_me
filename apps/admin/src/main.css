@@ -1,0 +1,365 @@
+@import "@maxhill/css";
+
+body {
+  padding-top: var(--menu-height);
+}
+
+/* ---------- Top menu ---------- */
+
+.main-menu {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--size-2);
+  min-height: var(--menu-height);
+  padding-inline: var(--size-2);
+  background: var(--color-background);
+  border-bottom: var(--border);
+
+  nav {
+    display: flex;
+    gap: var(--size-1);
+  }
+
+  a {
+    color: var(--color-text-mid);
+    text-decoration: none;
+  }
+
+  a:last-child {
+    color: var(--color-text);
+  }
+
+  a:hover {
+    color: var(--color-text-link);
+  }
+}
+
+.menu-icons {
+  display: flex;
+  align-items: center;
+  gap: var(--size-1);
+}
+
+/* The mute toggle shows a speaker while sound is on and a crossed-out one while muted. */
+.icon-button {
+  display: grid;
+  place-items: center;
+  padding: var(--size-1);
+  color: var(--color-text);
+  background: none;
+  border: none;
+  border-radius: var(--radius-box);
+  cursor: pointer;
+
+  & > svg {
+    grid-area: 1 / 1;
+  }
+
+  &[aria-pressed="true"] > .sound-on,
+  &[aria-pressed="false"] > .sound-off {
+    visibility: hidden;
+  }
+
+  &:hover {
+    background-color: var(--color-primary-fill-softer);
+  }
+
+  &:focus-visible {
+    outline: var(--outline);
+    outline-offset: 2px;
+  }
+}
+
+.menu-button {
+  margin-inline-start: var(--size-1);
+  padding: 0;
+  font: var(--h2);
+  font-family: var(--ff-display);
+  color: var(--color-text);
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+
+.menu-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-2);
+
+  &:not(:last-child) {
+    padding-bottom: var(--size-2);
+    border-bottom: var(--border);
+  }
+}
+
+.menu-title {
+  margin: 0;
+  font-family: var(--ff-display);
+  font-size: var(--font-size-0);
+  color: var(--color-text-weak);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+/* ---------- Page ---------- */
+
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-3);
+  max-width: 40rem;
+  margin-inline: auto;
+  padding: var(--size-3) var(--body-margin) var(--size-8);
+}
+
+.page-back {
+  font: var(--p2);
+  font-family: var(--ff-display);
+  color: var(--color-text-softer);
+  text-decoration: none;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.page-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--size-2);
+
+  h1 {
+    margin: 0;
+    font: var(--h1);
+    font-family: var(--ff-display);
+  }
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-2);
+
+  h2 {
+    margin: 0;
+    font: var(--h2);
+    font-family: var(--ff-display);
+  }
+}
+
+/* ---------- Dashboard ---------- */
+
+.muted {
+  color: var(--color-text-softer);
+}
+
+.error {
+  color: var(--color-destructive-text-colorful);
+}
+
+/* A row of counters split by hairlines, read like a display panel. */
+.readout {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 0;
+  padding-block: var(--size-2);
+  border-block: var(--border);
+
+  div {
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column-reverse;
+    gap: var(--size-1);
+    min-width: 5rem;
+    padding-inline: var(--size-3);
+  }
+
+  div:first-child {
+    padding-inline-start: 0;
+  }
+
+  div + div {
+    border-inline-start: var(--border);
+  }
+
+  dt {
+    font-family: var(--ff-display);
+    font-size: var(--font-size-0);
+    color: var(--color-text-softer);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+  }
+
+  dd {
+    margin: 0;
+    font: var(--h1);
+    font-family: var(--ff-display);
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.section {
+  margin-top: var(--size-3);
+}
+
+/* Lists split by hairlines instead of boxes. */
+.rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: var(--border);
+
+  > li {
+    padding-block: var(--size-2);
+    border-bottom: var(--border);
+  }
+}
+
+.user {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0 var(--size-2);
+  font: var(--p2);
+}
+
+.user-joined {
+  text-align: end;
+}
+
+.user-email {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--color-text);
+}
+
+.user-apps {
+  grid-column: 1 / -1;
+}
+
+.tenant {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-1);
+}
+
+.tenant-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--size-2);
+
+  h3 {
+    margin: 0;
+    font-family: var(--ff-display);
+    font-size: inherit;
+  }
+
+  .muted {
+    font: var(--p2);
+  }
+}
+
+.members {
+  margin: 0;
+  padding: 0;
+  font: var(--p2);
+  list-style: none;
+
+  li {
+    display: flex;
+    align-items: center;
+    gap: var(--size-1);
+  }
+}
+
+.member-email {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* A button that reads as text until you press it; it opens a listbox. */
+.picker-button {
+  display: inline-flex;
+  gap: var(--size-1);
+  align-items: center;
+  padding: var(--size-1);
+  font: var(--p2);
+  color: var(--color-text-softer);
+  background: none;
+  border: none;
+  border-radius: var(--radius-input);
+  cursor: pointer;
+
+  &:hover,
+  &:has(+ :popover-open) {
+    color: var(--color-text);
+    background-color: var(--color-primary-fill-softer);
+  }
+
+  &:focus-visible {
+    outline: var(--outline);
+  }
+}
+
+/* Inside a popover the popover is the box, so the listbox drops its own. */
+m-popover-menu m-listbox::part(input-wrapper) {
+  padding: 0;
+  background: none;
+  border: none;
+  outline: none;
+}
+
+m-popover-menu m-option {
+  padding: var(--size-1) var(--size-2);
+  font: var(--p2);
+}
+
+.add-member {
+  margin-inline-start: calc(-1 * var(--size-1));
+
+  .picker-button {
+    color: var(--color-text-link);
+  }
+}
+
+.remove-button {
+  width: 1.75rem;
+  height: 1.75rem;
+  padding: 0;
+  font-size: 1.25rem;
+  line-height: 1;
+  color: var(--color-text-softer);
+
+  &:hover {
+    color: var(--color-destructive-text-colorful);
+  }
+}
+
+.tenant-create {
+  display: flex;
+  gap: var(--size-2);
+  margin-top: var(--size-3);
+
+  input {
+    flex: 1;
+    min-width: 0;
+  }
+}
+
+/* Wide screens: users and tenants side by side under the readout. */
+@media (min-width: 900px) {
+  .page {
+    max-width: 64rem;
+  }
+
+  .columns {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--size-7);
+    align-items: start;
+  }
+}
