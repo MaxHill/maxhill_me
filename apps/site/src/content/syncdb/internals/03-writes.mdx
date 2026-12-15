@@ -1,0 +1,38 @@
+---
+title: What happens on a write
+---
+
+A call such as `clubs.setField("driver", "loft", 9)` runs these steps in
+one IndexedDB transaction:
+
+1. Read the row's merge state from `rows`.
+2. Take the next outbox number, and move the logical clock up by one to
+   stamp the change.
+3. Merge the change into the row, as if it came from another device.
+4. Save the row. IndexedDB updates the indexes with it.
+5. Add the change to the outbox under its number.
+
+When the transaction commits, the promise resolves and syncdb sends a
+`"local"` event to every tab. If any step fails, the transaction rolls
+back: the row, the clock, the outbox number, and the outbox stay as they
+were.
+
+### Why changes get two numbers
+
+Each change gets a stamp and an outbox number, and they do different
+jobs.
+
+| Number | Job |
+| --- | --- |
+| Stamp | Orders writes for merging. It can jump forward after a sync, so it has gaps. |
+| Outbox number | Counts this device's changes 1, 2, 3, with no gaps, so the server can see that it got all of them in order. |
+
+A stamp cannot do the outbox number's job. After a sync, a device's
+counter can jump from 12 to 140, and the server could not tell a jump
+from a lost change.
+
+### Local writes and synced changes take the same path
+
+A change pulled in by `sync()` goes through the same merge, row save,
+and index update as a local write. That is why a query never needs to
+know where a row came from.

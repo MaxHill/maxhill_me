@@ -1,0 +1,54 @@
+---
+title: What syncdb does
+---
+
+syncdb is a database that runs in the browser. Your app reads and writes
+rows on the device, so every action is instant and works without a
+network. When a network is available, syncdb sends the device's changes
+to a sync server and pulls in changes from the user's other devices.
+
+You do not write sync code, conflict handlers, or retry logic. You
+write rows, read rows, and call `sync()` now and then.
+
+### A first look
+
+```ts
+import { newDatabase, desc } from "@maxhill/syncdb";
+
+const db = await newDatabase("notes")
+  .addTable("notes", { byUpdatedAt: ["updatedAt"] })
+  .withSyncRemote("https://sync.example.com/v3/sync")
+  .build()
+  .open();
+
+const notes = db.table("notes");
+
+await notes.setRow("n1", { title: "Buy milk", updatedAt: new Date().toISOString() });
+
+for await (const note of notes.index("byUpdatedAt").query(desc)) {
+  console.log(note.title);
+}
+
+await db.sync();
+```
+
+### Words this guide uses
+
+| Word | Meaning |
+| --- | --- |
+| Table | A named set of rows, such as `notes`. |
+| Row | One record, found by its key. A row holds named fields with JSON values. |
+| Key | The id you give a row, such as `"n1"`. It is your choice. |
+| Replica | One copy of the database: one browser profile on one device. |
+| Sync server | The server that stores every replica's changes and hands them to the others. |
+| Tenant | One user's copy of one named database on the server. Users never see each other's data. |
+
+### What it is good at
+
+syncdb fits apps where one person keeps their own data on several
+devices: a training log, a habit tracker, a notes app. Golf and streaks
+on maxhill.me run on it.
+
+It is not a shared database. Two users cannot see or edit the same rows,
+and the server does not run queries for you. All reading happens on the
+device.

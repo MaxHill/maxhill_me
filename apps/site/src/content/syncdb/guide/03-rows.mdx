@@ -1,0 +1,78 @@
+---
+title: Write and read rows
+---
+
+Get a table handle and use it for every row operation. Each write
+commits on the device before the promise resolves. It does not wait for
+the network.
+
+```ts
+const clubs = db.table("clubs");
+
+await clubs.setRow("driver", { name: "Driver", loft: 10.5 });
+
+const club = await clubs.get("driver");
+// { _key: "driver", name: "Driver", loft: 10.5 }
+```
+
+### Keys
+
+A row key is a string you choose. Use an id that is unique across all
+devices, such as `crypto.randomUUID()`, for rows the user creates. Use a
+fixed key, such as `"settings"`, for a row there is only one of.
+
+Every row you read has a `_key` field that holds its key. Do not write
+`_key` yourself. If a row you write holds `_key`, it must equal the key
+argument, or the write throws.
+
+### `setRow` merges into the row
+
+`setRow` sets the fields you pass and keeps the fields you leave out. It
+does not replace the row.
+
+```ts
+await clubs.setRow("driver", { name: "Driver", loft: 10.5 });
+await clubs.setRow("driver", { loft: 9 });
+
+await clubs.get("driver");
+// { _key: "driver", name: "Driver", loft: 9 }
+```
+
+To clear a field, set it to `null`. To remove the whole row, delete it.
+
+### Change one field
+
+`setField` changes one field and leaves the rest alone:
+
+```ts
+await clubs.setField("driver", "loft", 9.5);
+```
+
+Prefer small writes. When two devices edit the same row, syncdb merges
+field by field, so a write that touches only the field the user changed
+cannot overwrite a field changed on another device.
+
+### Delete a row
+
+```ts
+await clubs.deleteRow("driver");
+await clubs.get("driver"); // undefined
+```
+
+A delete removes the fields this device has seen. If another device
+edits the row at the same time, its new fields survive the delete, and
+the row comes back with only those fields. [How edits merge](#merging)
+explains why. A decoder can hide such partial rows.
+
+### Values must be JSON
+
+Field values must be strings, finite numbers, booleans, `null`, arrays,
+or plain objects. `undefined`, `Date`, `Map`, and class instances throw.
+Store dates as ISO strings, which also sort correctly in an index.
+
+### One write, one transaction
+
+Each `setRow`, `setField`, and `deleteRow` is its own transaction. If it
+throws, nothing changed. There is no transaction that spans several
+writes, so design rows so that each write leaves the data in a valid
+state on its own.

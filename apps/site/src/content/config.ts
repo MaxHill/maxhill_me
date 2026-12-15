@@ -11,6 +11,15 @@ const documentation = defineCollection({
   }),
 });
 
+/** syncdb docs. Files in `guide/` and `internals/` become the two parts of /syncdb/docs. */
+const syncdb = defineCollection({
+  type: "content",
+  schema: z.object({
+    title: z.string(),
+  }),
+});
+
 export const collections = {
   documentation,
+  syncdb,
 };

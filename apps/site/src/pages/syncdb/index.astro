@@ -1,0 +1,360 @@
+---
+import PageLayout from "../../components/layouts/PageLayout.astro";
+import { Code } from "astro:components";
+
+const example = `import { newDatabase, desc } from "@maxhill/syncdb";
+
+const db = await newDatabase("notes")
+  .addTable("notes", { byUpdatedAt: ["updatedAt"] })
+  .withSyncRemote("https://sync.example.com/v3/sync")
+  .build()
+  .open();
+
+const notes = db.table("notes");
+
+// Commits on the device. No network needed.
+await notes.setRow(crypto.randomUUID(), {
+  title: "Buy milk",
+  updatedAt: new Date().toISOString(),
+});
+
+// Redraw when another device's edits arrive.
+notes.subscribe(redraw, "remote");
+
+for await (const note of notes.index("byUpdatedAt").query(desc)) {
+  console.log(note.title);
+}
+
+// Send this device's changes, pull the others'.
+await db.sync();`;
+
+const flow = [
+  { name: "Your app", note: "setRow, query" },
+  { name: "Device", note: "IndexedDB, instant" },
+  { name: "Outbox", note: "waits for the server" },
+  { name: "Sync server", note: "one log per user" },
+  { name: "Other devices", note: "merge field by field" },
+];
+
+const features = [
+  {
+    title: "Writes never wait for the network",
+    text:
+      "Every write commits to IndexedDB on the device before the promise " +
+      "resolves. The app stays fast on a train, in a basement, or in airplane" +
+      " mode.",
+    link: "/syncdb/docs#rows",
+  },
+  {
+    title: "Edits merge field by field",
+    text:
+      "Rename a club on your laptop and change its loft on your phone. After " +
+      "sync, both devices show both changes, with no conflict screen and no " +
+      "lost edit.",
+    link: "/syncdb/docs#merging",
+  },
+  {
+    title: "Changes cannot get lost in transit",
+    text:
+      "Each change waits in an outbox until the server confirms it. A dropped" +
+      " connection means a retry, never a gap or a duplicate.",
+    link: "/syncdb/docs#sync-protocol",
+  },
+  {
+    title: "Every open tab stays current",
+    text:
+      "Tabs share one copy of the data. A write in one tab sends a change " +
+      "event to all of them.",
+    link: "/syncdb/docs#changes",
+  },
+  {
+    title: "Typed rows, indexes, and relations",
+    text:
+      "Query index ranges in either direction, decode rows into your own " +
+      "types, and read a row with its related rows in one call.",
+    link: "/syncdb/docs#queries",
+  },
+];
+---
+
+<PageLayout title="syncdb" bodyClass="syncdb-landing">
+  <main>
+    <m-bg-pattern class="hero" pattern="grid" data-size="6">
+      <m-fit-text font-display>syncdb</m-fit-text>
+    </m-bg-pattern>
+
+    <section class="intro">
+      <p class="lead">
+        A local-first database for web apps. Every write lands on the device
+        at once and works offline. When the network is back, syncdb syncs it
+        to the user's other devices and merges edits field by field.
+      </p>
+      <div class="actions">
+        <a class="button" href="/syncdb/docs">Read the guide</a>
+        <a href="/syncdb/docs#storage">How it works</a>
+      </div>
+    </section>
+
+    <section class="flow" aria-labelledby="flow-title">
+      <h2 id="flow-title" class="label">$ syncdb --path</h2>
+      <ol>
+        {
+          flow.map((step) => (
+            <li>
+              <strong>{step.name}</strong>
+              <span>{step.note}</span>
+            </li>
+          ))
+        }
+      </ol>
+    </section>
+
+    <section class="features" aria-labelledby="features-title">
+      <h2 id="features-title" class="label">$ syncdb --help</h2>
+      <ul>
+        {
+          features.map((feature) => (
+            <li>
+              <h3><a href={feature.link}>{feature.title}</a></h3>
+              <p>{feature.text}</p>
+            </li>
+          ))
+        }
+      </ul>
+    </section>
+
+    <section class="example" aria-labelledby="example-title">
+      <h2 id="example-title" class="label">$ cat notes.ts</h2>
+      <Code code={example} lang="ts" />
+    </section>
+
+    <section class="in-use" aria-labelledby="in-use-title">
+      <h2 id="in-use-title" class="label">$ syncdb --in-use</h2>
+      <ul>
+        <li>
+          <a href="https://golf.maxhill.me">golf.maxhill.me</a>
+          <span>Rounds, scorecards, and practice games, kept on every device you play from.</span>
+        </li>
+        <li>
+          <a href="https://streaks.maxhill.me">streaks.maxhill.me</a>
+          <span>A habit tracker. Check in on your phone, see the streak on your laptop.</span>
+        </li>
+      </ul>
+      <p class="note">
+        syncdb is built for the apps on maxhill.me and is not published as a
+        package.
+      </p>
+    </section>
+  </main>
+</PageLayout>
+
+<style>
+  :global(body.syncdb-landing) {
+    padding-top: var(--menu-height);
+  }
+
+  main {
+    display: grid;
+    padding-block-end: var(--size-fluid-5);
+    /* Content sits in a 72rem column; hairlines still run edge to edge. */
+    --_inline: max(var(--body-margin), (100% - 72rem) / 2);
+  }
+
+  main > section {
+    display: grid;
+    gap: var(--size-3);
+    padding: var(--size-fluid-3) var(--_inline);
+    border-block-end: var(--border);
+  }
+
+  .hero {
+    display: grid;
+    padding: var(--size-fluid-3) var(--_inline);
+    border-block-end: var(--border);
+
+    m-fit-text {
+      width: 100%;
+    }
+  }
+
+  .label {
+    margin: 0;
+    font: var(--p2);
+    font-family: var(--ff-display);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--color-text-softer);
+  }
+
+  .lead {
+    margin: 0;
+    font-size: var(--font-size-4);
+    line-height: 1.5;
+    max-width: 48ch;
+  }
+
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--size-4);
+
+    .button {
+      text-decoration: none;
+      padding-inline: var(--size-3);
+    }
+  }
+
+  /* The path a write takes, as a row of cells split by hairlines */
+  .flow ol {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    border: var(--border);
+    counter-reset: step;
+
+    @media (width <= 900px) {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  .flow li {
+    position: relative;
+    display: grid;
+    gap: var(--size-1);
+    padding: var(--size-3);
+    counter-increment: step;
+
+    &::before {
+      content: "0" counter(step);
+      font: var(--p2);
+      font-family: var(--ff-display);
+      color: var(--color-text-softer);
+    }
+
+    & + li {
+      border-inline-start: var(--border);
+
+      @media (width <= 900px) {
+        border-inline-start: 0;
+        border-block-start: var(--border);
+      }
+    }
+
+    /* An arrow on the hairline between two cells */
+    & + li::after {
+      content: "▶";
+      position: absolute;
+      inset-block-start: 50%;
+      inset-inline-start: 0;
+      translate: -50% -50%;
+      padding-block: var(--size-1);
+      background: var(--color-background);
+      color: var(--color-primary-text-colorful);
+      font-size: var(--font-size-0);
+
+      @media (width <= 900px) {
+        content: "▼";
+        inset-block-start: 0;
+        inset-inline-start: var(--size-3);
+        translate: 0 -50%;
+        padding-block: 0;
+        padding-inline: var(--size-1);
+      }
+    }
+
+    strong {
+      font-family: var(--ff-display);
+      font-weight: normal;
+    }
+
+    span {
+      font: var(--p2);
+      color: var(--color-text-softer);
+    }
+  }
+
+  .features ul,
+  .in-use ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  .features li {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    gap: var(--size-1) var(--size-fluid-3);
+    padding-block: var(--size-3);
+    border-block-start: var(--border);
+
+    &:last-child {
+      border-block-end: var(--border);
+    }
+
+    @media (width <= 900px) {
+      grid-template-columns: 1fr;
+    }
+
+    h3 {
+      margin: 0;
+      font: var(--p);
+      font-weight: var(--font-weight-medium);
+
+      a {
+        color: var(--color-text);
+        text-decoration: none;
+
+        &:hover {
+          color: var(--color-text-link);
+          text-decoration: underline;
+        }
+      }
+    }
+
+    p {
+      margin: 0;
+      color: var(--color-text-softer);
+    }
+  }
+
+  .example :global(pre) {
+    margin: 0;
+    padding: var(--size-fluid-2);
+    border: var(--border);
+    overflow-x: auto;
+    font: var(--p2);
+  }
+
+  .in-use li {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    gap: var(--size-1) var(--size-fluid-3);
+    padding-block: var(--size-3);
+    border-block-start: var(--border);
+
+    &:last-child {
+      border-block-end: var(--border);
+    }
+
+    @media (width <= 900px) {
+      grid-template-columns: 1fr;
+    }
+
+    span {
+      color: var(--color-text-softer);
+    }
+  }
+
+  .note {
+    margin: 0;
+    font: var(--p2);
+    color: var(--color-text-softer);
+  }
+
+  main > .in-use {
+    border-block-end: 0;
+  }
+</style>

@@ -1,0 +1,78 @@
+---
+title: Query tables and indexes
+---
+
+`query()` returns the rows of a table one at a time, in key order. Read
+them with `for await`:
+
+```ts
+for await (const club of clubs.query()) {
+  console.log(club.name);
+}
+```
+
+### Pick a range of keys
+
+Pass a condition to read part of the table, and a direction to choose
+the order. Both are optional.
+
+```ts
+import { exact, above, below, between, asc, desc } from "@maxhill/syncdb";
+
+clubs.query(exact("driver"));         // one key
+clubs.query(above("m"));              // "m" and after
+clubs.query(below("m", { inclusive: false })); // before "m"
+clubs.query(between("a", "f"));       // "a" to "f"
+clubs.query(desc);                    // whole table, last key first
+clubs.query(between("a", "f"), desc); // a range, last key first
+```
+
+`above`, `below`, and `between` include their bounds by default. Pass
+`{ inclusive: false }` to `above` or `below` to leave the bound out. For
+`between`, pass both `inclusiveLower` and `inclusiveUpper`.
+The default direction is `asc`.
+
+### Query an index
+
+An index sorts the rows of a table by a field. Declare it in `addTable`,
+then query it with the same conditions:
+
+```ts
+const db = await newDatabase("golf")
+  .addTable("rounds", { byStartedAt: ["startedAt"] })
+  .addTable("holes", { byRoundId: ["roundId"] })
+  .build()
+  .open();
+
+// Newest round first
+for await (const round of db.table("rounds").index("byStartedAt").query(desc)) {
+  console.log(round.startedAt);
+}
+
+// Rounds started in March 2026
+const march = between("2026-03-01", "2026-04-01", {
+  inclusiveLower: true,
+  inclusiveUpper: false,
+});
+for await (const round of db.table("rounds").index("byStartedAt").query(march)) {
+  console.log(round._key);
+}
+
+// Every hole of one round
+for await (const hole of db.table("holes").index("byRoundId").query(exact("round-1"))) {
+  console.log(hole.holeNumber);
+}
+```
+
+Rows without the indexed field, or with a value that cannot be a key,
+such as `null` or a boolean, do not show up in that index. syncdb updates
+every index on each write, local or synced.
+
+Give an index one field. You can declare an index on several fields,
+but the query helpers cannot match one yet.
+
+### What a query cannot do
+
+A query reads one key range of one table or index. There is no filter
+on other fields, no join, and no count. Read the range, then filter in
+your code. For related rows, use relations.

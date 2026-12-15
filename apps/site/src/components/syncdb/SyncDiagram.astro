@@ -1,0 +1,142 @@
+---
+/** One sync() round trip between a device and the server, step by step. */
+const steps = [
+  {
+    side: "device",
+    text:
+      "Reads the outbox: changes 4 to 6 wait for the server. Its cursor says " +
+      "it has every server change up to 120.",
+  },
+  {
+    side: "request",
+    text: "POST /v3/sync with changes 4 to 6, cursor 120, and a hash of the request.",
+  },
+  {
+    side: "server",
+    text:
+      "Checks the hash. Skips changes it already has, refuses a gap, and " +
+      "stores the rest with \u201cconfirmed up to 6\u201d in one transaction.",
+  },
+  {
+    side: "reply",
+    text:
+      "Confirmed up to 6, every change after 120 from the user\u2019s other " +
+      "devices, the new cursor 135, and a hash.",
+  },
+  {
+    side: "device",
+    text:
+      "Checks the hash, then in one transaction merges the changes, updates " +
+      "indexes, moves the cursor to 135, and removes 4 to 6 from the outbox.",
+  },
+];
+---
+
+<figure class="sync" aria-label="One sync round trip">
+  <div class="header">
+    <span>Device</span>
+    <span></span>
+    <span>Sync server</span>
+  </div>
+  <ol>
+    {
+      steps.map((step, index) => (
+        <li class={step.side}>
+          <span class="number">{index + 1}</span>
+          {step.side === "request" && <span class="arrow" aria-hidden="true">──────▶</span>}
+          {step.side === "reply" && <span class="arrow" aria-hidden="true">◀──────</span>}
+          <p>{step.text}</p>
+        </li>
+      ))
+    }
+  </ol>
+  <figcaption>
+    If the reply is lost, the next sync sends 4 to 6 again. The server
+    already has them, so it confirms them without storing them twice.
+  </figcaption>
+</figure>
+
+<style>
+  .sync {
+    margin: 0;
+    display: grid;
+    gap: var(--size-2);
+  }
+
+  .header,
+  li {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    column-gap: var(--size-2);
+  }
+
+  .header {
+    font: var(--p2);
+    font-family: var(--ff-display);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--color-text-softer);
+    padding-block-end: var(--size-1);
+    border-block-end: var(--border);
+
+    & > :last-child {
+      text-align: end;
+    }
+  }
+
+  ol {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  li {
+    padding-block: var(--size-2);
+    border-block-end: var(--border);
+    align-items: start;
+    font: var(--p2);
+  }
+
+  .number {
+    grid-row: 1;
+    grid-column: 1;
+    font-family: var(--ff-display);
+    color: var(--color-text-softer);
+  }
+
+  p {
+    margin: 0;
+    grid-row: 1;
+    padding-inline-start: 2ch;
+  }
+
+  .device p {
+    grid-column: 1 / span 2;
+  }
+
+  .server p {
+    grid-column: 2 / span 2;
+  }
+
+  .request p,
+  .reply p {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    padding-block-start: var(--size-1);
+    color: var(--color-text-softer);
+  }
+
+  .arrow {
+    grid-row: 1;
+    grid-column: 2;
+    text-align: center;
+    color: var(--color-primary-text-colorful);
+    white-space: nowrap;
+    overflow: hidden;
+  }
+
+  figcaption {
+    font: var(--p2);
+    color: var(--color-text-softer);
+  }
+</style>

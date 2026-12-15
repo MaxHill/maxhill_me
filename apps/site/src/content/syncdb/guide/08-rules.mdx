@@ -1,0 +1,71 @@
+---
+title: Rules that keep data safe
+---
+
+syncdb handles merging and retries for you. A few choices are still
+yours, and these rules keep them safe.
+
+### Keep one user's data per local database
+
+The copy on the device does not know who is signed in. If another user
+signs in on the same browser, the next sync would send the first user's
+unsynced rows to the new user. Golf and streaks guard against this with
+an owner row:
+
+```ts
+async function openForUser(userID: string | null) {
+  let db = await build();
+  const owner = (await db.table("meta").get("owner"))?.userID;
+
+  // Another user's data is on this device: start from an empty database.
+  if (userID && owner && owner !== userID) {
+    await db.close();
+    await new Promise((resolve, reject) => {
+      const request = indexedDB.deleteDatabase("streaks");
+      request.onsuccess = resolve;
+      request.onerror = () => reject(request.error);
+    });
+    db = await build();
+  }
+
+  // Data written before sign-in becomes the signed-in user's.
+  if (userID && owner !== userID) {
+    await db.table("meta").setRow("owner", { userID });
+  }
+  return db;
+}
+```
+
+Deleting the local database drops changes that never synced. Sync
+before sign-out when you can.
+
+### Never share a client id
+
+Each copy of the data has its own client id, and the server uses it to
+tell copies apart. syncdb picks a random one on first open and stores
+it with the data. Keep it that way:
+
+- Do not copy a browser's IndexedDB to another browser or device.
+- Do not restore an old IndexedDB backup over a newer one.
+- Use `withClientId(...)` only in tests and simulators.
+
+If two copies send different changes under one id, the server rejects
+the sync on purpose. A loud error is better than a silent merge bug.
+
+### Write only what changed
+
+Use `setField`, or pass only the changed fields to `setRow`. A write
+that sends every field of a form claims all of them, and on another
+device a field the user did not touch can lose a newer edit.
+
+### Use keys that cannot collide
+
+Two devices that create a row under the same key edit the same row.
+Use `crypto.randomUUID()` for rows users create. Use a fixed key only
+when every device should share the row, such as one settings row.
+
+### Treat every field as optional
+
+Old rows, rows from newer app versions, and rows that met a delete on
+another device can lack fields. Decode each field and fall back to a
+default, as [Type rows and relations](#types) shows.

@@ -1,0 +1,58 @@
+---
+title: Define a database
+---
+
+Describe the database with a builder, then open it. The builder lists
+every table and the indexes each table has.
+
+```ts
+import { newDatabase } from "@maxhill/syncdb";
+
+const db = await newDatabase("golf")
+  .addTable("clubs", {})
+  .addTable("rounds", { byStartedAt: ["startedAt"] })
+  .addTable("holes", { byRoundId: ["roundId"] })
+  .build()
+  .open();
+```
+
+The first argument of `addTable` is the table name. The second names
+the table's indexes and the fields each one sorts by. Pass `{}` for a
+table without indexes.
+
+### Name the database
+
+The name is also the name on the server, so pick it once and keep it. It
+can hold letters, digits, `_`, and `-`, and is 1 to 64 characters long.
+Each name is a separate database: `golf` and `streaks` never share rows.
+
+### Tables have no column schema
+
+You do not declare fields. A row can hold any fields with JSON values,
+and two rows in one table can hold different fields. To give rows a
+TypeScript type, add a decoder, as [Type rows and relations](#types)
+shows.
+
+### Use only declared tables
+
+`db.table("clubs")` works only for a table you passed to `addTable`. An
+unknown name throws, and so does an unknown index name.
+
+### Add an index later
+
+Add the index to the builder and ship the app. The next time the
+database opens, syncdb builds the new index from the rows already on the
+device. Tabs that still run the old version close their connection so
+the upgrade can finish, and they need a reload.
+
+### Open once, close on teardown
+
+Open the database once and share it across the app. Close it when the
+session ends, for example when the user signs out:
+
+```ts
+await db.close();
+```
+
+On the first open, syncdb gives the replica a random client id and
+stores it on the device. Each later open reuses it.

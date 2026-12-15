@@ -1,0 +1,53 @@
+---
+title: What the server does
+---
+
+The sync server is a small OCaml program with one SQLite database. It
+stores changes and hands them out. It does not run queries, and it does
+not need to know your tables in advance.
+
+### One log per user and database
+
+Each change the server accepts gets the next number in a log. There is
+one log per tenant: one user and one database name. The user comes from
+the bearer token, which the server verifies on every request, so a
+device can only read and write its own user's log.
+
+A device's cursor is a position in that log. A sync returns the changes
+after the cursor that other devices made, oldest first, up to 1,000 at a
+time.
+
+### It checks every change before storing it
+
+For each device, the server remembers the last confirmed outbox number
+and the highest stamp counter it has stored. When a request arrives, it:
+
+- skips changes it has already confirmed,
+- refuses the request if a number is missing (`CLIENT_MUTATION_GAP`),
+- refuses a change whose counter does not move past the device's last
+  one (`LOGICAL_CLOCK_REGRESSION`),
+- refuses a device that claims more than the server ever confirmed
+  (`CLIENT_MUTATION_STATE_DIVERGED`), or a cursor past the end of the
+  log (`CLIENT_STATE_OUT_OF_SYNC`).
+
+The changes and the new confirmed number are stored in one SQLite
+transaction. A refused request stores nothing, and the device keeps its
+outbox and tries again later. These per-device records stay small: two
+numbers per device, however many changes it makes.
+
+### It wakes up other devices
+
+After a sync that carried changes, the server sends an `upstreamChange`
+event to the user's other open streams on that database. The event only
+says that something changed. Devices fetch the changes with a normal
+sync, so there is one way changes travel, with one set of checks.
+
+A user can have up to 10 open streams per database. The server keeps
+one per client id, so a reconnect replaces the old stream.
+
+### It compacts busy rows
+
+When a row's history grows past a set number of changes or bytes, the
+server folds it into a checkpoint, as [How edits merge](#merging)
+describes. Devices that sync later get the checkpoint instead of the
+whole history.

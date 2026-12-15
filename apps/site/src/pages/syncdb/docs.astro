@@ -1,0 +1,270 @@
+---
+import PageLayout from "../../components/layouts/PageLayout.astro";
+import { getCollection } from "astro:content";
+
+const parts = [
+  { folder: "guide", title: "Usage guide" },
+  { folder: "internals", title: "Under the hood" },
+];
+
+const entries = (await getCollection("syncdb")).sort((a, b) => a.id.localeCompare(b.id));
+
+// "guide/03-rows.mdx" becomes the anchor "rows".
+const chapters = await Promise.all(
+  entries.map(async (entry) => ({
+    part: entry.slug.split("/")[0],
+    anchor: entry.slug.split("/").pop()!.replace(/^\d+-/, ""),
+    title: entry.data.title,
+    Content: (await entry.render()).Content,
+  })),
+);
+---
+
+<PageLayout title="syncdb docs" bodyClass="syncdb-docs">
+  <div class="docs">
+    <nav id="syncdb-contents" class="contents" popover="auto" aria-label="syncdb docs">
+      <a class="home" href="/syncdb">syncdb</a>
+      {
+        parts.map((part) => (
+          <>
+            <span class="part">{part.title}</span>
+            {chapters
+              .filter((chapter) => chapter.part === part.folder)
+              .map((chapter) => (
+                <a class="chapter" href={`#${chapter.anchor}`}>
+                  {chapter.title}
+                </a>
+              ))}
+          </>
+        ))
+      }
+    </nav>
+
+    <main>
+      {
+        parts.map((part) => (
+          <>
+            <p class="part-title">{part.title}</p>
+            {chapters
+              .filter((chapter) => chapter.part === part.folder)
+              .map(({ anchor, title, Content }) => (
+                <article id={anchor} class="typesetting">
+                  <h2 class="h1">{title}</h2>
+                  <Content />
+                </article>
+              ))}
+          </>
+        ))
+      }
+    </main>
+  </div>
+
+  <button class="contents-toggle button" popovertarget="syncdb-contents">Contents</button>
+</PageLayout>
+
+<script>
+  // Mark the chapter being read in the contents list.
+  function init() {
+    const links = [...document.querySelectorAll<HTMLAnchorElement>(".syncdb-docs .chapter")];
+    if (links.length === 0) {
+      return;
+    }
+    const contents = document.getElementById("syncdb-contents");
+    const observer = new IntersectionObserver(
+      (records) => {
+        for (const record of records) {
+          if (!record.isIntersecting) {
+            continue;
+          }
+          for (const link of links) {
+            const current = link.hash === `#${record.target.id}`;
+            link.toggleAttribute("aria-current", current);
+          }
+        }
+      },
+      // A chapter counts as current while it crosses a line near the top.
+      { rootMargin: "-20% 0px -75% 0px" },
+    );
+    for (const link of links) {
+      const chapter = document.getElementById(link.hash.slice(1));
+      if (chapter) {
+        observer.observe(chapter);
+      }
+      // On narrow screens the list is a popover; close it after a pick.
+      link.addEventListener("click", () => contents?.hidePopover?.());
+    }
+    document.addEventListener("astro:before-swap", () => observer.disconnect(), { once: true });
+  }
+
+  document.addEventListener("astro:page-load", init);
+</script>
+
+<style>
+  :global(body.syncdb-docs) {
+    padding-top: var(--menu-height);
+  }
+
+  .docs {
+    display: grid;
+    grid-template-columns: var(--size-fluid-9) minmax(0, 1fr);
+
+    @media (width <= 900px) {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  /* Contents: a sticky column on wide screens, a popover on narrow ones */
+  .contents {
+    font-family: var(--ff-display);
+    flex-direction: column;
+    background: var(--color-background);
+
+    @media (width > 900px) {
+      display: flex;
+      position: sticky;
+      inset: var(--menu-height) auto auto;
+      height: calc(100dvh - var(--menu-height));
+      overflow-y: auto;
+      margin: 0;
+      padding: var(--size-2) 0;
+      border: 0;
+      border-inline-end: var(--border);
+      width: auto;
+      color: inherit;
+    }
+
+    @media (width <= 900px) {
+      inset: auto var(--size-2) var(--size-10) auto;
+      width: min(20rem, 100vw - var(--size-4));
+      max-height: 70dvh;
+      overflow-y: auto;
+      padding: var(--size-2) 0;
+      border: var(--border);
+      color: inherit;
+
+      &:popover-open {
+        display: flex;
+      }
+    }
+
+    a {
+      padding: var(--size-2) var(--size-fluid-1);
+      text-decoration: none;
+      color: var(--color-text);
+
+      &:hover {
+        background: var(--color-surface);
+      }
+    }
+
+    .home {
+      font: var(--h2);
+      font-family: var(--ff-display);
+    }
+
+    .chapter[aria-current] {
+      background: var(--color-surface);
+
+      &::before {
+        content: "> ";
+        color: var(--color-text-link);
+      }
+    }
+  }
+
+  .part,
+  .part-title {
+    font-size: var(--font-size-0);
+    font-family: var(--ff-display);
+    color: var(--color-text-softer);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+  }
+
+  .part {
+    padding: var(--size-4) var(--size-fluid-1) var(--size-1);
+  }
+
+  main {
+    padding-inline: var(--body-margin);
+    padding-block-end: 50dvh;
+  }
+
+  .part-title {
+    max-width: 48rem;
+    margin: var(--size-fluid-4) auto 0;
+    padding-block-end: var(--size-1);
+    border-block-end: var(--border);
+  }
+
+  article {
+    max-width: 48rem;
+    margin-inline: auto;
+    padding-block: var(--size-fluid-3);
+    scroll-margin-top: var(--menu-height);
+
+    & + article {
+      border-block-start: var(--border);
+    }
+  }
+
+  article > :global(h3) {
+    font: var(--h2);
+    margin-block-start: var(--size-4);
+    scroll-margin-top: calc(var(--menu-height) + var(--size-3));
+  }
+
+  article :global(pre) {
+    overflow-x: auto;
+    font: var(--p2);
+  }
+
+  article :global(table) {
+    border-collapse: collapse;
+    font: var(--p2);
+  }
+
+  article :global(th),
+  article :global(td) {
+    text-align: start;
+    vertical-align: top;
+    padding: var(--size-2) var(--size-3) var(--size-2) 0;
+    border-block-end: var(--border);
+  }
+
+  article :global(th) {
+    font-family: var(--ff-display);
+    font-weight: normal;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--color-text-softer);
+  }
+
+  /* Names such as `clientState` in a table cell stay whole. */
+  article :global(td code) {
+    white-space: nowrap;
+    word-break: normal;
+  }
+
+  article > :global(ul),
+  article > :global(ol) {
+    margin: 0;
+    padding-inline-start: 3ch;
+    display: grid;
+    gap: var(--size-1);
+  }
+
+  article > :global(p) {
+    margin: 0;
+  }
+
+  .contents-toggle {
+    position: fixed;
+    inset: auto var(--size-2) var(--size-7) auto;
+    z-index: var(--layer-2);
+
+    @media (width > 900px) {
+      display: none;
+    }
+  }
+</style>

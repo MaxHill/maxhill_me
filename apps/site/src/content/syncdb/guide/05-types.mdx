@@ -1,0 +1,95 @@
+---
+title: Type rows and relations
+---
+
+Rows come back as plain objects until you give a table a decoder. A
+decoder takes a stored row and returns your type, or `undefined` to hide
+the row. Every read runs through it: `get`, `query`, and index queries.
+
+```ts
+import { newDatabase, type RawRow } from "@maxhill/syncdb";
+
+type Habit = { _key: string; name: string; timesPerWeek: number };
+
+function decodeHabit({ _key, name, timesPerWeek }: RawRow): Habit | undefined {
+  if (typeof name !== "string") {
+    return undefined;
+  }
+  return {
+    _key,
+    name,
+    timesPerWeek: typeof timesPerWeek === "number" ? timesPerWeek : 1,
+  };
+}
+
+const db = await newDatabase("streaks")
+  .addTable("habits", {}, { decode: decodeHabit })
+  .build()
+  .open();
+
+const habit = await db.table("habits").get("run"); // Habit | undefined
+```
+
+Writes follow the same type. `setRow` takes the fields of the type, and
+`setField` takes only a field name the type has, with a value of its
+type.
+
+### Check fields instead of casting
+
+The data on the device can be older or newer than your code. A row may
+come from a version of the app that had other fields, or a delete on one
+device may meet an edit on another and leave a row with only the edited
+fields. Check each field in the decoder:
+
+- Hide the row only when it lacks a field the app cannot work without.
+- Fill in a default for every other field, so older rows stay visible.
+
+### Relations
+
+`addRelation` says that a field holds the key of a row in another
+table. The child table needs an index on exactly that field.
+
+```ts
+const db = await newDatabase("streaks")
+  .addTable("habits", {}, { decode: decodeHabit })
+  .addTable("checkins", { byHabitId: ["habitId"] }, { decode: decodeCheckin })
+  .addRelation({
+    child: "checkins",
+    field: "habitId",
+    as: "habit",        // checkin.habit
+    parent: "habits",
+    inverse: "checkins", // habit.checkins
+  })
+  .build()
+  .open();
+```
+
+`include` adds related rows to what a read returns. The `inverse` side is
+a list, and the `as` side is one row or `undefined`.
+
+```ts
+const habit = await db.table("habits").include("checkins").get("run");
+habit?.checkins; // Checkin[]
+
+for await (const checkin of db.table("checkins").include("habit").query()) {
+  checkin.habit?.name; // string | undefined
+}
+```
+
+Each included relation costs one more read per row. Related rows come
+back in index order, so sort them yourself when order matters.
+
+Relations are read only. Writing a field that has a relation's name
+throws, so a copy of related rows never ends up stored in a row.
+
+### Name the database type
+
+Let TypeScript infer the type from the builder:
+
+```ts
+function schema() {
+  return newDatabase("streaks").addTable("habits", {}, { decode: decodeHabit });
+}
+
+type DB = ReturnType<ReturnType<typeof schema>["build"]>;
+```

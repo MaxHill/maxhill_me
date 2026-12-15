@@ -1,0 +1,50 @@
+---
+title: What happens on a sync
+---
+
+import SyncDiagram from "../../../components/syncdb/SyncDiagram.astro";
+
+A sync is one request and one reply. The device sends what the server
+has not confirmed yet, and the server answers with what the device has
+not seen yet.
+
+<SyncDiagram />
+
+### Two kinds of progress
+
+A device tracks two things, and they move on their own:
+
+| Progress | Question it answers |
+| --- | --- |
+| Confirmed outbox number | Which of my changes does the server have? |
+| Server cursor | Which changes from the server do I have? |
+
+The server confirms a run of changes from the start, such as 1 to 6,
+never 1 to 3 and 5. The device then removes exactly those from the
+outbox. A change leaves the outbox only after the server has stored it.
+
+### Lost replies are harmless
+
+The network can drop a reply after the server has stored the changes.
+The device then still has them in its outbox and sends them again. The
+server sees numbers it has already confirmed, skips them, and confirms
+them again. No change is stored twice, and none is lost.
+
+### Replies are checked before use
+
+Every request and reply carries a SHA-256 hash of its contents. The
+server refuses a request whose hash does not match. The device drops a
+reply whose hash does not match, without applying any of it.
+
+The device also checks that the reply answers its own request: the same
+client id, a reply that starts at the cursor it sent, and a confirmed
+number that has not gone backwards. If another sync has already moved
+the cursor, for example in a second tab, the device ignores the changes
+in the older reply and still removes the confirmed changes from its
+outbox.
+
+### Errors keep the outbox
+
+When a sync fails, for any reason, the outbox stays as it was. Changes
+are never removed because of an error, only because the server confirmed
+them.

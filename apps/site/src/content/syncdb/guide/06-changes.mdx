@@ -1,0 +1,51 @@
+---
+title: Update the UI on changes
+---
+
+Subscribe to hear when rows change, then read again and redraw.
+
+```ts
+const stop = db.table("clubs").subscribe((event) => {
+  // event.table === "clubs"
+  // event.source === "local" or "remote"
+  void redrawClubList();
+});
+
+// When the view goes away
+stop();
+```
+
+Subscribe on `db` to hear about every table:
+
+```ts
+db.subscribe((event) => console.log(event.table, event.source));
+```
+
+### Local and remote changes
+
+Each event says where the change came from. Pass a filter as the second
+argument to hear only one kind.
+
+| Filter | You hear |
+| --- | --- |
+| `"all"` (default) | Every change. |
+| `"local"` | `setRow`, `setField`, and `deleteRow` on this device, in any tab. |
+| `"remote"` | Rows that `sync()` pulled in from the user's other devices. |
+
+```ts
+db.subscribe(scheduleSync, "local");
+db.table("clubs").subscribe(redrawClubList, "remote");
+```
+
+### Events tell you what changed, not how
+
+An event names a table. It does not carry the rows. Read what the view
+needs again after an event. One sync that changes many rows in a table
+sends one event for that table.
+
+### Every tab hears every change
+
+Tabs that open the same database share one copy of it on the device. A
+write in one tab sends an event to every tab, the writing tab included.
+Events arrive in a later task, not during the write, so a handler never
+runs in the middle of your own `await`.

@@ -1,0 +1,63 @@
+---
+title: How edits merge
+---
+
+import MergeDiagram from "../../../components/syncdb/MergeDiagram.astro";
+
+Devices edit their own copies while apart, so two copies can disagree.
+syncdb merges them with fixed rules that every device applies the same
+way. Whatever order changes arrive in, every device ends with the same
+rows, and no device has to ask the server who won.
+
+### Every write gets a stamp
+
+A stamp is a pair: a counter and the client id of the device that wrote.
+Each device has its own counter, its logical clock. A local write moves
+the counter up by one. A sync moves it up to the highest counter in the
+changes it pulled in. So a write made after a device has seen another
+write always gets a higher stamp than that write.
+
+Stamps sort by counter first. When two counters are equal, the client
+id decides, so two stamps never tie.
+
+### Each field keeps its highest stamp
+
+A row merges field by field. When two devices change different fields,
+both changes survive. When they change the same field, the write with
+the higher stamp wins on every device.
+
+<MergeDiagram />
+
+"Last write wins" here means last by stamp, not by wall clock. A device
+that was offline makes writes with the counter it had. If another device
+wrote that field more times in the meantime, the other device's earlier
+edit can win. Clocks on the devices play no part, so a phone with the
+wrong time cannot win every conflict.
+
+### A delete removes what it has seen
+
+A delete records the highest counter it has seen from each device. On
+every device, the delete removes each field write at or below those
+counters, including such writes that arrive after the delete.
+
+A write the deleting device never saw survives. If you delete a row on
+your phone while your laptop edits its name, the row comes back after
+sync holding only the new name. syncdb never drops an edit the deleting
+device did not know about. Your decoder decides whether such a partial
+row should show up.
+
+### Losing writes wait for deletes
+
+When two devices write one field, the losing value is not thrown away at
+once. syncdb keeps the latest losing value from each device next to the
+winner. If a later delete covers the winner but not a losing write, that
+write becomes the field's value. Without this, a delete could remove a
+write it had never seen.
+
+### Rows can be compacted
+
+A row edited many times builds up a long history on the server. The
+server can fold that history into one checkpoint: the row's merge state,
+with the original stamps of every field. A device applies a checkpoint
+like any other change and then forgets the history it covers. The merge
+result is the same either way.

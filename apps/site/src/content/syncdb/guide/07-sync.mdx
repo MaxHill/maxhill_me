@@ -1,0 +1,135 @@
+---
+title: Sync with the server
+---
+
+Give the builder the sync server's URL and a way to sign requests. Then
+call `sync()` whenever you want this device and the server to catch up.
+
+```ts
+const db = await newDatabase("notes")
+  .addTable("notes", {})
+  .withSyncRemote("https://sync.example.com/v3/sync")
+  .withSyncHeaders(async () => {
+    const token = await auth.getToken();
+    return token ? { Authorization: `Bearer ${token}` } : {};
+  })
+  .withOnUnauthorized(async () => {
+    // Return true to retry the request once, for example after a refresh.
+    return (await auth.refreshToken()) !== null;
+  })
+  .build()
+  .open();
+
+await db.sync();
+```
+
+One `sync()` call does both directions. It sends every change this
+device made since the last sync, and it pulls in changes the server got
+from the user's other devices. Rows pulled in fire `"remote"` change
+events.
+
+One reply carries at most 1,000 changes. A device that was away for a
+long time catches up over a few syncs, so keep syncing on a schedule
+instead of once.
+
+### Who the data belongs to
+
+The server stores data per user and per database name. The user comes
+from the token in the headers, so the same app signed in as two users
+syncs two separate sets of rows. Without a valid token, the server
+refuses the request and `sync()` throws.
+
+### When to call `sync()`
+
+Writes never wait for sync, so sync only decides how soon other devices
+see a change. A good default:
+
+- once when the app starts,
+- about a second after the last local write,
+- when the tab becomes visible again or the browser comes back online,
+- on a timer, such as once a minute, as a safety net.
+
+```ts
+function startSync(db: DB): () => void {
+  let running = false;
+  let again = false;
+  let timeout: number | undefined;
+
+  // Run one sync at a time. A request during a sync runs one more after it.
+  const sync = async () => {
+    if (running) {
+      again = true;
+      return;
+    }
+    running = true;
+    try {
+      do {
+        again = false;
+        await db.sync().catch((error) => console.warn("Sync failed", error));
+      } while (again);
+    } finally {
+      running = false;
+    }
+  };
+
+  const syncSoon = () => {
+    clearTimeout(timeout);
+    timeout = window.setTimeout(sync, 1_000);
+  };
+  const syncIfVisible = () => {
+    if (document.visibilityState === "visible") void sync();
+  };
+
+  const stopLocal = db.subscribe(syncSoon, "local");
+  const interval = window.setInterval(sync, 60_000);
+  document.addEventListener("visibilitychange", syncIfVisible);
+  window.addEventListener("online", sync);
+  void sync();
+
+  return () => {
+    stopLocal();
+    clearTimeout(timeout);
+    clearInterval(interval);
+    document.removeEventListener("visibilitychange", syncIfVisible);
+    window.removeEventListener("online", sync);
+  };
+}
+```
+
+### When sync fails
+
+`sync()` throws when the network is down, the token is refused, or the
+server rejects the request. Nothing is lost: the changes stay queued on
+the device and go out with the next successful sync. Log the error and
+try again later. You do not need to undo or replay anything.
+
+When the server rejects a request, the error's `name` is the server's
+error code, such as `CLIENT_MUTATION_GAP`. A reply that fails its
+integrity check throws a `SyncResponseIntegrityError`, and syncdb
+applies none of it.
+
+### Hear about changes right away
+
+A timer means other devices can take up to a minute to see a change.
+For faster updates, the server offers a stream of wake-ups:
+
+```
+GET /subscribe/<dbName>?clientId=<db.clientId>
+Authorization: Bearer <token>
+```
+
+It is a Server-Sent Events stream. Each `upstreamChange` event means
+that another device synced changes, so call `sync()`. The event carries
+no data; the rows still come through `sync()`. The server does not
+replay missed events, so also sync each time the stream opens.
+
+`EventSource` cannot send an `Authorization` header, so read the stream
+with `fetch`. syncdb does not open this stream for you yet. If several
+tabs are open, let one of them hold the stream, for example with
+`navigator.locks`, because the server keeps one stream per client id.
+
+### Several tabs
+
+Every tab shares one copy of the data and one client id. When two tabs
+sync the same changes, the server applies them once and the extra reply
+is ignored, so it is safe, only wasteful.

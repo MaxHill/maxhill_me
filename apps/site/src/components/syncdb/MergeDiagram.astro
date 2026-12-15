@@ -1,0 +1,121 @@
+---
+/**
+ * Two devices edit the same row while apart. Shows each field's stamp and
+ * the row every device ends up with after sync.
+ */
+---
+
+<figure class="merge" aria-label="Two devices edit one row and both edits survive">
+  <div class="lanes">
+    <section>
+      <h4>Phone</h4>
+      <p class="action">setField("loft", 9)</p>
+      <dl>
+        <dt>name</dt><dd>"Driver"</dd><dd class="stamp">3·laptop</dd>
+        <dt>loft</dt><dd class="changed">9</dd><dd class="stamp">7·phone</dd>
+      </dl>
+    </section>
+    <section>
+      <h4>Laptop</h4>
+      <p class="action">setField("name", "Bertha")</p>
+      <dl>
+        <dt>name</dt><dd class="changed">"Bertha"</dd><dd class="stamp">5·laptop</dd>
+        <dt>loft</dt><dd>10.5</dd><dd class="stamp">3·laptop</dd>
+      </dl>
+    </section>
+    <section class="result">
+      <h4>Both, after sync</h4>
+      <p class="action">each field keeps its highest stamp</p>
+      <dl>
+        <dt>name</dt><dd>"Bertha"</dd><dd class="stamp">5·laptop</dd>
+        <dt>loft</dt><dd>9</dd><dd class="stamp">7·phone</dd>
+      </dl>
+    </section>
+  </div>
+  <figcaption>
+    A stamp is a counter and a client id. Both devices started from the
+    same row, stamped <code>3·laptop</code>.
+  </figcaption>
+</figure>
+
+<style>
+  .merge {
+    margin: 0;
+    display: grid;
+    gap: var(--size-2);
+  }
+
+  .lanes {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+    border: var(--border);
+  }
+
+  section {
+    padding: var(--size-2) var(--size-3);
+    display: grid;
+    align-content: start;
+    gap: var(--size-2);
+
+    & + section {
+      border-inline-start: var(--border);
+    }
+
+    @container (width < 46rem) {
+      & + section {
+        border-inline-start: 0;
+        border-block-start: var(--border);
+      }
+    }
+  }
+
+  .result {
+    background: var(--color-surface);
+  }
+
+  h4 {
+    margin: 0;
+    font: var(--p2);
+    font-family: var(--ff-display);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--color-text-softer);
+  }
+
+  .action {
+    margin: 0;
+    font: var(--p2);
+    color: var(--color-text-softer);
+  }
+
+  dl {
+    margin: 0;
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    column-gap: var(--size-2);
+    row-gap: var(--size-1);
+  }
+
+  dt {
+    color: var(--color-text-softer);
+  }
+
+  dd {
+    margin: 0;
+  }
+
+  .stamp {
+    font: var(--p2);
+    color: var(--color-text-softer);
+    align-self: center;
+  }
+
+  .changed {
+    color: var(--color-primary-text-colorful);
+  }
+
+  figcaption {
+    font: var(--p2);
+    color: var(--color-text-softer);
+  }
+</style>

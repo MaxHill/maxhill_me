@@ -1,0 +1,45 @@
+---
+title: What is stored on the device
+---
+
+syncdb keeps everything in one IndexedDB database per database name.
+You never open its stores yourself, but knowing them explains how the
+rest works.
+
+| Store | What it holds |
+| --- | --- |
+| `rows` | Every row of every table, with merge state for each field: its value, the stamp of the write that set it, and the delete marker if the row was deleted. Your indexes live on this store. |
+| `operations` | Every change as it was made or received. Changes this device made wait here, in order, until the server confirms them. This part is the outbox. |
+| `clientState` | The client id, the logical clock, the outbox counters, and the cursor that says how far this device has read the server's log. |
+
+### Rows hold merge state, not only values
+
+A stored row looks roughly like this:
+
+```json
+{
+  "table_name": "clubs",
+  "row_key": "driver",
+  "fields": {
+    "name": { "value": "Driver", "dot": { "clientId": "laptop", "version": 3 } },
+    "loft": { "value": 9, "dot": { "clientId": "phone", "version": 7 } }
+  }
+}
+```
+
+A read turns it into `{ _key: "driver", name: "Driver", loft: 9 }` and
+runs your decoder on it. A row with no fields left counts as deleted and
+does not show up in reads.
+
+### Indexes are IndexedDB indexes
+
+An index on `startedAt` is an IndexedDB index on the table name and
+`fields.startedAt.value`. Queries are plain IndexedDB range scans, so
+they stay fast as tables grow. When the list of indexes changes, syncdb
+opens the database at a new version and builds the missing ones.
+
+### Nothing is migrated in place
+
+The local layout has a version. A database written in an older layout
+is refused with an error, and its data is left as it was, instead of
+being converted or wiped.

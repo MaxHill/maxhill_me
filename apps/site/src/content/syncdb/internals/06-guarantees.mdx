@@ -1,0 +1,38 @@
+---
+title: Guarantees and limits
+---
+
+### What syncdb promises
+
+- **A write that resolved is on the device.** It survives a reload, a
+  crash, and a lost network.
+- **A change leaves the device only after the server stored it.** Until
+  then it waits in the outbox, through any number of failed syncs.
+- **The server stores each change once**, however many times a device
+  sends it.
+- **Devices agree.** Once two devices have synced the same changes, they
+  hold the same rows, in whatever order the changes arrived.
+- **A bad reply changes nothing.** A reply that fails its hash or does
+  not match the request is dropped whole.
+
+### What it does not do
+
+- **No sharing between users.** Each user's data is their own.
+- **No transactions across writes.** Each write commits on its own.
+- **No server-side queries.** Every query runs on the device, over the
+  rows the device holds.
+- **No wall-clock ordering.** Conflicts resolve by stamp. An edit made
+  later in real time can lose to one with a higher counter.
+- **No queries on indexes with several fields.** You can declare them,
+  but the query helpers cannot match them yet. Use one field per index.
+- **No migration of old local data.** A database in an older local
+  layout is refused, not converted.
+
+### How it is tested
+
+Property tests check the merge rules: that stamps form a total order,
+and that devices converge whatever order changes arrive in. The client
+runs its tests against a real IndexedDB implementation. On the server, a
+seeded simulator drives clients through random writes, syncs, and row
+compactions, and checks the server's invariants after each step, so a
+failing run can be replayed exactly.
