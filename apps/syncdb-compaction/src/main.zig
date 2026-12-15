@@ -106,6 +106,8 @@ const Db = struct {
     }
 };
 
+const Program = union(enum) { auth, help };
+
 pub fn main(init: std.process.Init) !void {
     const arena: std.mem.Allocator = init.arena.allocator();
 
