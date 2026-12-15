@@ -2,7 +2,6 @@ import {
   applyOperationToRow,
   CRDTOperation,
   Dot,
-  isSerializable,
   toUserRow,
   ValidKey,
 } from "./crdt.ts";
@@ -39,8 +38,11 @@ export type Relation =
 /** What the builder knows about a table beyond its indexes. */
 export type TableModel = { decode?: Decoder<AnyRow> | undefined; relations: Map<string, Relation> };
 
-/** A full row to write. `_key` may be included when it matches the row key. */
-export type WriteRow<TRow extends AnyRow> = Omit<TRow, "_key"> & { _key?: string };
+/**
+ * Fields to write. Writes merge into the row, so any subset of its fields is
+ * enough. `_key` may be included when it matches the row key.
+ */
+export type WriteRow<TRow extends AnyRow> = Partial<Omit<TRow, "_key">> & { _key?: string };
 
 type TableDependencies = {
   model: TableModel;
@@ -118,7 +120,7 @@ export class Table<
     ]);
   }
 
-  async setRow(rowKey: ValidKey, value: WriteRow<TRow>): Promise<void> {
+  async set(rowKey: ValidKey, value: WriteRow<TRow>): Promise<void> {
     this.assertNotRelation(Object.keys(value));
     if (value._key) {
       assert(
@@ -162,54 +164,7 @@ export class Table<
     }
   }
 
-  async setField<TField extends Exclude<keyof TRow, "_key"> & string>(
-    rowKey: ValidKey,
-    field: TField,
-    value: TRow[TField],
-  ): Promise<void> {
-    this.assertNotRelation([field]);
-    assert(
-      field !== "_key",
-      `Cannot set _key field directly. ` +
-        `The _key field is reserved and managed automatically.`,
-    );
-    assert(
-      isSerializable(value),
-      "Field value must be JSON-serializable",
-    );
-
-    const tx = this.lifecycle.transaction(
-      ["clientState", "rows", "operations"],
-      "readwrite",
-    );
-
-    try {
-      const row = await this.rowStore.getRow(tx, this.tableName, rowKey);
-
-      const { dot, mutationID } = await this.nextMutation(tx);
-      const operation: CRDTOperation = {
-        type: "setRow",
-        tableName: this.tableName,
-        rowKey,
-        fields: { [field]: value },
-        dot,
-      };
-
-      applyOperationToRow(row, operation);
-
-      await Promise.all([
-        this.rowStore.saveRow(tx, row),
-        this.operationLog.saveLocalPendingOperation(tx, operation, mutationID),
-      ]);
-      await this.lifecycle.commit(tx);
-      this.tableSubscriptions.notify(this.tableName, "local");
-    } catch (error) {
-      abortFailedTransaction(tx);
-      throw error;
-    }
-  }
-
-  async deleteRow(rowKey: ValidKey) {
+  async delete(rowKey: ValidKey) {
     const tx = this.lifecycle.transaction(["clientState", "rows", "operations"], "readwrite");
 
     try {

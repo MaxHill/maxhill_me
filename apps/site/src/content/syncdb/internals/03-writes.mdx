@@ -2,7 +2,7 @@
 title: What happens on a write
 ---
 
-A call such as `clubs.setField("driver", "loft", 9)` runs these steps in
+A call such as `clubs.set("driver", { loft: 9 })` runs these steps in
 one IndexedDB transaction:
 
 1. Read the row's merge state from `rows`.

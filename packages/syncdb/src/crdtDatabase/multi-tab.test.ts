@@ -27,7 +27,7 @@ describe("CRDTDatabase across tabs", () => {
     const received = new Promise<TableChangeEvent>((resolve) => {
       reader.subscribe(resolve);
     });
-    await writer.table("users").setRow("u1", { name: "Ada" });
+    await writer.table("users").set("u1", { name: "Ada" });
 
     expect(await received).toEqual({ table: "users", source: "local" });
     await expect(reader.table("users").get("u1")).resolves.toMatchObject({ name: "Ada" });
@@ -42,7 +42,7 @@ describe("CRDTDatabase across tabs", () => {
     const newTab = await openTab(name, { byName: ["name"] });
     opened.push(newTab);
 
-    await newTab.table("users").setRow("u1", { name: "Ada" });
+    await newTab.table("users").set("u1", { name: "Ada" });
     await expect(newTab.table("users").get("u1")).resolves.toMatchObject({ name: "Ada" });
   }, 2_000);
 });

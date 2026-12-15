@@ -76,7 +76,7 @@ export class MHabitPage extends MElement {
       celebrate(button, { step: before + 1, goalMet });
     }
     const key = crypto.randomUUID();
-    await this.db.table("checkins").setRow(key, {
+    await this.db.table("checkins").set(key, {
       habitId: habit._key,
       date,
       createdAt: new Date().toISOString(),
@@ -85,7 +85,7 @@ export class MHabitPage extends MElement {
     this.toast = {
       message: goalMet ? "Weekly goal met!" : `${before + 1}/${habit.timesPerWeek} that week`,
       onUndo: () => {
-        void this.db.table("checkins").deleteRow(key);
+        void this.db.table("checkins").delete(key);
         this.hideToast();
       },
     };
@@ -97,7 +97,7 @@ export class MHabitPage extends MElement {
   private unregister = async (date: string) => {
     const latest = this.checkins.filter((checkin) => checkin.date === date).at(-1);
     if (latest) {
-      await this.db.table("checkins").deleteRow(latest._key);
+      await this.db.table("checkins").delete(latest._key);
     }
   };
 
@@ -108,9 +108,7 @@ export class MHabitPage extends MElement {
   }
 
   private save = async ({ name, timesPerWeek }: HabitInput) => {
-    const habits = this.db.table("habits");
-    await habits.setField(this.habitKey, "name", name);
-    await habits.setField(this.habitKey, "timesPerWeek", timesPerWeek);
+    await this.db.table("habits").set(this.habitKey, { name, timesPerWeek });
   };
 
   private deleteHabit = async () => {
@@ -119,9 +117,9 @@ export class MHabitPage extends MElement {
     }
     const checkins = this.db.table("checkins");
     for (const checkin of this.checkins) {
-      await checkins.deleteRow(checkin._key);
+      await checkins.delete(checkin._key);
     }
-    await this.db.table("habits").deleteRow(this.habitKey);
+    await this.db.table("habits").delete(this.habitKey);
     goTo("/");
   };
 

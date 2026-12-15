@@ -16,7 +16,7 @@ export class ShotTypeService {
     }
 
     async addShotType(shot_type: ShotType): Promise<void> {
-        await this.table.setRow(crypto.randomUUID(), shot_type);
+        await this.table.set(crypto.randomUUID(), shot_type);
     }
 
     subscribe(handler: SubscriptionCallbackHandler): () => void {

@@ -149,7 +149,7 @@ export class RoundService {
       courseName,
       startedAt: new Date().toISOString(),
     };
-    await this.rounds.setRow(round._key, round);
+    await this.rounds.set(round._key, round);
     await this.addHole(newHole(round._key, 1));
     return round;
   }
@@ -168,14 +168,14 @@ export class RoundService {
   }
 
   async setCourseName(roundId: string, courseName: string): Promise<void> {
-    await this.rounds.setField(roundId, "courseName", courseName);
+    await this.rounds.set(roundId, { courseName });
   }
 
   async deleteRound(roundId: string): Promise<void> {
     for (const hole of await this.listHoles(roundId)) {
-      await this.holes.deleteRow(hole._key);
+      await this.holes.delete(hole._key);
     }
-    await this.rounds.deleteRow(roundId);
+    await this.rounds.delete(roundId);
   }
 
   async listHoles(roundId: string): Promise<RoundHole[]> {
@@ -187,7 +187,7 @@ export class RoundService {
   }
 
   async addHole(hole: RoundHole): Promise<void> {
-    await this.holes.setRow(hole._key, hole);
+    await this.holes.set(hole._key, hole);
   }
 
   /** Write one field so a concurrent edit to another field of the hole survives. */
@@ -196,10 +196,10 @@ export class RoundService {
     input: HoleInput,
     value: number | boolean | null,
   ): Promise<void> {
-    await this.holes.setField(hole._key, input, value);
+    await this.holes.set(hole._key, { [input]: value });
   }
 
   async removeHole(hole: RoundHole): Promise<void> {
-    await this.holes.deleteRow(hole._key);
+    await this.holes.delete(hole._key);
   }
 }

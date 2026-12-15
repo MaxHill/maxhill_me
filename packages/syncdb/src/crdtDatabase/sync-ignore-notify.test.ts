@@ -45,7 +45,7 @@ describe("CRDTDatabase sync notifications", () => {
 
     opened.push({ name: dbName, db });
 
-    await db.table("users").setRow("u1", { name: "local" });
+    await db.table("users").set("u1", { name: "local" });
     const notifications: unknown[] = [];
     db.subscribe((event) => {
       notifications.push(event);
@@ -72,7 +72,7 @@ describe("CRDTDatabase sync notifications", () => {
 
     // A later local write arrives after any event the sync sent.
     const localWrite = new Promise<void>((resolve) => db.subscribe(() => resolve(), "local"));
-    await db.table("users").setRow("u2", { name: "barrier" });
+    await db.table("users").set("u2", { name: "barrier" });
     await localWrite;
     expect(notifications).toHaveLength(0);
     await expect(db.table("users").get("remote")).resolves.toBeUndefined();

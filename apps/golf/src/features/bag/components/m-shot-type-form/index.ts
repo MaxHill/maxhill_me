@@ -69,7 +69,7 @@ export class MShotTypeForm extends MElement {
     }
 
     if (this.isEditMode) {
-      await this.shotTypeService.table.setRow(this.shotTypeKey, {
+      await this.shotTypeService.table.set(this.shotTypeKey, {
         ...this.shotType,
         name: this.isStockShotType ? "Stock" : name, // Don't allow changing Stock name
         description,
@@ -89,7 +89,7 @@ export class MShotTypeForm extends MElement {
       }
     } else {
       const newKey = crypto.randomUUID();
-      await this.shotTypeService.table.setRow(newKey, {
+      await this.shotTypeService.table.set(newKey, {
         name,
         description,
       });
@@ -124,7 +124,7 @@ export class MShotTypeForm extends MElement {
     }
 
     // Soft delete: mark as archived
-    await this.shotTypeService.table.setRow(this.shotTypeKey, {
+    await this.shotTypeService.table.set(this.shotTypeKey, {
       ...this.shotType,
       archived: true,
     });

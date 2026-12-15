@@ -53,10 +53,10 @@ describe("CRDTDatabase", () => {
       const users = db.table("users");
 
       // Insert test data
-      await users.setRow("u1", { age: 25, name: "Alice" });
-      await users.setRow("u2", { age: 30, name: "Bob" });
-      await users.setRow("u3", { age: 25, name: "Charlie" });
-      await users.setRow("u4", { age: 35, name: "David" });
+      await users.set("u1", { age: 25, name: "Alice" });
+      await users.set("u2", { age: 30, name: "Bob" });
+      await users.set("u3", { age: 25, name: "Charlie" });
+      await users.set("u4", { age: 35, name: "David" });
 
       // Query for users with age <= 27
       const results: any[] = [];
@@ -79,10 +79,10 @@ describe("CRDTDatabase", () => {
     it("should iterate index in descending order when passed desc", async () => {
       const users = db.table("users");
 
-      await users.setRow("u1", { age: 25, name: "Alice" });
-      await users.setRow("u2", { age: 30, name: "Bob" });
-      await users.setRow("u3", { age: 35, name: "Charlie" });
-      await users.setRow("u4", { age: 40, name: "David" });
+      await users.set("u1", { age: 25, name: "Alice" });
+      await users.set("u2", { age: 30, name: "Bob" });
+      await users.set("u3", { age: 35, name: "Charlie" });
+      await users.set("u4", { age: 40, name: "David" });
 
       const results: any[] = [];
       for await (const row of users.index("usersByAge").query(desc)) {
@@ -96,10 +96,10 @@ describe("CRDTDatabase", () => {
     it("should iterate index in descending order with a condition", async () => {
       const users = db.table("users");
 
-      await users.setRow("u1", { age: 25, name: "Alice" });
-      await users.setRow("u2", { age: 30, name: "Bob" });
-      await users.setRow("u3", { age: 35, name: "Charlie" });
-      await users.setRow("u4", { age: 40, name: "David" });
+      await users.set("u1", { age: 25, name: "Alice" });
+      await users.set("u2", { age: 30, name: "Bob" });
+      await users.set("u3", { age: 35, name: "Charlie" });
+      await users.set("u4", { age: 40, name: "David" });
 
       const results: any[] = [];
       for await (const row of users
@@ -114,9 +114,9 @@ describe("CRDTDatabase", () => {
     it("should iterate table in descending order when passed desc", async () => {
       const users = db.table("users");
 
-      await users.setRow("u1", { age: 25, name: "Alice" });
-      await users.setRow("u2", { age: 30, name: "Bob" });
-      await users.setRow("u3", { age: 35, name: "Charlie" });
+      await users.set("u1", { age: 25, name: "Alice" });
+      await users.set("u2", { age: 30, name: "Bob" });
+      await users.set("u3", { age: 35, name: "Charlie" });
 
       const ascResults: any[] = [];
       for await (const row of users.query()) {
@@ -133,22 +133,15 @@ describe("CRDTDatabase", () => {
   });
 
   describe("_key validation", () => {
-    it("should throw error when setRow _key differs from rowKey", async () => {
-      await expect(db.table("users").setRow("u1", { _key: "u2", name: "Alice" })).rejects.toThrow(
+    it("should throw error when set _key differs from rowKey", async () => {
+      await expect(db.table("users").set("u1", { _key: "u2", name: "Alice" })).rejects.toThrow(
         "Cannot set _key to a different value",
-      );
-    });
-
-    it("should throw error when setCell targets _key field", async () => {
-      await db.table("users").setRow("u1", { name: "Alice" });
-      await expect(db.table("users").setField("u1", "_key", "different")).rejects.toThrow(
-        "Cannot set _key field directly",
       );
     });
 
     it("should strip matching _key when setting row", async () => {
       // Should succeed and strip the _key
-      await db.table("users").setRow("u1", { _key: "u1", name: "Alice", age: 30 });
+      await db.table("users").set("u1", { _key: "u1", name: "Alice", age: 30 });
 
       // Access raw storage to verify _key was stripped
       const rowStore = new RowStore();
@@ -177,13 +170,13 @@ describe("CRDTDatabase", () => {
   // Suite registration groups related tests; individual tests remain line-limited.
   // eslint-disable-next-line max-lines-per-function
   describe("subscriptions", () => {
-    it("should notify subscribers when setRow is called", async () => {
+    it("should notify subscribers when set is called", async () => {
       const users = db.table("users");
       const handler = vi["fn"]();
 
       users.subscribe(handler);
 
-      await users.setRow("u1", { name: "Alice", age: 25 });
+      await users.set("u1", { name: "Alice", age: 25 });
 
       await vi.waitFor(() => expect(handler).toHaveBeenCalledTimes(1));
       expect(handler).toHaveBeenCalledWith({ table: "users", source: "local" });
@@ -193,7 +186,7 @@ describe("CRDTDatabase", () => {
       const handler = vi["fn"]();
       db.subscribe(handler);
 
-      await db.table("users").setRow("u1", { name: "Alice", age: 25 });
+      await db.table("users").set("u1", { name: "Alice", age: 25 });
 
       await vi.waitFor(() =>
         expect(handler).toHaveBeenCalledWith({ table: "users", source: "local" }),
@@ -206,29 +199,18 @@ describe("CRDTDatabase", () => {
       db.subscribe(localOnly, "local");
       db.subscribe(remoteOnly, "remote");
 
-      await db.table("users").setRow("u1", { name: "Alice", age: 25 });
+      await db.table("users").set("u1", { name: "Alice", age: 25 });
 
       // Both handlers see the same event, so once one has it the other has had its chance.
       await vi.waitFor(() => expect(localOnly).toHaveBeenCalledTimes(1));
       expect(remoteOnly).toHaveBeenCalledTimes(0);
     });
 
-    it("should notify subscribers when setField is called", async () => {
-      const users = db.table("users");
-      const handler = vi["fn"]();
-
-      await users.setRow("u1", { name: "Alice", age: 25 });
-      users.subscribe(handler);
-
-      await users.setField("u1", "age", 26);
-
-      await vi.waitFor(() => expect(handler).toHaveBeenCalledTimes(1));
-    });
-
-    it("should save setField writes as setRow operations", async () => {
+    it("should keep the fields a partial set leaves out", async () => {
       const users = db.table("users");
 
-      await users.setField("u1", "age", 26);
+      await users.set("u1", { name: "Alice", age: 25 });
+      await users.set("u1", { age: 26 });
 
       const tx = lifecycle.transaction(["operations"], "readonly");
       const operations = await new Promise<any[]>((resolve, reject) => {
@@ -237,31 +219,32 @@ describe("CRDTDatabase", () => {
         request.onerror = () => reject(request.error);
       });
 
+      // Only the written field syncs, so it cannot overwrite another device's edit to name.
       expect(operations.at(-1)?.operation).toMatchObject({
         type: "setRow",
         tableName: "users",
         rowKey: "u1",
         fields: { age: 26 },
       });
-      await expect(users.get("u1")).resolves.toMatchObject({ age: 26 });
+      await expect(users.get("u1")).resolves.toEqual({ _key: "u1", name: "Alice", age: 26 });
     });
 
-    it("should reject unserializable setField values", async () => {
+    it("should reject unserializable set values", async () => {
       const users = db.table("users");
 
-      await expect(users.setField("u1", "age", undefined)).rejects.toThrow(
-        "Field value must be JSON-serializable",
+      await expect(users.set("u1", { age: undefined })).rejects.toThrow(
+        'non-serializable field "age"',
       );
     });
 
-    it("should notify subscribers when deleteRow is called", async () => {
+    it("should notify subscribers when delete is called", async () => {
       const users = db.table("users");
       const handler = vi["fn"]();
 
-      await users.setRow("u1", { name: "Alice", age: 25 });
+      await users.set("u1", { name: "Alice", age: 25 });
       users.subscribe(handler);
 
-      await users.deleteRow("u1");
+      await users.delete("u1");
 
       await vi.waitFor(() => expect(handler).toHaveBeenCalledTimes(1));
     });
@@ -272,14 +255,14 @@ describe("CRDTDatabase", () => {
 
       const unsubscribe = users.subscribe(handler);
 
-      await users.setRow("u1", { name: "Alice", age: 25 });
+      await users.set("u1", { name: "Alice", age: 25 });
       await vi.waitFor(() => expect(handler).toHaveBeenCalledTimes(1));
 
       unsubscribe();
       const stillSubscribed = vi["fn"]();
       users.subscribe(stillSubscribed);
 
-      await users.setRow("u2", { name: "Bob", age: 30 });
+      await users.set("u2", { name: "Bob", age: 30 });
       await vi.waitFor(() => expect(stillSubscribed).toHaveBeenCalledTimes(1));
       expect(handler).toHaveBeenCalledTimes(1); // Not called again
     });

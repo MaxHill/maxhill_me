@@ -38,11 +38,11 @@ describe("typed tables", () => {
   it("hides rows the decoder rejects from get, query, and index queries", async () => {
     db = await open();
     const habits = db.table("habits");
-    await habits.setRow("run", { name: "Run", extra: 1 } as never);
+    await habits.set("run", { name: "Run", extra: 1 } as never);
     // A row holding only a field another replica wrote after a delete.
-    await habits.setRow("ghost", { position: 3 } as never);
-    await db.table("checkins").setRow("c1", { habitId: "run", date: "2026-12-01" });
-    await db.table("checkins").setRow("no-date", { habitId: "run" } as never);
+    await habits.set("ghost", { position: 3 } as never);
+    await db.table("checkins").set("c1", { habitId: "run", date: "2026-12-01" });
+    await db.table("checkins").set("no-date", { habitId: "run" } as never);
 
     expect(await habits.get("run")).toEqual({ _key: "run", name: "Run" });
     expect(await habits.get("ghost")).toBeUndefined();
@@ -60,13 +60,13 @@ describe("typed tables", () => {
 
   it("embeds children and parents through every read", async () => {
     db = await open();
-    await db.table("habits").setRow("run", { name: "Run" });
-    await db.table("habits").setRow("read", { name: "Read" });
-    await db.table("habits").setRow("swim", { name: "Swim" });
-    await db.table("checkins").setRow("c1", { habitId: "run", date: "2026-12-01" });
-    await db.table("checkins").setRow("c2", { habitId: "run", date: "2026-12-02" });
-    await db.table("checkins").setRow("c3", { habitId: "read", date: "2026-12-03" });
-    await db.table("checkins").setRow("c4", { habitId: "deleted", date: "2026-12-04" });
+    await db.table("habits").set("run", { name: "Run" });
+    await db.table("habits").set("read", { name: "Read" });
+    await db.table("habits").set("swim", { name: "Swim" });
+    await db.table("checkins").set("c1", { habitId: "run", date: "2026-12-01" });
+    await db.table("checkins").set("c2", { habitId: "run", date: "2026-12-02" });
+    await db.table("checkins").set("c3", { habitId: "read", date: "2026-12-03" });
+    await db.table("checkins").set("c4", { habitId: "deleted", date: "2026-12-04" });
 
     const habits = [];
     for await (const habit of db.table("habits").include("checkins").index("byName").query()) {
@@ -91,6 +91,6 @@ describe("typed tables", () => {
   it("refuses to write a relation as a field", async () => {
     db = await open();
     const run = { _key: "run", name: "Run", checkins: [] };
-    await expect(db.table("habits").setRow("run", run)).rejects.toThrow(/relation/);
+    await expect(db.table("habits").set("run", run)).rejects.toThrow(/relation/);
   });
 });

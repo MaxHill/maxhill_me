@@ -23,7 +23,7 @@ const db = await newDatabase("notes")
 
 const notes = db.table("notes");
 
-await notes.setRow("n1", { title: "Buy milk", updatedAt: new Date().toISOString() });
+await notes.set("n1", { title: "Buy milk", updatedAt: new Date().toISOString() });
 
 for await (const note of notes.index("byUpdatedAt").query(desc)) {
   console.log(note.title);

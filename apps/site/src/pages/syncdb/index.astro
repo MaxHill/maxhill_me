@@ -13,7 +13,7 @@ const db = await newDatabase("notes")
 const notes = db.table("notes");
 
 // Commits on the device. No network needed.
-await notes.setRow(crypto.randomUUID(), {
+await notes.set(crypto.randomUUID(), {
   title: "Buy milk",
   updatedAt: new Date().toISOString(),
 });
@@ -29,7 +29,7 @@ for await (const note of notes.index("byUpdatedAt").query(desc)) {
 await db.sync();`;
 
 const flow = [
-  { name: "Your app", note: "setRow, query" },
+  { name: "Your app", note: "set, query" },
   { name: "Device", note: "IndexedDB, instant" },
   { name: "Outbox", note: "waits for the server" },
   { name: "Sync server", note: "one log per user" },

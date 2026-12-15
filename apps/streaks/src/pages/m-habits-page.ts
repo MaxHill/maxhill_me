@@ -84,7 +84,7 @@ export class MHabitsPage extends MElement {
       celebrate(button, { step: before + 1, goalMet });
     }
     const key = crypto.randomUUID();
-    await this.db.table("checkins").setRow(key, {
+    await this.db.table("checkins").set(key, {
       habitId: habit._key,
       date,
       createdAt: new Date().toISOString(),
@@ -93,7 +93,7 @@ export class MHabitsPage extends MElement {
       goalMet
         ? `${habit.name}: weekly goal met!`
         : `${habit.name}: ${before + 1}/${habit.timesPerWeek}`,
-      () => void this.db.table("checkins").deleteRow(key),
+      () => void this.db.table("checkins").delete(key),
     );
   };
 
@@ -103,7 +103,7 @@ export class MHabitsPage extends MElement {
       .filter((checkin) => checkin.date === date)
       .at(-1);
     if (latest) {
-      await this.db.table("checkins").deleteRow(latest._key);
+      await this.db.table("checkins").delete(latest._key);
     }
   };
 
@@ -129,7 +129,7 @@ export class MHabitsPage extends MElement {
     if (handleFocused) {
       this.querySelector<HTMLElement>(`[data-habit="${habit._key}"] .drag-handle`)?.focus();
     }
-    void this.db.table("habits").setField(habit._key, "position", position);
+    void this.db.table("habits").set(habit._key, { position });
   };
 
   private showToast(message: string, undo: () => void) {
@@ -147,7 +147,7 @@ export class MHabitsPage extends MElement {
 
   private create = async ({ name, timesPerWeek }: HabitInput) => {
     const _key = crypto.randomUUID();
-    await this.db.table("habits").setRow(_key, {
+    await this.db.table("habits").set(_key, {
       name,
       timesPerWeek,
       createdAt: new Date().toISOString(),

@@ -48,7 +48,7 @@ Get a typed table handle. Use that handle for all row work.
 ```ts
 const clubs = db.table("clubs");
 
-await clubs.setRow("driver", {
+await clubs.set("driver", {
   name: "Driver",
   loft: 10.5,
 });
@@ -57,19 +57,21 @@ const row = await clubs.get("driver");
 // { _key: "driver", name: "Driver", loft: 10.5 }
 ```
 
-Update one field without rewriting the whole row:
+`set` merges into the row. Pass only the fields you change, and the
+others stay:
 
 ```ts
-await clubs.setField("driver", "loft", 9.5);
+await clubs.set("driver", { loft: 9.5 });
+// { _key: "driver", name: "Driver", loft: 9.5 }
 ```
 
-`setField` is a convenience API. Internally, syncdb stores and syncs this as
-an additive one-field `setRow` operation.
+Only the fields you pass are stored and synced, so a write cannot overwrite
+another device's edit to a field it did not touch.
 
 Remove a row:
 
 ```ts
-await clubs.deleteRow("driver");
+await clubs.delete("driver");
 ```
 
 Notes:
@@ -93,7 +95,7 @@ const db = await newDatabase("golf")
   .open();
 
 const shotTypes = db.table("shot_types");
-await shotTypes.setRow("putt", { name: "Putt" });
+await shotTypes.set("putt", { name: "Putt" });
 ```
 
 You must call `addTable` for every table you use with `db.table(...)`.
@@ -158,8 +160,8 @@ const db = await newDatabase("golf")
   .open();
 
 const clubs = db.table("clubs");
-await clubs.setRow("c1", { name: "Driver", loft: 10.5 });
-await clubs.setRow("c2", { name: "Putter", loft: 3 });
+await clubs.set("c1", { name: "Driver", loft: 10.5 });
+await clubs.set("c2", { name: "Putter", loft: 3 });
 ```
 
 Query through an index:
@@ -242,8 +244,8 @@ const db = await newDatabase("streaks")
 const habit = await db.table("habits").get("run"); // Habit | undefined
 ```
 
-Writes follow the same type. `setRow` takes every field of the row, and
-`setField` only takes a field name the type has, with a value of its type.
+Writes follow the same type. `set` takes any of the row's fields, each
+with a value of its type.
 
 Check fields instead of casting. Rows merge field by field, so a row deleted
 on one device and edited on another comes back holding only the edited
@@ -348,7 +350,7 @@ db.subscribe(handler, "all");
 
 | `source` | When it fires |
 | --- | --- |
-| `local` | `setRow`, `setField`, or `deleteRow` on this replica, in any tab. `setField` syncs as a one-field `setRow`. |
+| `local` | `set` or `delete` on this replica, in any tab. |
 | `remote` | `db.sync()` applied operations from other replicas |
 | `all` | Both (default) |
 
@@ -529,13 +531,13 @@ async function main() {
   });
 
   const id = crypto.randomUUID();
-  await notes.setRow(id, {
+  await notes.set(id, {
     title: "Buy milk",
     updatedAt: new Date().toISOString(),
     done: false,
   });
 
-  await notes.setField(id, "done", true);
+  await notes.set(id, { done: true });
 
   for await (const note of notes.index("byUpdatedAt").query(desc)) {
     console.log(note.title, note.updatedAt);
@@ -575,7 +577,7 @@ exchanges operation logs with the server and applies remote ops the same way.
 Done:
 
 - LWW / OR-Map CRDT ops with tombstones
-- Local table API (`get`, `setRow`, `setField`, `deleteRow`, `query`)
+- Local table API (`get`, `set`, `delete`, `query`)
 - Declared indexes and index queries
 - Typed rows through decoders, and relations with `include`
 - Client/server sync protocol

@@ -24,11 +24,11 @@ export class ClubService {
     }
 
     async setClub(key: string, club: Club): Promise<void> {
-        await this.table.setRow(key, club);
+        await this.table.set(key, club);
     }
 
     async deleteClub(key: string): Promise<void> {
-        await this.table.deleteRow(key);
+        await this.table.delete(key);
     }
 
     subscribe(handler: SubscriptionCallbackHandler): () => void {

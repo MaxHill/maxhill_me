@@ -29,7 +29,7 @@ export class ShotLogService {
     }
 
     async addShotLog(shot_log_entry: ShotLog): Promise<void> {
-        await this.table.setRow(crypto.randomUUID(), shot_log_entry);
+        await this.table.set(crypto.randomUUID(), shot_log_entry);
     }
 
     subscribe(handler: SubscriptionCallbackHandler): () => void {

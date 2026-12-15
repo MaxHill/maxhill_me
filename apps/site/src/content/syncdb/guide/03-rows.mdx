@@ -9,7 +9,7 @@ the network.
 ```ts
 const clubs = db.table("clubs");
 
-await clubs.setRow("driver", { name: "Driver", loft: 10.5 });
+await clubs.set("driver", { name: "Driver", loft: 10.5 });
 
 const club = await clubs.get("driver");
 // { _key: "driver", name: "Driver", loft: 10.5 }
@@ -25,14 +25,14 @@ Every row you read has a `_key` field that holds its key. Do not write
 `_key` yourself. If a row you write holds `_key`, it must equal the key
 argument, or the write throws.
 
-### `setRow` merges into the row
+### `set` merges into the row
 
-`setRow` sets the fields you pass and keeps the fields you leave out. It
+`set` sets the fields you pass and keeps the fields you leave out. It
 does not replace the row.
 
 ```ts
-await clubs.setRow("driver", { name: "Driver", loft: 10.5 });
-await clubs.setRow("driver", { loft: 9 });
+await clubs.set("driver", { name: "Driver", loft: 10.5 });
+await clubs.set("driver", { loft: 9 });
 
 await clubs.get("driver");
 // { _key: "driver", name: "Driver", loft: 9 }
@@ -40,22 +40,14 @@ await clubs.get("driver");
 
 To clear a field, set it to `null`. To remove the whole row, delete it.
 
-### Change one field
-
-`setField` changes one field and leaves the rest alone:
-
-```ts
-await clubs.setField("driver", "loft", 9.5);
-```
-
-Prefer small writes. When two devices edit the same row, syncdb merges
-field by field, so a write that touches only the field the user changed
-cannot overwrite a field changed on another device.
+Pass only the fields the user changed. When two devices edit the same
+row, syncdb merges field by field, so a write that touches only the
+changed field cannot overwrite a field changed on another device.
 
 ### Delete a row
 
 ```ts
-await clubs.deleteRow("driver");
+await clubs.delete("driver");
 await clubs.get("driver"); // undefined
 ```
 
@@ -72,7 +64,7 @@ Store dates as ISO strings, which also sort correctly in an index.
 
 ### One write, one transaction
 
-Each `setRow`, `setField`, and `deleteRow` is its own transaction. If it
+Each `set` and `delete` is its own transaction. If it
 throws, nothing changed. There is no transaction that spans several
 writes, so design rows so that each write leaves the data in a valid
 state on its own.

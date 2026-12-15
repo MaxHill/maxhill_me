@@ -87,7 +87,7 @@ processed prefix. It is separate from the client's pull cursor.
 _Avoid_: highest seen version (does not imply a committed prefix).
 
 **Local change**: A data change that originated from a write on this
-replica (`setRow` / `setField` / `deleteRow`).
+replica (`set` / `delete`).
 _Avoid_: local event, write event.
 
 **Remote change**: A data change applied from operations returned by

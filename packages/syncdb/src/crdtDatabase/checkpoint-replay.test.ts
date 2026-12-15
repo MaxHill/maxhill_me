@@ -96,7 +96,7 @@ describe("checkpoint replay", () => {
     await fixture.lifecycle.commit(transaction);
     await fixture.db.close();
     await fixture.db.open();
-    await fixture.db.table("users").deleteRow("u1");
+    await fixture.db.table("users").delete("u1");
     expect(await fixture.db.table("users").get("u1")).toBeUndefined();
     const pending = (await requestState()).mutations;
     expect(pending).toHaveLength(1);
@@ -117,7 +117,7 @@ describe("checkpoint replay", () => {
 
   it("keeps local pending mutations", async () => {
     const users = fixture.db.table("users");
-    await users.setRow("u1", { name: "Local" });
+    await users.set("u1", { name: "Local" });
     await fixture.db.sync(response());
     const pending = (await requestState()).mutations;
     expect(pending).toHaveLength(1);

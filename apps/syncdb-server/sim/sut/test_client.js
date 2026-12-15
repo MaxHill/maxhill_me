@@ -85,7 +85,7 @@ async function handleLine(line) {
         typeof data.age === "number" && Number.isInteger(data.age),
         "Create_user data.age is not an integer: " + data.age,
       );
-      await db.table("users").setRow(data.key, {
+      await db.table("users").set(data.key, {
         key: data.key,
         name: data.name,
         age: data.age,
@@ -102,7 +102,7 @@ async function handleLine(line) {
         typeof data.key === "string",
         "Create_user data.key is not a string: " + data.key,
       );
-      await db.table("posts").setRow(data.key, { key: data.key, title: data.title });
+      await db.table("posts").set(data.key, { key: data.key, title: data.title });
       send("Ack");
       return;
     }
@@ -114,7 +114,7 @@ async function handleLine(line) {
       if (table !== "users" && table !== "posts") {
         throw new Error(`Delete_row_msg unknown table: ${data.table}`);
       }
-      await db.table(table).deleteRow(data.key);
+      await db.table(table).delete(data.key);
       send("Ack");
       return;
     }
@@ -128,7 +128,7 @@ async function handleLine(line) {
         typeof data.age === "number" && Number.isInteger(data.age),
         "Update_user_row data.age is not an integer: " + data.age,
       );
-      await db.table("users").setRow(data.key, { key: data.key, name: data.name, age: data.age });
+      await db.table("users").set(data.key, { key: data.key, name: data.name, age: data.age });
       send("Ack");
       return;
     }
@@ -138,7 +138,7 @@ async function handleLine(line) {
         typeof data.title === "string",
         "Update_post_row data.title is not a string: " + data.title,
       );
-      await db.table("posts").setRow(data.key, { key: data.key, title: data.title });
+      await db.table("posts").set(data.key, { key: data.key, title: data.title });
       send("Ack");
       return;
     }
@@ -151,7 +151,7 @@ async function handleLine(line) {
         typeof data.name === "string",
         "Update_user_name_field data.name is not a string: " + data.name,
       );
-      await db.table("users").setRow(data.key, { name: data.name });
+      await db.table("users").set(data.key, { name: data.name });
       send("Ack");
       return;
     }
@@ -164,7 +164,7 @@ async function handleLine(line) {
         typeof data.age === "number" && Number.isInteger(data.age),
         "Update_user_age_field data.age is not an integer: " + data.age,
       );
-      await db.table("users").setRow(data.key, { age: data.age });
+      await db.table("users").set(data.key, { age: data.age });
       send("Ack");
       return;
     }
@@ -177,7 +177,7 @@ async function handleLine(line) {
         typeof data.title === "string",
         "Update_post_title_field data.title is not a string: " + data.title,
       );
-      await db.table("posts").setRow(data.key, { title: data.title });
+      await db.table("posts").set(data.key, { title: data.title });
       send("Ack");
       return;
     }

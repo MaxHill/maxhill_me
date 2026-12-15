@@ -66,7 +66,7 @@ async function applyAcknowledgement(lastMutationID: number) {
 describe("ordered mutation prefixes", () => {
   it("deletes only the acknowledged prefix and ignores an older acknowledgement", async () => {
     for (let index = 0; index < 3; index += 1) {
-      await fixture.db.table("users").setRow(String(index), { name: String(index) });
+      await fixture.db.table("users").set(String(index), { name: String(index) });
     }
     await applyAcknowledgement(2);
     const first = await createRequest();
@@ -82,8 +82,8 @@ describe("ordered mutation prefixes", () => {
     const second = await open(fixture.name);
     opened.push(second);
     await Promise.all([
-      fixture.db.table("users").setRow("a", { name: "A" }),
-      second.db.table("users").setRow("b", { name: "B" }),
+      fixture.db.table("users").set("a", { name: "A" }),
+      second.db.table("users").set("b", { name: "B" }),
     ]);
     const pending = await createRequest();
     expect(pending.mutations.map((mutation) => mutation.id)).toEqual([1, 2]);
@@ -99,7 +99,7 @@ describe("bounded numeric mutation state", () => {
       .put(Number.MAX_SAFE_INTEGER, "lastGeneratedMutationID");
     transaction.objectStore(CLIENT_STATE_STORE).put(Number.MAX_SAFE_INTEGER, "lastMutationID");
     await fixture.lifecycle.commit(transaction);
-    await expect(fixture.db.table("users").setRow("overflow", { name: "kept" }))
+    await expect(fixture.db.table("users").set("overflow", { name: "kept" }))
       .rejects.toThrow("safe integer");
     expect(await fixture.db.table("users").get("overflow")).toBeUndefined();
     expect((await createRequest()).mutations).toEqual([]);
@@ -109,7 +109,7 @@ describe("bounded numeric mutation state", () => {
     const transaction = fixture.lifecycle.transaction(CLIENT_STATE_STORE, "readwrite");
     await fixture.clientState.setVersion(transaction, Number.MAX_SAFE_INTEGER);
     await fixture.lifecycle.commit(transaction);
-    await expect(fixture.db.table("users").setRow("overflow", { name: "kept" }))
+    await expect(fixture.db.table("users").set("overflow", { name: "kept" }))
       .rejects.toThrow("safe integer");
     const pending = await createRequest();
     expect(pending.mutations).toEqual([]);

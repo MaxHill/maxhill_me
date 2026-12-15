@@ -62,23 +62,23 @@ describe("Sync protocol v3 mutation frontier", () => {
     const fixture = await setup(dbName);
     open.push({ dbName, db: fixture.db });
 
-    await fixture.db.table("users").setRow("u1", { name: "A" });
+    await fixture.db.table("users").set("u1", { name: "A" });
     await expect(
-      fixture.db.table("users").setRow("u-invalid", {
+      fixture.db.table("users").set("u-invalid", {
         bad: new Date("2026-01-01T00:00:00.000Z"),
       }),
     ).rejects.toThrow("SetRow operation has non-serializable field");
 
     const writes = await Promise.allSettled([
-      fixture.db.table("users").setRow("u2", { name: "B" }),
-      fixture.db.table("users").setRow("u3", { bad: NaN }),
+      fixture.db.table("users").set("u2", { name: "B" }),
+      fixture.db.table("users").set("u3", { bad: NaN }),
     ]);
     expect(writes[0].status).toBe("fulfilled");
     expect(writes[1].status).toBe("rejected");
 
     await expectDenseMutations(fixture, [1, 2]);
     await applyRemoteAckAndOperation(fixture);
-    await fixture.db.table("users").setRow("u4", { name: "C" });
+    await fixture.db.table("users").set("u4", { name: "C" });
     await expectDenseMutations(fixture, [1, 2, 3]);
 
     await fixture.db.close();
@@ -101,7 +101,7 @@ describe("Sync protocol v3 request hash validation", () => {
     const fixture = await setup(dbName);
     open.push({ dbName, db: fixture.db });
 
-    await fixture.db.table("users").setRow("u1", { name: "A" });
+    await fixture.db.table("users").set("u1", { name: "A" });
 
     const writeTransaction = fixture.lifecycle.transaction(
       [CLIENT_STATE_STORE, OPERATIONS_STORE],
@@ -135,7 +135,7 @@ describe("Sync protocol v3 stale base handling", () => {
     const fixture = await setup(dbName);
     open.push({ dbName, db: fixture.db });
 
-    await fixture.db.table("users").setRow("u1", { name: "A" });
+    await fixture.db.table("users").set("u1", { name: "A" });
 
     const transaction = fixture.lifecycle.transaction(
       [CLIENT_STATE_STORE, OPERATIONS_STORE, ROWS_STORE],
@@ -186,7 +186,7 @@ describe("Sync protocol v3 response validation", () => {
     const fixture = await setup(dbName);
     open.push({ dbName, db: fixture.db });
 
-    await fixture.db.table("users").setRow("u1", { name: "A" });
+    await fixture.db.table("users").set("u1", { name: "A" });
 
     const transaction = fixture.lifecycle.transaction(
       [CLIENT_STATE_STORE, OPERATIONS_STORE, ROWS_STORE],

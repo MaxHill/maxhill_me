@@ -14,7 +14,7 @@ describe("get_DB ownership bootstrap integration", () => {
     mockCurrentUser(null);
 
     const db = await get_DB();
-    await db.table("shot_types").setRow("seed", { name: "Putt" });
+    await db.table("shot_types").set("seed", { name: "Putt" });
 
     const guestOwner = await db.table("user_settings").get("db_owner_user_id");
     expect(guestOwner).to.equal(undefined);
@@ -42,7 +42,7 @@ describe("get_DB ownership bootstrap integration", () => {
   it("keeps data stable across repeated startup for the same authenticated user", async () => {
     mockCurrentUser("user-a");
     const db = await get_DB();
-    await db.table("shot_types").setRow("seed", { name: "Putt" });
+    await db.table("shot_types").set("seed", { name: "Putt" });
     const owner = await db.table("user_settings").get("db_owner_user_id");
     expect(owner?.value).to.equal("user-a");
 
@@ -58,7 +58,7 @@ describe("get_DB ownership bootstrap integration", () => {
     mockCurrentUser("user-a");
 
     const db = await get_DB();
-    await db.table("shot_types").setRow("seed", { name: "Putt" });
+    await db.table("shot_types").set("seed", { name: "Putt" });
     await resetDBSingletonForTests();
 
     mockCurrentUser("user-b");

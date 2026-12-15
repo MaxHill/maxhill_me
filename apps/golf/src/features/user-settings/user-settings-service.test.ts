@@ -33,10 +33,10 @@ function fakeDb() {
   return {
     table: () => ({
       get: async (key: string) => rows.get(key),
-      setRow: async (key: string, value: { value: unknown }) => {
+      set: async (key: string, value: { value: unknown }) => {
         rows.set(key, value);
       },
-      deleteRow: async (key: string) => {
+      delete: async (key: string) => {
         rows.delete(key);
       },
     }),

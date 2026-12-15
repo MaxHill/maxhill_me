@@ -30,9 +30,8 @@ const db = await newDatabase("streaks")
 const habit = await db.table("habits").get("run"); // Habit | undefined
 ```
 
-Writes follow the same type. `setRow` takes the fields of the type, and
-`setField` takes only a field name the type has, with a value of its
-type.
+Writes follow the same type. `set` takes any of the type's fields,
+each with a value of its type.
 
 ### Check fields instead of casting
 

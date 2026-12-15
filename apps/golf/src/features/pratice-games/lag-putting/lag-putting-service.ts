@@ -151,7 +151,7 @@ export class LagPuttingGameService {
       throw new Error("Invalid putt sequence: must have exactly 18 putts");
     }
 
-    await this.table.setRow(game._key, game);
+    await this.table.set(game._key, game);
     return game;
   }
 
@@ -175,11 +175,11 @@ export class LagPuttingGameService {
   }
 
   async updateGame(game: LagPuttingGame): Promise<void> {
-    await this.table.setRow(game._key, game);
+    await this.table.set(game._key, game);
   }
 
   async deleteGame(gameKey: GameKey): Promise<void> {
-    await this.table.deleteRow(gameKey);
+    await this.table.delete(gameKey);
   }
 
   async recordPuttResult(

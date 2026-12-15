@@ -15,9 +15,9 @@ export class KVWrapper<T> {
     return row?.value as T | undefined;
   }
   async set(key: string, value: unknown): Promise<void> {
-    await this.table.setRow(key, { value });
+    await this.table.set(key, { value });
   }
   async remove(key: string): Promise<void> {
-    await this.table.deleteRow(key);
+    await this.table.delete(key);
   }
 }

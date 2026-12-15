@@ -135,7 +135,7 @@ async function openForCurrentUser(): Promise<DB> {
     database = await build();
   }
   if (userID && owner !== userID) {
-    await database.table("meta").setRow("owner", { userID });
+    await database.table("meta").set("owner", { userID });
   }
   stopSync = startSync(database);
   return database;

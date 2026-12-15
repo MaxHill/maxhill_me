@@ -30,7 +30,7 @@ async function openForUser(userID: string | null) {
 
   // Data written before sign-in becomes the signed-in user's.
   if (userID && owner !== userID) {
-    await db.table("meta").setRow("owner", { userID });
+    await db.table("meta").set("owner", { userID });
   }
   return db;
 }
@@ -54,9 +54,9 @@ the sync on purpose. A loud error is better than a silent merge bug.
 
 ### Write only what changed
 
-Use `setField`, or pass only the changed fields to `setRow`. A write
-that sends every field of a form claims all of them, and on another
-device a field the user did not touch can lose a newer edit.
+Pass only the changed fields to `set`. A write that sends every field
+of a form claims all of them, and on another device a field the user did
+not touch can lose a newer edit.
 
 ### Use keys that cannot collide
 
