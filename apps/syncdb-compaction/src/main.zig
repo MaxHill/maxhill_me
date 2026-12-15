@@ -61,7 +61,7 @@ const Db = struct {
         assert(self.conn.changes() == 2);
     }
 
-    pub fn insert_auth_token(self: @This(), token: syncdb_compaction.cli_auth.OAuth2Token) !void {
+    pub fn insert_auth_token(self: @This(), token: syncdb_compaction.auth.OAuth2Token) !void {
         // TODO(max): Assert token validity
         try self.conn.exec(
             \\insert into auth_tokens (
@@ -83,11 +83,14 @@ const Db = struct {
         assert(self.conn.changes() == 1);
     }
 
-    pub fn get_latest_auth_token(self: @This(), token_allocator: std.mem.Allocator) !?syncdb_compaction.cli_auth.OAuth2Token {
+    pub fn get_latest_auth_token(
+        self: @This(),
+        token_allocator: std.mem.Allocator,
+    ) !?syncdb_compaction.auth.OAuth2Token {
         if (try self.conn.row("select * from auth_tokens order by issued_at desc limit 1;", .{})) |row| {
             defer row.deinit();
 
-            var token: syncdb_compaction.cli_auth.OAuth2Token = undefined;
+            var token: syncdb_compaction.auth.OAuth2Token = undefined;
             token.access_token = try token_allocator.dupe(u8, row.text(0));
             token.refresh_token = try token_allocator.dupe(u8, row.text(1));
             token.token_type = try token_allocator.dupe(u8, row.text(2));
@@ -105,8 +108,6 @@ const Db = struct {
         // assert(changes == 0);
     }
 };
-
-const Program = union(enum) { auth, help };
 
 pub fn main(init: std.process.Init) !void {
     const arena: std.mem.Allocator = init.arena.allocator();
@@ -139,13 +140,23 @@ pub fn main(init: std.process.Init) !void {
     assert(arguments.next() != null);
 
     const argument = arguments.next() orelse "help";
-    if (std.mem.eql(u8, argument, "login")) {
-        try syncdb_compaction.cli_auth.main(io, db);
-    } else if (std.mem.eql(u8, argument, "auth-status")) {
+    if (std.mem.eql(u8, argument, "auth")) {
+        const sub_command = arguments.next() orelse "help";
         var token_buffer: [2 * KiB]u8 = undefined;
-        const token = try syncdb_compaction.cli_auth.acquire_token(io, db, &token_buffer);
-        std.debug.print("Existing token: {?}", .{token});
+
+        if (std.mem.eql(u8, sub_command, "status")) {
+            const token = try syncdb_compaction.auth.acquire_token(io, db, &token_buffer);
+            // TODO: fix output
+            std.debug.print("Existing token: {?}\n", .{token});
+        } else if (std.mem.eql(u8, sub_command, "login")) {
+            try syncdb_compaction.auth.login(io, db);
+        } else if (std.mem.eql(u8, sub_command, "help")) {
+            std.debug.print("Auth specific help\n", .{});
+        }
+    } else if (std.mem.eql(u8, argument, "help")) {
+        std.debug.print("No help yet\n", .{});
     }
+    std.debug.print("\n", .{});
 
     // Stdout is for the actual output of your application, for example if you
     // are implementing gzip, then only the compressed bytes should be sent to
@@ -156,6 +167,10 @@ pub fn main(init: std.process.Init) !void {
 
     try stdout_writer.flush(); // Don't forget to flush!
 }
+
+//  ------------------------------------------------------------------------
+//  Tests
+//  ------------------------------------------------------------------------
 
 test "migration is idempotent and inserts preserve UTF-8 and SQL punctuation" {
     const db = try Db.init(":memory:");

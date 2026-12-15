@@ -360,7 +360,7 @@ fn open_browser(io: std.Io, url: []const u8) !void {
 pub fn acquire_token(
     io: std.Io,
     db: anytype,
-    token_buffer: *[2 * KiB]u8,
+    token_buffer: []u8,
 ) !?OAuth2Token {
     // TODO: this is duplicated here and in main below, no bueno
     const config = OAuth2Config{
@@ -390,7 +390,7 @@ pub fn acquire_token(
         return null;
     }
 }
-pub fn main(
+pub fn login(
     io: std.Io,
     db: anytype,
 ) !void {
@@ -418,15 +418,10 @@ pub fn main(
     try write_authorization_url(config, &url_writer, &state, &pkce);
     const auth_url: []const u8 = url_writer.buffered();
 
-    // Print the authorization URL to stdout so it appears in the debugger's
-    // program-output stream rather than only in LLDB diagnostics.
-
     // Step2: Wait for callback
     // The actual code returned is 35bytes, however there is no rule in the
     // OAuth2 specification about the length. Therefore we have overcapacity
     // here.
-    //
-    //
     var code_buffer: [1 * KiB]u8 = undefined;
     var code: []u8 = &code_buffer;
     var result: anyerror!void = {};
@@ -450,7 +445,6 @@ pub fn main(
         };
     }
     _ = try result;
-    std.debug.print("code: {s}\n", .{code});
 
     // Step 3: After callback, exchange code for token
     var token_buffer: [1 * KiB]u8 = undefined;
@@ -464,15 +458,13 @@ pub fn main(
     );
 
     // Step 4: Store the refresh tokens in the database
-    // TODO(max): implement this
     try db.insert_auth_token(token);
 
     // Step 4: Use token for API requests
-    var auth_header_buffer: [4 * KiB]u8 = undefined;
-    var auth_header_writer: std.Io.Writer = .fixed(&auth_header_buffer);
-    try write_authorization_header(token, &auth_header_writer);
-    const auth_header: []const u8 = auth_header_writer.buffered();
-    std.debug.print("Auth Header:{s}\n", .{auth_header});
-
-    // Authorization: Bearer access_token_12345
+    // var auth_header_buffer: [4 * KiB]u8 = undefined;
+    // var auth_header_writer: std.Io.Writer = .fixed(&auth_header_buffer);
+    // try write_authorization_header(token, &auth_header_writer);
+    // const auth_header: []const u8 = auth_header_writer.buffered();
+    // std.debug.print("Auth Header:{s}\n", .{auth_header});
+    std.debug.print("Auth successfull\n", .{});
 }
