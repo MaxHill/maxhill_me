@@ -11,14 +11,11 @@ type CanonicalJsonEncoding =
   | ["object", Array<[string, CanonicalJsonEncoding]>];
 
 export function encodeCanonicalJson(value: unknown): string {
-  assertStrictJsonValue(value);
-  return JSON.stringify(encodeCanonicalJsonValue(value));
-}
-
-function assertStrictJsonValue(value: unknown): asserts value {
+  // This rejects sparse arrays, accessors, and other shapes the encoder below does not expect.
   if (!jsonValuesEqual(value, value)) {
     throw new Error("Invalid data: value must be strict JSON");
   }
+  return JSON.stringify(encodeCanonicalJsonValue(value));
 }
 
 function encodeCanonicalJsonValue(value: unknown): CanonicalJsonEncoding {
@@ -39,25 +36,22 @@ function encodeCanonicalJsonValue(value: unknown): CanonicalJsonEncoding {
   }
 
   if (Array.isArray(value)) {
-    const encodedItems: CanonicalJsonEncoding[] = [];
-    for (let index = 0; index < value.length; index += 1) {
-      encodedItems.push(encodeCanonicalJsonValue(value[index]));
-    }
-    return ["array", encodedItems];
+    return ["array", value.map(encodeCanonicalJsonValue)];
   }
 
   const objectValue = value as Record<string, unknown>;
-  const keys = Object.keys(objectValue).sort(compareUtf8);
-  const encodedEntries: Array<[string, CanonicalJsonEncoding]> = [];
-  for (const key of keys) {
-    const property = Object.getOwnPropertyDescriptor(objectValue, key);
-    if (!property || !property.enumerable || !("value" in property)) {
-      throw new Error("Invalid data: object properties must be enumerable data properties");
-    }
-    encodedEntries.push([key, encodeCanonicalJsonValue(property.value)]);
-  }
-
-  return ["object", encodedEntries];
+  return [
+    "object",
+    Object.keys(objectValue)
+      .sort(compareUtf8)
+      .map((key) => {
+        const property = Object.getOwnPropertyDescriptor(objectValue, key);
+        if (!property?.enumerable || !("value" in property)) {
+          throw new Error("Invalid data: object properties must be enumerable data properties");
+        }
+        return [key, encodeCanonicalJsonValue(property.value)];
+      }),
+  ];
 }
 
 function encodeFloat64Hex(value: number): string {

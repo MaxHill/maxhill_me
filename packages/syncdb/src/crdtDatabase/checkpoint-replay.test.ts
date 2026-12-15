@@ -54,7 +54,7 @@ function response(): SyncResponse {
 async function openFixture() {
   const name = `checkpoint-${crypto.randomUUID()}`;
   const lifecycle = new Lifecycle([]);
-  const sync = new Sync(new ClientState(), new RowStore([]), new OperationLog());
+  const sync = new Sync(new ClientState(), new RowStore(), new OperationLog());
   const db = await newDatabase(name)
     .addTable("users", {})
     .withClientId("reader")
@@ -84,7 +84,7 @@ async function requestState() {
 describe("checkpoint replay", () => {
   it("persists contenders and includes them in a local delete's observed context", async () => {
     const transaction = fixture.lifecycle.transaction([ROWS_STORE], "readwrite");
-    await new RowStore([]).saveRow(transaction, {
+    await new RowStore().saveRow(transaction, {
       table_name: "users", row_key: "u1",
       fields: {
         name: {

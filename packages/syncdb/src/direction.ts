@@ -35,10 +35,6 @@ export const asc: Direction = { __direction: "asc" };
  */
 export const desc: Direction = { __direction: "desc" };
 
-function isDirection(value: unknown): value is Direction {
-  return typeof value === "object" && value !== null && "__direction" in value;
-}
-
 /**
  * Resolves the overloaded `query(condition?, direction?)` arguments into a
  * concrete `QueryCondition` and IndexedDB cursor direction.
@@ -49,11 +45,8 @@ export function resolveQueryArgs(
   conditionOrDirection: QueryCondition | Direction,
   direction: Direction = asc,
 ): { condition: QueryCondition; idbDirection: IDBCursorDirection } {
-  if (isDirection(conditionOrDirection)) {
-    return {
-      condition: { type: "all" },
-      idbDirection: conditionOrDirection.__direction === "desc" ? "prev" : "next",
-    };
+  if ("__direction" in conditionOrDirection) {
+    return resolveQueryArgs({ type: "all" }, conditionOrDirection);
   }
   return {
     condition: conditionOrDirection,

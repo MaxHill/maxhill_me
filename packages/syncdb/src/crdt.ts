@@ -72,33 +72,23 @@ export type ORMapRow = {
   };
 };
 
-/**
- * Converts an internal row to a user
- * facing row by constructing a
- * object of the fields stored
- * in the CRDT.
- */
+/** Converts an internal row to a user facing row of its field values. */
 export function toUserRow(row: ORMapRow) {
   // Skip rows with no fields (deleted rows)
   if (Object.keys(row.fields).length === 0) {
     return undefined;
   }
-
-  const result: Record<string, any> = {};
+  const result: Record<string, any> = { _key: row[ROW_KEY] };
   for (const [field, fieldState] of Object.entries(row.fields)) {
     result[field] = fieldState.value;
   }
-
-  return Object.assign({ _key: row[ROW_KEY] }, result);
+  return result;
 }
-
-// CRDT value for a table (OR-Map)
-export type CRDTValue = Record<ValidKey, ORMapRow>;
 
 //  ------------------------------------------------------------------------
 //  Methods
 //  ------------------------------------------------------------------------
-export function compareDots(a: Dot, b: Dot): number {
+function compareDots(a: Dot, b: Dot): number {
   if (a.version !== b.version) {
     return a.version - b.version;
   }
@@ -141,109 +131,66 @@ function mergeField(row: ORMapRow, field: string, incoming: LWWField): void {
   }
 }
 
-function applyCheckpointToRow(
+/**
+ * Merge a delete into the row. The later dot wins, and the version vectors
+ * merge so the tombstone dominates every write that either delete observed.
+ */
+function mergeTombstone(
   row: ORMapRow,
-  operation: Extract<CRDTOperation, { type: "checkpointRow" }>,
+  incoming: { dot: Dot; versionVector: Record<string, number> },
 ): void {
-  // Merge the snapshot using original CRDT clocks. The checkpoint's publication
-  // dot is deliberately not used to date fields or the tombstone.
-  for (const [field, incoming] of Object.entries(operation.fields)) {
-    mergeField(row, field, incoming);
+  const current = row.tombstone;
+  const versionVector = { ...current?.versionVector };
+  for (const [clientId, version] of Object.entries(incoming.versionVector)) {
+    versionVector[clientId] = Math.max(versionVector[clientId] ?? version, version);
   }
-  if (operation.tombstone) {
-    const current = row.tombstone;
-    if (!current) {
-      row.tombstone = operation.tombstone;
-    } else {
-      const cmp = compareDots(operation.tombstone.dot, current.dot);
-      const versionVector = { ...current.versionVector };
-      for (const [clientId, version] of Object.entries(operation.tombstone.versionVector)) {
-        versionVector[clientId] = Math.max(versionVector[clientId] ?? -1, version);
-      }
-      row.tombstone = {
-        dot: cmp > 0 ? operation.tombstone.dot : current.dot,
-        versionVector,
-      };
-    }
-  }
-  if (row.tombstone) {
-    for (const [field, state] of Object.entries(row.fields)) {
-      mergeField(row, field, state);
-    }
+  const dot = current && compareDots(incoming.dot, current.dot) <= 0 ? current.dot : incoming.dot;
+  row.tombstone = { dot, versionVector };
+  for (const [field, state] of Object.entries(row.fields)) {
+    mergeField(row, field, state);
   }
 }
 
 export function applyOperationToRow(row: ORMapRow, operation: CRDTOperation): void {
-  row = validateRow(row);
-  operation = validateOperation(operation);
+  validateOperation(row, operation);
 
   if (operation.type === "setRow") {
-    // Check if tombstone dominates
-    if (row.tombstone) {
-      const seenVersion = row.tombstone.versionVector[operation.dot.clientId];
-      if (seenVersion !== undefined && operation.dot.version <= seenVersion) {
-        return; // Tombstone wins
-      }
+    const seenVersion = row.tombstone?.versionVector[operation.dot.clientId];
+    if (seenVersion !== undefined && operation.dot.version <= seenVersion) {
+      return; // Tombstone wins
     }
-
     for (const [field, value] of Object.entries(operation.fields)) {
       mergeField(row, field, { value, dot: operation.dot });
     }
   } else if (operation.type === "checkpointRow") {
-    applyCheckpointToRow(row, operation);
+    // Merge the snapshot using original CRDT clocks. The checkpoint's publication
+    // dot is deliberately not used to date fields or the tombstone.
+    for (const [field, incoming] of Object.entries(operation.fields)) {
+      mergeField(row, field, incoming);
+    }
+    // Re-filter against the existing tombstone even when the checkpoint has
+    // none, so a stored field the tombstone covers never survives.
+    const tombstone = operation.tombstone ?? row.tombstone;
+    if (tombstone) {
+      mergeTombstone(row, tombstone);
+    }
   } else if (operation.type === "removeRow") {
-    // Merge with existing tombstone if present
-    let finalTombstone: { dot: Dot; versionVector: Record<string, number> };
-
-    if (row.tombstone) {
-      // Use LWW for tombstone dots, and merge version vectors.
-      const cmp = compareDots(operation.dot, row.tombstone.dot);
-      const winningDot = cmp > 0 ? operation.dot : row.tombstone.dot;
-
-      // When merging two tombstones (concurrent deletes), we need to merge their version vectors.
-      // The merged version vector tracks the maximum version seen from each client
-      // across both deletes.
-      // This ensures the resulting tombstone dominates all writes that EITHER delete observed.
-      // Example: Delete A saw client1:v5, Delete B saw client1:v7 → merged sees client1:v7
-      const mergedVersionVector: Record<string, number> = {
-        ...row.tombstone.versionVector,
-      };
-      for (const [clientId, version] of Object.entries(operation.versionVector)) {
-        const existing = mergedVersionVector[clientId];
-        mergedVersionVector[clientId] =
-          existing !== undefined ? Math.max(existing, version) : version;
-      }
-
-      finalTombstone = { dot: winningDot, versionVector: mergedVersionVector };
-    } else {
-      finalTombstone = { dot: operation.dot, versionVector: operation.versionVector };
-    }
-
-    row.tombstone = finalTombstone;
-    for (const [field, fieldState] of Object.entries(row.fields)) {
-      mergeField(row, field, fieldState);
-    }
+    mergeTombstone(row, operation);
   }
 }
 
 //  ------------------------------------------------------------------------
 //  Validation
 //  ------------------------------------------------------------------------
-export function validateRow(row: ORMapRow) {
-  assert(row, "Row must be defined");
-  assert(row.fields, "Row.fields must be defined");
 
-  return row;
-}
-
-export function validateOperation(operation: CRDTOperation): CRDTOperation {
-  assert(operation, "Operation must be defined");
-  assert(operation.dot, "Operation.dot must be defined");
+/** Every caller validates its own input too; this guards the CRDT state itself. */
+function validateOperation(row: ORMapRow, operation: CRDTOperation): void {
+  assert(row?.fields, "Row.fields must be defined");
+  assert(operation?.dot, "Operation.dot must be defined");
   assert(
-    typeof operation.dot.version === "number",
+    typeof operation.dot.version === "number" && operation.dot.version >= 0,
     `Invalid dot version: ${operation.dot.version}`,
   );
-  assert(operation.dot.version >= 0, `Invalid dot version: ${operation.dot.version}`);
   assert(operation.dot.clientId, "Operation.dot.clientId must be defined");
   if (operation.type === "setRow") {
     assert(
@@ -255,21 +202,14 @@ export function validateOperation(operation: CRDTOperation): CRDTOperation {
     for (const [fieldKey, value] of Object.entries(operation.fields)) {
       assert(fieldKey !== "_key", "SetRow operation cannot set reserved _key field");
       assert(
-        isSerializable(value),
+        jsonValuesEqual(value, value),
         `SetRow operation has non-serializable field "${fieldKey}": ${typeof value}`,
       );
     }
   }
-
   if (operation.type === "removeRow") {
     for (const [clientId, version] of Object.entries(operation.versionVector)) {
       assert(version >= 0, `Invalid versionVector version for ${clientId}: ${version}`);
     }
   }
-
-  return operation;
-}
-
-export function isSerializable(value: any): boolean {
-  return jsonValuesEqual(value, value);
 }

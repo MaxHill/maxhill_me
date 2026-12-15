@@ -4,7 +4,6 @@ import { ClientState } from "../indexeddb/clientState.ts";
 import { RowStore } from "../indexeddb/rowStore.ts";
 import { OperationLog } from "../indexeddb/operationLog.ts";
 import { IndexDefinition } from "../indexes.ts";
-import { PersistedLogicalClock } from "../persistedLogicalClock.ts";
 import { OnUnauthorizedHandler, Sync, SyncHeadersProvider } from "../sync/index.ts";
 import {
   AddRelation,
@@ -30,17 +29,15 @@ export class CRDTDatabaseBuilder<
   private tables: Map<string, Map<string, string[]>> = new Map();
   private models: Map<string, TableModel> = new Map();
 
-  // Should these be part of the config?
   lifecycle?: Lifecycle;
-  logicalClock?: PersistedLogicalClock;
   syncManager?: Sync;
   private headersProvider?: SyncHeadersProvider;
   private onUnauthorized?: OnUnauthorizedHandler;
 
-  constructor(dbName: string, clientIdGenerator?: () => string) {
+  constructor(dbName: string) {
     assertValidDbName(dbName);
     this.dbName = dbName;
-    this.clientId = clientIdGenerator ? clientIdGenerator() : crypto.randomUUID();
+    this.clientId = crypto.randomUUID();
   }
 
   withLocalDatabaseName(name: string): CRDTDatabaseBuilder<TSchema, TModels> {
@@ -161,7 +158,7 @@ export class CRDTDatabaseBuilder<
 
     const lifecycle = this.lifecycle || new Lifecycle(indexDefinitions);
     const clientState = new ClientState();
-    const rowStore = new RowStore(lifecycle.indexes);
+    const rowStore = new RowStore();
     const operationLog = new OperationLog();
     const syncManager =
       this.syncManager ||

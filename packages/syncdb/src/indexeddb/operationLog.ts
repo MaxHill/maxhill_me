@@ -1,15 +1,13 @@
-import { assert } from "@maxhill/stdx";
+import { assert, promisifyIDBRequest } from "@maxhill/stdx";
 import { CRDTOperation } from "../crdt.ts";
-import { asyncCursorIterator, promisifyIDBRequest, validateTransactionStores } from "../utils.ts";
-import { OPERATIONS_STORE } from "./lifecycle.ts";
+import { asyncCursorIterator } from "../utils.ts";
+import { BY_CLIENT_SYNCED_INDEX, BY_SYNCED_INDEX, OPERATIONS_STORE } from "./lifecycle.ts";
 
 const SYNCED_STATUS = {
   NOT_SYNCED: 0,
   SYNCED: 1,
 } as const;
 
-const BY_SYNCED_INDEX = "by-synced";
-const BY_CLIENT_SYNCED_INDEX = "by-client-synced";
 export type PendingMutationRecord = {
   /**
    * This ID stays separate from the logical clock so the server can detect upload gaps and
@@ -21,16 +19,12 @@ export type PendingMutationRecord = {
 
 export class OperationLog {
   async saveRemoteOperation(tx: IDBTransaction, operation: CRDTOperation): Promise<void> {
-    validateTransactionStores(tx, [OPERATIONS_STORE]);
-    assert(operation, "CRDTOperation must be set when saving row");
     assert(
       Number.isSafeInteger(operation.serverVersion) && operation.serverVersion! >= 0,
       "Remote operation requires a server version",
     );
-
-    const store = tx.objectStore(OPERATIONS_STORE);
     await promisifyIDBRequest(
-      store.add({
+      tx.objectStore(OPERATIONS_STORE).add({
         operation: operation,
         synced: SYNCED_STATUS.SYNCED,
         serverVersion: operation.serverVersion,
@@ -43,16 +37,13 @@ export class OperationLog {
     operation: CRDTOperation,
     mutationID: number,
   ): Promise<void> {
-    validateTransactionStores(tx, [OPERATIONS_STORE], "readwrite");
     assert(
       operation.serverVersion === undefined,
       "Local pending operation cannot have serverVersion",
     );
     assert(Number.isSafeInteger(mutationID) && mutationID > 0, "Invalid pending mutation ID");
-
-    const store = tx.objectStore(OPERATIONS_STORE);
     await promisifyIDBRequest(
-      store.add({
+      tx.objectStore(OPERATIONS_STORE).add({
         operation: operation,
         synced: SYNCED_STATUS.NOT_SYNCED,
         mutationID,
@@ -60,19 +51,10 @@ export class OperationLog {
     );
   }
 
-  async batchSaveOperations(tx: IDBTransaction, operations: CRDTOperation[]): Promise<void> {
-    const savePromises: Promise<void>[] = [];
-    for (const operation of operations) {
-      savePromises.push(this.saveRemoteOperation(tx, operation));
-    }
-    await Promise.all(savePromises);
-  }
-
   async deleteCoveredAcceptedOperations(
     tx: IDBTransaction,
     checkpoints: readonly Extract<CRDTOperation, { type: "checkpointRow" }>[],
   ): Promise<void> {
-    validateTransactionStores(tx, [OPERATIONS_STORE], "readwrite");
     if (checkpoints.length === 0) {
       return;
     }
@@ -95,7 +77,6 @@ export class OperationLog {
     const cursorRequest = syncedIndex.openCursor(IDBKeyRange.only(SYNCED_STATUS.SYNCED));
     for await (const record of asyncCursorIterator<{
       operation: CRDTOperation;
-      synced: number;
       serverVersion?: number;
     }>(cursorRequest)) {
       if (record.serverVersion === undefined) {
@@ -110,34 +91,22 @@ export class OperationLog {
     }
   }
 
-  async countUnsyncedOperations(tx: IDBTransaction): Promise<number> {
-    validateTransactionStores(tx, [OPERATIONS_STORE]);
-    const store = tx.objectStore(OPERATIONS_STORE);
-    const index = store.index(BY_SYNCED_INDEX);
-
-    const countRequest = index.count(IDBKeyRange.only(SYNCED_STATUS.NOT_SYNCED));
-    return await promisifyIDBRequest(countRequest);
-  }
-
   async getPendingMutationsByClient(
     tx: IDBTransaction,
     clientId: string,
   ): Promise<PendingMutationRecord[]> {
-    validateTransactionStores(tx, [OPERATIONS_STORE]);
-    const store = tx.objectStore(OPERATIONS_STORE);
-    const index = store.index(BY_CLIENT_SYNCED_INDEX);
-
-    const result: PendingMutationRecord[] = [];
+    const index = tx.objectStore(OPERATIONS_STORE).index(BY_CLIENT_SYNCED_INDEX);
     const cursorRequest = index.openCursor(IDBKeyRange.only([clientId, SYNCED_STATUS.NOT_SYNCED]));
 
-    for await (const record of asyncCursorIterator<{
-      operation: CRDTOperation;
-      mutationID?: number;
-    }>(cursorRequest)) {
-      if (!Number.isSafeInteger(record.mutationID) || record.mutationID! <= 0) {
+    const result: PendingMutationRecord[] = [];
+    for await (const { mutationID, operation } of asyncCursorIterator<PendingMutationRecord>(
+      cursorRequest,
+    )) {
+      // Fail loudly: silently skipping a record would drop an unsynced write.
+      if (!Number.isSafeInteger(mutationID) || mutationID <= 0) {
         throw new Error("Pending record is missing a valid mutation ID");
       }
-      result.push({ mutationID: record.mutationID!, operation: record.operation });
+      result.push({ mutationID, operation });
     }
 
     result.sort((a, b) => a.mutationID - b.mutationID);
@@ -149,7 +118,6 @@ export class OperationLog {
     clientId: string,
     ackMutationID: number,
   ): Promise<void> {
-    validateTransactionStores(tx, [OPERATIONS_STORE], "readwrite");
     assert(
       Number.isSafeInteger(ackMutationID) && ackMutationID >= 0,
       "Invalid acknowledged mutation ID",
@@ -162,11 +130,8 @@ export class OperationLog {
     const index = store.index(BY_CLIENT_SYNCED_INDEX);
     const cursorRequest = index.openCursor(IDBKeyRange.only([clientId, SYNCED_STATUS.NOT_SYNCED]));
 
-    for await (const record of asyncCursorIterator<{
-      operation: CRDTOperation;
-      mutationID?: number;
-    }>(cursorRequest)) {
-      if (record.mutationID !== undefined && record.mutationID <= ackMutationID) {
+    for await (const record of asyncCursorIterator<PendingMutationRecord>(cursorRequest)) {
+      if (record.mutationID <= ackMutationID) {
         await promisifyIDBRequest(
           store.delete([record.operation.dot.clientId, record.operation.dot.version]),
         );

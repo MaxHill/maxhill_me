@@ -1,13 +1,12 @@
 import { applyOperationToRow, CRDTOperation } from "../crdt.ts";
-import { CLIENT_STATE_STORE, OPERATIONS_STORE, ROWS_STORE } from "../indexeddb/lifecycle.ts";
 import { RowStore } from "../indexeddb/rowStore.ts";
 import { OperationLog } from "../indexeddb/operationLog.ts";
 import { ClientState } from "../indexeddb/clientState.ts";
 import { PersistedLogicalClock } from "../persistedLogicalClock.ts";
-import { abortFailedTransaction, validateTransactionStores } from "../utils.ts";
+import { abortFailedTransaction } from "../utils.ts";
 import { isSyncError } from "./errors.ts";
-import { assertValidDbName } from "../dbName.ts";
 import { compareUtf8, encodeCanonicalJson } from "./canonical-json.ts";
+import { assertValidDbName } from "../dbName.ts";
 
 const WIRE_PROTOCOL_VERSION = 3;
 
@@ -96,36 +95,18 @@ function requireResponseMetadata(value: unknown): asserts value is SyncResponse 
 }
 
 export class Sync {
-  private clientState: ClientState;
-  private rowStore: RowStore;
-  private operationLog: OperationLog;
-  private headersProvider?: SyncHeadersProvider;
-  private onUnauthorized?: OnUnauthorizedHandler;
-
   // Preserve the existing positional public API for callers.
   // eslint-disable-next-line max-params
   constructor(
-    clientState: ClientState,
-    rowStore: RowStore,
-    operationLog: OperationLog,
-    headersProvider?: SyncHeadersProvider,
-    onUnauthorized?: OnUnauthorizedHandler,
-  ) {
-    this.clientState = clientState;
-    this.rowStore = rowStore;
-    this.operationLog = operationLog;
-    if (headersProvider) {
-      this.headersProvider = headersProvider;
-    }
-    if (onUnauthorized) {
-      this.onUnauthorized = onUnauthorized;
-    }
-  }
+    private clientState: ClientState,
+    private rowStore: RowStore,
+    private operationLog: OperationLog,
+    private headersProvider?: SyncHeadersProvider,
+    private onUnauthorized?: OnUnauthorizedHandler,
+  ) {}
 
   async createSyncRequest(tx: IDBTransaction, dbName: string): Promise<SyncRequest> {
     assertValidDbName(dbName);
-    validateTransactionStores(tx, [CLIENT_STATE_STORE, OPERATIONS_STORE]);
-
     const { clientId, lastSeenServerVersion, lastMutationID, lastGeneratedMutationID } =
       await this.clientState.getClientState(tx);
 
@@ -148,29 +129,18 @@ export class Sync {
       }
     }
 
-    const mutations = pendingMutations.map((entry) => ({
-      id: entry.mutationID,
-      operation: entry.operation,
-    }));
-
-    const requestHash = await this.createRequestHash({
+    const request = {
       protocolVersion: WIRE_PROTOCOL_VERSION,
       clientId,
       dbName,
       clientLastMutationID: lastMutationID,
       lastSeenServerVersion,
-      mutations,
-    });
-
-    return {
-      protocolVersion: WIRE_PROTOCOL_VERSION,
-      clientId,
-      dbName,
-      clientLastMutationID: lastMutationID,
-      lastSeenServerVersion,
-      mutations,
-      requestHash,
-    };
+      mutations: pendingMutations.map((entry) => ({
+        id: entry.mutationID,
+        operation: entry.operation,
+      })),
+    } as const;
+    return { ...request, requestHash: await this.createRequestHash(request) };
   }
 
   async sendSyncRequest(endpointUrl: string, request: SyncRequest): Promise<SyncResponse> {
@@ -222,8 +192,6 @@ export class Sync {
     logicalClock: PersistedLogicalClock,
     response: SyncResponse,
   ): Promise<Set<string>> {
-    validateTransactionStores(tx, [CLIENT_STATE_STORE, OPERATIONS_STORE, ROWS_STORE], "readwrite");
-
     const { clientId, lastSeenServerVersion, lastMutationID, lastGeneratedMutationID } =
       await this.clientState.getClientState(tx);
 
@@ -345,7 +313,9 @@ export class Sync {
       operationsByRow.get(key)!.push(operation);
     }
 
-    await this.operationLog.batchSaveOperations(tx, operations);
+    await Promise.all(
+      operations.map((operation) => this.operationLog.saveRemoteOperation(tx, operation)),
+    );
     await this.batchUpdateRows(tx, Array.from(operationsByRow.values()));
   }
 

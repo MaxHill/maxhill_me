@@ -1,8 +1,8 @@
+import { assert, promisifyIDBRequest } from "@maxhill/stdx";
 import { CLIENT_STATE_STORE, INDEXES_HASH, Lifecycle, ROWS_STORE } from "./indexeddb/lifecycle.ts";
 import { RowStore } from "./indexeddb/rowStore.ts";
-import { TABLE_NAME, toUserRow } from "./crdt.ts";
+import { ORMapRow, TABLE_NAME } from "./crdt.ts";
 import { asc, Direction, resolveQueryArgs } from "./direction.ts";
-import { promisifyIDBRequest, validateTransactionStores } from "./utils.ts";
 
 export class Index<TRow = Record<string, any>> {
   constructor(
@@ -10,52 +10,24 @@ export class Index<TRow = Record<string, any>> {
     private indexName: string,
     private lifecycle: Lifecycle,
     /** The owning table's decoding and relation loading. */
-    private read: (rows: AsyncIterable<Record<string, any>>) => AsyncIterable<TRow>,
+    private read: (rows: AsyncIterable<ORMapRow>) => AsyncIterable<TRow>,
   ) {
-    const indexNames = (this.lifecycle.indexes || []).map((index) => index.name);
-    if (!indexNames.includes(this.indexName)) {
-      throw new Error(
-        `Specified index ${indexName} does not exist in indexes:\n${indexNames.map(
-          (index) => `   ${index} /n`,
-        )}`,
-      );
-    }
+    const indexNames = (lifecycle.indexes ?? []).map((index) => index.name);
+    assert(
+      indexNames.includes(indexName),
+      `Index ${indexName} does not exist. Indexes: ${indexNames.join(", ")}`,
+    );
   }
 
   async *query(
     conditionOrDirection: QueryCondition | Direction = { type: "all" },
     direction: Direction = asc,
   ): AsyncGenerator<TRow, void, unknown> {
-    const indexNames = (this.lifecycle.indexes || []).map((index) => index.name);
-    if (!indexNames.includes(this.indexName)) {
-      throw new Error(
-        `Invalid index ${this.indexName} does not exist in indexes:/n${indexNames.map(
-          (index) => `   ${index} /n`,
-        )}`,
-      );
-    }
-
     const { condition, idbDirection } = resolveQueryArgs(conditionOrDirection, direction);
-
     const tx = this.lifecycle.transaction([ROWS_STORE], "readonly");
-    const rowStore = new RowStore(this.lifecycle.indexes);
-    const queryIterator = rowStore.query(
-      tx,
-      this.tableName,
-      condition,
-      this.indexName,
-      idbDirection,
+    yield* this.read(
+      new RowStore().query(tx, this.tableName, condition, this.indexName, idbDirection),
     );
-
-    async function* userRows() {
-      for await (const row of queryIterator) {
-        const result = toUserRow(row);
-        if (result) {
-          yield result;
-        }
-      }
-    }
-    yield* this.read(userRows());
   }
 }
 
@@ -293,7 +265,7 @@ interface RangeBounds {
  * @returns An object with min and max bounds appropriate for the value's type
  * @throws Error if the value type is not supported by IndexedDB keys
  */
-export function calculateBounds(sampleValue: IDBValidKey): RangeBounds {
+function calculateBounds(sampleValue: IDBValidKey): RangeBounds {
   if (typeof sampleValue === "number") {
     if (!Number.isFinite(sampleValue)) {
       throw new Error(
@@ -334,25 +306,19 @@ export function calculateBounds(sampleValue: IDBValidKey): RangeBounds {
   );
 }
 
+/** Compares keys for equality, treating Dates with the same time as equal. */
+function keysEqual(a: IDBValidKey, b: IDBValidKey): boolean {
+  return a === b || (a instanceof Date && b instanceof Date && a.getTime() === b.getTime());
+}
+
 /**
- * Converts a query payload into an IndexedDB IDBKeyRange for use in index queries.
+ * Converts a query into an IDBKeyRange. The range includes the table name as
+ * the first component of the key, so many tables share one object store.
  *
- * This function translates the high-level query objects created by the query builder
- * functions (exact, above, below, between) into low-level IDBKeyRange objects that
- * IndexedDB can use for efficient index scans.
- *
- * The resulting range includes the table name as the first component of the key,
- * enabling multi-table indexes in a single object store.
- *
- * @param table - The table name to include in the range keys
- * @param query - The query object to convert
- * @returns An IDBKeyRange configured according to the query
- *
- * @throws {Error} If the query type is unsupported or invalid
- * @throws {Error} If bounds are equal with any exclusive bound
+ * @throws {Error} If bounds are equal with any bound exclusive
  * @throws {Error} If the value type is not supported (see calculateBounds)
  *
- * @internal This function is primarily for internal use by the query execution system.
+ * @internal
  */
 export function queryToIDBRange(table: string, query: QueryCondition): IDBKeyRange {
   if (query.type === "all") {
@@ -361,53 +327,26 @@ export function queryToIDBRange(table: string, query: QueryCondition): IDBKeyRan
   if (query.type === "exact") {
     return IDBKeyRange.only([table, query.value]);
   }
-
-  // Get a sample value from the query to determine bounds
-  const sampleValue =
-    query.type === "between"
-      ? query.lowerValue
-      : query.type === "above" || query.type === "below"
-        ? query.value
-        : undefined;
-
-  if (sampleValue === undefined) {
-    throw new Error("Unable to determine value from query");
-  }
-
-  const bounds = calculateBounds(sampleValue);
-
+  const bounds = calculateBounds(query.type === "between" ? query.lowerValue : query.value);
   if (query.type === "above") {
     return IDBKeyRange.bound(
       [table, query.value],
       [table, bounds.max],
-      !query.options.inclusive, // lowerOpen - invert because inclusive means closed
+      !query.options.inclusive,
       false,
     );
-  } else if (query.type === "below") {
-    const lower = [table, bounds.min];
-    const upper = [table, query.value];
-    const lowerOpen = false;
-    const upperOpen = !query.options.inclusive;
-
-    validateRangeBounds(bounds.min, query.value, lowerOpen, upperOpen);
-
-    return IDBKeyRange.bound(lower, upper, lowerOpen, upperOpen);
-  } else if (query.type === "between") {
-    const lower = [table, query.lowerValue];
-    const upper = [table, query.upperValue];
-    const lowerOpen = !query.options.inclusiveLower;
-    const upperOpen = !query.options.inclusiveUpper;
-
-    validateRangeBounds(query.lowerValue, query.upperValue, lowerOpen, upperOpen);
-
-    return IDBKeyRange.bound(lower, upper, lowerOpen, upperOpen);
   }
-
-  throw new Error(
-    `Query type not supported: ${
-      query["type"] || '""'
-    }. \n  Supported types: exact, above, below, between`,
-  );
+  const [lower, upper, lowerOpen, upperOpen] =
+    query.type === "below"
+      ? [bounds.min, query.value, false, !query.options.inclusive]
+      : [
+          query.lowerValue,
+          query.upperValue,
+          !query.options.inclusiveLower,
+          !query.options.inclusiveUpper,
+        ];
+  validateRangeBounds(lower, upper, lowerOpen, upperOpen);
+  return IDBKeyRange.bound([table, lower], [table, upper], lowerOpen, upperOpen);
 }
 
 //  ------------------------------------------------------------------------
@@ -430,22 +369,6 @@ export interface IndexDefinition {
    * "firstName"] for compound
    */
   keys: string[];
-}
-
-/**
- * Converts a Map-based table structure to IndexDefinition array.
- * Used internally by CRDTDatabaseBuilder.
- */
-export function createIndexDefinitionsFromTables(
-  tables: Map<string, Map<string, string[]>>,
-): IndexDefinition[] {
-  const definitions: IndexDefinition[] = [];
-  for (const [tableName, indexes] of tables) {
-    for (const [indexName, keys] of indexes) {
-      definitions.push({ name: indexName, table: tableName, keys });
-    }
-  }
-  return definitions;
 }
 
 /**
@@ -525,8 +448,6 @@ export function hashIndexDefinitions(indexes: IndexDefinition[] = []) {
  * @param indexes - The desired index definitions
  * @returns Promise that resolves to true if indexes need updating, false otherwise
  *
- * @throws {Error} If the transaction doesn't include CLIENT_STATE_STORE
- *
  * @example
  * ```typescript
  * const tx = db.transaction([CLIENT_STATE_STORE], 'readonly');
@@ -543,8 +464,6 @@ export async function needIndexUpdate(
   tx: IDBTransaction,
   indexes: IndexDefinition[] = [],
 ): Promise<boolean> {
-  validateTransactionStores(tx, [CLIENT_STATE_STORE]);
-
   const store = tx.objectStore(CLIENT_STATE_STORE);
   const currentHash = await promisifyIDBRequest(store.get(INDEXES_HASH));
   const nextHash = hashIndexDefinitions(indexes);
@@ -570,35 +489,4 @@ export async function needIndexUpdate(
  */
 export function createIndexName(table: string, name: string) {
   return `${table}_${name}`;
-}
-
-/**
- * Compares two IDBValidKey values for equality, handling Date objects correctly.
- *
- * Unlike strict equality (===), this function compares Date objects by their timestamp
- * value rather than by reference, ensuring that two Date objects with the same time
- * are considered equal.
- *
- * @param a - First key to compare
- * @param b - Second key to compare
- * @returns true if keys are equal, false otherwise
- *
- * @example
- * ```typescript
- * keysEqual(5, 5) // true
- * keysEqual('a', 'a') // true
- * keysEqual(new Date(2024, 0, 1), new Date(2024, 0, 1)) // true
- * keysEqual(new Date(2024, 0, 1), new Date(2024, 0, 2)) // false
- * ```
- *
- * @internal
- */
-function keysEqual(a: IDBValidKey, b: IDBValidKey): boolean {
-  if (a === b) {
-    return true;
-  }
-  if (a instanceof Date && b instanceof Date) {
-    return a.getTime() === b.getTime();
-  }
-  return false;
 }

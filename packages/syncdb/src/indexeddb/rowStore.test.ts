@@ -94,7 +94,7 @@ describe("RowStore", () => {
     });
     lifecycle = new Lifecycle(indexes);
     await lifecycle.open(dbName);
-    rowStore = new RowStore(indexes);
+    rowStore = new RowStore();
 
     const saveTx = lifecycle.transaction(ROWS_STORE, "readwrite");
     await rowStore.saveRow(saveTx, {

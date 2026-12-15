@@ -7,19 +7,17 @@ import {
 import { ClientState } from "../indexeddb/clientState.ts";
 import { OperationLog } from "../indexeddb/operationLog.ts";
 import { RowStore } from "../indexeddb/rowStore.ts";
-import { LWWField, ROW_KEY } from "../crdt.ts";
 import { PersistedLogicalClock } from "../persistedLogicalClock.ts";
 import { Sync, SyncResponse } from "../sync/index.ts";
 import { SyncResponseIntegrityError } from "../sync/errors.ts";
-import { promisifyIDBRequest } from "../utils.ts";
 import { Table, TableModel } from "../table.ts";
+import { assertValidDbName } from "../dbName.ts";
 import { DatabaseSchema, EmptySchema, ModelSchema, RelationsOf, RowOf } from "../types.ts";
 import {
   type SourceFilter,
   type SubscriptionCallbackHandler,
   TableSubscriptions,
 } from "../tableSubscriptions.ts";
-import { assertValidDbName } from "../dbName.ts";
 
 export class CRDTDatabase<
   TSchema extends DatabaseSchema = EmptySchema,
@@ -41,7 +39,7 @@ export class CRDTDatabase<
   // Preserve the existing positional public API for callers.
   // eslint-disable-next-line max-params
   constructor(
-    dbName: string = "crdt-db",
+    dbName: string,
     tables: Map<string, Map<string, string[]>>,
     syncRemote: string,
     sync: Sync,
@@ -58,7 +56,7 @@ export class CRDTDatabase<
 
     this.lifecycle = storageRepository;
     this.clientState = new ClientState();
-    this.rowStore = new RowStore(storageRepository.indexes);
+    this.rowStore = new RowStore();
     this.operationLog = new OperationLog();
     this.syncManager = sync;
     this.logicalClock = new PersistedLogicalClock(this.clientState);
@@ -112,32 +110,6 @@ export class CRDTDatabase<
       clientState: this.clientState,
       tableSubscriptions: this.tableSubscriptions,
     });
-  }
-
-  /**
-   * Get all rows in a table (uses IndexedDB index)
-   * TODO: This should be removed in favor of query
-   */
-  async getAllRows(table: string): Promise<Map<IDBValidKey, Record<string, any>>> {
-    const tx = this.lifecycle.transaction([ROWS_STORE], "readonly");
-    const store = tx.objectStore("rows");
-    const index = store.index("by-table");
-    const records = await promisifyIDBRequest(index.getAll(table));
-
-    const result = new Map<IDBValidKey, Record<string, any>>();
-    for (const row of records) {
-      if (Object.keys(row.fields).length > 0) {
-        let rowData: Record<string, any> = {};
-        for (const [field, fieldState] of Object.entries(row.fields)) {
-          rowData[field] = (fieldState as LWWField).value;
-        }
-
-        rowData = Object.assign({ _key: row[ROW_KEY] }, rowData);
-        result.set(row[ROW_KEY], rowData);
-      }
-    }
-
-    return result;
   }
 
   async sync(response?: SyncResponse): Promise<void> {

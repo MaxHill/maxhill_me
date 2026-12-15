@@ -2,6 +2,7 @@ import {
   applyOperationToRow,
   CRDTOperation,
   Dot,
+  ORMapRow,
   toUserRow,
   ValidKey,
 } from "./crdt.ts";
@@ -63,42 +64,18 @@ export class Table<
   TRelations extends Record<string, RelationSchema> = {},
   TInclude extends keyof TRelations = never,
 > {
-  private tableName: string;
-  private indexes: Map<string, string[]>;
-  private dependencies: TableDependencies;
-  private included: string[];
-  private lifecycle: Lifecycle;
-  private rowStore: RowStore;
-  private operationLog: OperationLog;
-  private clientId: string;
-  private logicalClock: PersistedLogicalClock;
-  private clientState: ClientState;
-  private tableSubscriptions: TableSubscriptions;
-
   constructor(
-    tableName: string,
-    indexes: Map<string, string[]>,
-    dependencies: TableDependencies,
-    included: string[] = [],
-  ) {
-    this.tableName = tableName;
-    this.indexes = indexes;
-    this.dependencies = dependencies;
-    this.included = included;
-    this.lifecycle = dependencies.lifecycle;
-    this.rowStore = dependencies.rowStore;
-    this.operationLog = dependencies.operationLog;
-    this.clientId = dependencies.clientId;
-    this.logicalClock = dependencies.logicalClock;
-    this.clientState = dependencies.clientState;
-    this.tableSubscriptions = dependencies.tableSubscriptions;
-  }
+    private tableName: string,
+    private indexes: Map<string, string[]>,
+    private dependencies: TableDependencies,
+    private included: string[] = [],
+  ) {}
 
   subscribe(
     handler: SubscriptionCallbackHandler,
     source: SourceFilter = "all",
   ): () => void {
-    return this.tableSubscriptions.subscribe(this.tableName, handler, source);
+    return this.dependencies.tableSubscriptions.subscribe(this.tableName, handler, source);
   }
 
   /**
@@ -121,55 +98,31 @@ export class Table<
   }
 
   async set(rowKey: ValidKey, value: WriteRow<TRow>): Promise<void> {
-    this.assertNotRelation(Object.keys(value));
-    if (value._key) {
+    const { _key, ...fields } = value;
+    assert(
+      _key === undefined || _key === rowKey,
+      `Cannot set _key to a different value than the row key. ` +
+        `Expected '_key' to be '${rowKey}' but got '${_key}'. ` +
+        `The _key field is reserved and managed automatically.`,
+    );
+    for (const field of Object.keys(fields)) {
+      // Writing a relation would store a copy of the related rows.
       assert(
-        value._key === rowKey,
-        `Cannot set _key to a different value than the row key. ` +
-          `Expected '_key' to be '${rowKey}' but got '${value._key}'. ` +
-          `The _key field is reserved and managed automatically.`,
+        !this.dependencies.model.relations.has(field),
+        `Cannot write ${field} on table ${this.tableName}: it is a relation, not a field.`,
       );
     }
-    // Strip _key before storing
-    const { _key, ...fields } = value;
-
-    const tx = this.lifecycle.transaction(
-      [CLIENT_STATE_STORE, ROWS_STORE, OPERATIONS_STORE],
-      "readwrite",
-    );
-
-    try {
-      const row = await this.rowStore.getRow(tx, this.tableName, rowKey);
-
-      const { dot, mutationID } = await this.nextMutation(tx);
-      const operation: CRDTOperation = {
-        type: "setRow",
-        tableName: this.tableName,
-        rowKey,
-        fields,
-        dot,
-      };
-
-      applyOperationToRow(row, operation);
-
-      await Promise.all([
-        this.rowStore.saveRow(tx, row),
-        this.operationLog.saveLocalPendingOperation(tx, operation, mutationID),
-      ]);
-      await this.lifecycle.commit(tx);
-      this.tableSubscriptions.notify(this.tableName, "local");
-    } catch (error) {
-      abortFailedTransaction(tx);
-      throw error;
-    }
+    await this.write(rowKey, (dot) => ({
+      type: "setRow",
+      tableName: this.tableName,
+      rowKey,
+      fields,
+      dot,
+    }));
   }
 
   async delete(rowKey: ValidKey) {
-    const tx = this.lifecycle.transaction(["clientState", "rows", "operations"], "readwrite");
-
-    try {
-      const row = await this.rowStore.getRow(tx, this.tableName, rowKey);
-
+    await this.write(rowKey, (dot, row) => {
       // A local delete observes all retained writes, not only the visible winners.
       const versionVector: Record<string, number> = { ...row.tombstone?.versionVector };
       for (const fieldState of Object.values(row.fields)) {
@@ -178,39 +131,16 @@ export class Table<
           versionVector[clientId] = Math.max(versionVector[clientId] ?? 0, candidate.dot.version);
         }
       }
-
-      const { dot, mutationID } = await this.nextMutation(tx);
-      const operation: CRDTOperation = {
-        type: "removeRow",
-        tableName: this.tableName,
-        rowKey,
-        dot,
-        versionVector,
-      };
-
-      applyOperationToRow(row, operation);
-
-      await Promise.all([
-        this.rowStore.saveRow(tx, row),
-        this.operationLog.saveLocalPendingOperation(tx, operation, mutationID),
-      ]);
-      await this.lifecycle.commit(tx);
-      this.tableSubscriptions.notify(this.tableName, "local");
-    } catch (error) {
-      abortFailedTransaction(tx);
-      throw error;
-    }
+      return { type: "removeRow", tableName: this.tableName, rowKey, dot, versionVector };
+    });
   }
 
   //  ------------------------------------------------------------------------
   //  Access
   //  ------------------------------------------------------------------------
   async get(rowKey: ValidKey): Promise<WithRelations<TRow, TRelations, TInclude> | undefined> {
-    const tx = this.lifecycle.transaction(["rows"], "readonly");
-    const row = toUserRow(await this.rowStore.getRow(tx, this.tableName, rowKey));
-    if (!row) {
-      return undefined;
-    }
+    const tx = this.dependencies.lifecycle.transaction([ROWS_STORE], "readonly");
+    const row = await this.dependencies.rowStore.getRow(tx, this.tableName, rowKey);
     for await (const result of this.read([row])) {
       return result;
     }
@@ -222,25 +152,10 @@ export class Table<
     direction: Direction = asc,
   ): AsyncGenerator<WithRelations<TRow, TRelations, TInclude>, void, unknown> {
     const { condition, idbDirection } = resolveQueryArgs(conditionOrDirection, direction);
-
-    const tx = this.lifecycle.transaction([ROWS_STORE], "readonly");
-    const queryIterator = this.rowStore.query(
-      tx,
-      this.tableName,
-      condition,
-      undefined,
-      idbDirection,
+    const tx = this.dependencies.lifecycle.transaction([ROWS_STORE], "readonly");
+    yield* this.read(
+      this.dependencies.rowStore.query(tx, this.tableName, condition, undefined, idbDirection),
     );
-
-    async function* userRows() {
-      for await (const row of queryIterator) {
-        const result = toUserRow(row);
-        if (result) {
-          yield result;
-        }
-      }
-    }
-    yield* this.read(userRows());
   }
 
   index<TIndexName extends keyof TIndexes & string>(
@@ -250,21 +165,27 @@ export class Table<
       this.indexes.has(indexName),
       `Table ${this.tableName} does not have an index called ${indexName}`,
     );
-    return new Index(this.tableName, indexName, this.lifecycle, (rows) => this.read(rows));
+    return new Index(this.tableName, indexName, this.dependencies.lifecycle, (rows) =>
+      this.read(rows),
+    );
   }
 
   //  ------------------------------------------------------------------------
   //  Private
   //  ------------------------------------------------------------------------
 
-  /** Decode stored rows, drop the ones the decoder rejects, and embed included relations. */
+  /**
+   * Turn stored rows into user rows, drop deleted rows and the ones the decoder
+   * rejects, and embed included relations.
+   */
   private async *read(
-    rows: AsyncIterable<Record<string, any>> | Iterable<Record<string, any>>,
+    rows: AsyncIterable<ORMapRow> | Iterable<ORMapRow>,
   ): AsyncGenerator<WithRelations<TRow, TRelations, TInclude>> {
     const decode = this.dependencies.model.decode;
     const decoded: AnyRow[] = [];
-    for await (const row of rows) {
-      const result = decode ? decode(row as RawRow) : (row as AnyRow);
+    for await (const stored of rows) {
+      const row = toUserRow(stored);
+      const result = row && decode ? decode(row as RawRow) : (row as AnyRow | undefined);
       if (!result) {
         continue;
       }
@@ -300,19 +221,31 @@ export class Table<
     return result;
   }
 
-  /** Relations are read-only fields; writing one would store a copy of the related rows. */
-  private assertNotRelation(fields: string[]): void {
-    for (const field of fields) {
-      assert(
-        !this.dependencies.model.relations.has(field),
-        `Cannot write ${field} on table ${this.tableName}: it is a relation, not a field.`,
-      );
+  /** Apply one local operation to its row and log it as a pending mutation, atomically. */
+  private async write(
+    rowKey: ValidKey,
+    operationFor: (dot: Dot, row: ORMapRow) => CRDTOperation,
+  ): Promise<void> {
+    const { lifecycle, rowStore, operationLog, clientState, logicalClock } = this.dependencies;
+    const tx = lifecycle.transaction(
+      [CLIENT_STATE_STORE, ROWS_STORE, OPERATIONS_STORE],
+      "readwrite",
+    );
+    try {
+      const row = await rowStore.getRow(tx, this.tableName, rowKey);
+      const mutationID = await clientState.allocateMutationID(tx);
+      const version = await logicalClock.tick(tx);
+      const operation = operationFor({ clientId: this.dependencies.clientId, version }, row);
+      applyOperationToRow(row, operation);
+      await Promise.all([
+        rowStore.saveRow(tx, row),
+        operationLog.saveLocalPendingOperation(tx, operation, mutationID),
+      ]);
+      await lifecycle.commit(tx);
+      this.dependencies.tableSubscriptions.notify(this.tableName, "local");
+    } catch (error) {
+      abortFailedTransaction(tx);
+      throw error;
     }
-  }
-
-  private async nextMutation(tx: IDBTransaction): Promise<{ dot: Dot; mutationID: number }> {
-    const mutationID = await this.clientState.allocateMutationID(tx);
-    const version = await this.logicalClock.tick(tx);
-    return { dot: { clientId: this.clientId, version }, mutationID };
   }
 }

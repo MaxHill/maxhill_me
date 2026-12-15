@@ -19,7 +19,7 @@ if (!process.argv[0]) throw new Error("No database name provided");
 process.stderr.write(`DB_name: ${process.argv[2]}\n`);
 let testLifecycle = new Lifecycle([{ table: "users", name: "user_age_index", keys: ["age"] }]);
 const clientState = new ClientState();
-const rowStore = new RowStore(testLifecycle.indexes);
+const rowStore = new RowStore();
 const operationLog = new OperationLog();
 const syncManager = new Sync(
   clientState,

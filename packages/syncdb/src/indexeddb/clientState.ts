@@ -1,5 +1,4 @@
-import { assert } from "@maxhill/stdx";
-import { promisifyIDBRequest, validateTransactionStores } from "../utils.ts";
+import { assert, promisifyIDBRequest } from "@maxhill/stdx";
 import { CLIENT_STATE_STORE } from "./lifecycle.ts";
 
 const LAST_SEEN_SERVER_VERSION = "lastSeenServerVersion";
@@ -17,51 +16,36 @@ export class ClientState {
     lastMutationID: number;
     lastGeneratedMutationID: number;
   }> {
-    validateTransactionStores(tx, [CLIENT_STATE_STORE]);
     const store = tx.objectStore(CLIENT_STATE_STORE);
-
-    const clientId = await promisifyIDBRequest(store.get(CLIENT_ID));
-    const lastSeenServerVersion = await promisifyIDBRequest(
-      store.get(LAST_SEEN_SERVER_VERSION),
-    );
-    const lastMutationID = await promisifyIDBRequest(store.get(LAST_MUTATION_ID));
-    const lastGeneratedMutationID = await promisifyIDBRequest(
-      store.get(LAST_GENERATED_MUTATION_ID),
-    );
-
+    const state = {
+      clientId: await promisifyIDBRequest(store.get(CLIENT_ID)),
+      lastSeenServerVersion: await promisifyIDBRequest(store.get(LAST_SEEN_SERVER_VERSION)),
+      lastMutationID: await promisifyIDBRequest(store.get(LAST_MUTATION_ID)),
+      lastGeneratedMutationID: await promisifyIDBRequest(store.get(LAST_GENERATED_MUTATION_ID)),
+    };
     assert(
-      Number.isSafeInteger(lastMutationID) && lastMutationID >= 0,
+      Number.isSafeInteger(state.lastMutationID) && state.lastMutationID >= 0,
       "Invalid acknowledged mutation frontier",
     );
     assert(
-      Number.isSafeInteger(lastGeneratedMutationID) &&
-        lastGeneratedMutationID >= lastMutationID,
+      Number.isSafeInteger(state.lastGeneratedMutationID) &&
+        state.lastGeneratedMutationID >= state.lastMutationID,
       "Invalid generated mutation frontier",
     );
-    return {
-      clientId,
-      lastSeenServerVersion,
-      lastMutationID,
-      lastGeneratedMutationID,
-    };
+    return state;
   }
 
   async saveClientId(tx: IDBTransaction, clientId: string): Promise<void> {
-    validateTransactionStores(tx, [CLIENT_STATE_STORE], "readwrite");
-    const store = tx.objectStore(CLIENT_STATE_STORE);
-
-    await promisifyIDBRequest(store.put(clientId, CLIENT_ID));
+    await promisifyIDBRequest(tx.objectStore(CLIENT_STATE_STORE).put(clientId, CLIENT_ID));
   }
 
   async saveServerVersion(tx: IDBTransaction, newServerVersion: number): Promise<void> {
-    validateTransactionStores(tx, [CLIENT_STATE_STORE], "readwrite");
-    const store = tx.objectStore(CLIENT_STATE_STORE);
-
-    await promisifyIDBRequest(store.put(newServerVersion, LAST_SEEN_SERVER_VERSION));
+    await promisifyIDBRequest(
+      tx.objectStore(CLIENT_STATE_STORE).put(newServerVersion, LAST_SEEN_SERVER_VERSION),
+    );
   }
 
   async setLastMutationID(tx: IDBTransaction, mutationID: number): Promise<void> {
-    validateTransactionStores(tx, [CLIENT_STATE_STORE], "readwrite");
     const store = tx.objectStore(CLIENT_STATE_STORE);
     const current = await promisifyIDBRequest<number>(store.get(LAST_MUTATION_ID));
     const generated = await promisifyIDBRequest<number>(store.get(LAST_GENERATED_MUTATION_ID));
@@ -73,35 +57,28 @@ export class ClientState {
   }
 
   async allocateMutationID(tx: IDBTransaction): Promise<number> {
-    validateTransactionStores(tx, [CLIENT_STATE_STORE], "readwrite");
     const store = tx.objectStore(CLIENT_STATE_STORE);
     const current = await promisifyIDBRequest<number>(store.get(LAST_GENERATED_MUTATION_ID));
     const next = current + 1;
-    assert(Number.isSafeInteger(current) && current >= 0 && Number.isSafeInteger(next),
-      "Mutation ID must remain a safe integer");
+    assert(
+      Number.isSafeInteger(current) && current >= 0 && Number.isSafeInteger(next),
+      "Mutation ID must remain a safe integer",
+    );
     await promisifyIDBRequest(store.put(next, LAST_GENERATED_MUTATION_ID));
     return next;
   }
 
   async getVersion(tx: IDBTransaction): Promise<number> {
-    validateTransactionStores(tx, [CLIENT_STATE_STORE]);
     const store = tx.objectStore(CLIENT_STATE_STORE);
     const version = await promisifyIDBRequest(store.get(LOGICAL_CLOCK));
-
-    assert(version !== undefined, "Version should never be undefined since it's initialized to -1");
     assert(
-      version >= -1,
-      "Version could never be less than initialized value -1. Got: " + version,
+      Number.isSafeInteger(version) && version >= -1,
+      `Logical clock must be a safe integer of at least -1. Got: ${version}`,
     );
     return version;
   }
 
-  async setVersion(tx: IDBTransaction, version: number): Promise<number> {
-    validateTransactionStores(tx, [CLIENT_STATE_STORE], "readwrite");
-    const store = tx.objectStore(CLIENT_STATE_STORE);
-
-    await promisifyIDBRequest(store.put(version, LOGICAL_CLOCK));
-
-    return version;
+  async setVersion(tx: IDBTransaction, version: number): Promise<void> {
+    await promisifyIDBRequest(tx.objectStore(CLIENT_STATE_STORE).put(version, LOGICAL_CLOCK));
   }
 }

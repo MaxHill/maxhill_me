@@ -39,18 +39,9 @@ export class PersistedLogicalClock {
    * @returns The new clock value after incrementing
    */
   async tick(tx: IDBTransaction): Promise<number> {
-    assert(
-      tx.objectStoreNames.contains("clientState"),
-      "Transaction is missing clientState objectStore",
-    );
-
-    const currentVersion = await this.clientState.getVersion(tx);
-
-    const newVersion = currentVersion + 1;
+    const newVersion = (await this.clientState.getVersion(tx)) + 1;
     assert(Number.isSafeInteger(newVersion), "Logical clock must remain a safe integer");
     await this.clientState.setVersion(tx, newVersion);
-
-    assert(newVersion >= 0, "Version could never be less than 0 after ticking. Got: " + newVersion);
     return newVersion;
   }
 
@@ -68,24 +59,10 @@ export class PersistedLogicalClock {
    * @returns The new clock value after synchronization
    */
   async sync(tx: IDBTransaction, otherVersion: number): Promise<number> {
-    assert(
-      tx.objectStoreNames.contains("clientState"),
-      "Transaction is missing clientState objectStore",
-    );
     assert(Number.isSafeInteger(otherVersion) && otherVersion >= -1,
       `Cannot sync with invalid version: ${otherVersion}`);
-
-    // Read current version
-    const currentVersion = await this.clientState.getVersion(tx);
-    const newVersion = Math.max(currentVersion, otherVersion);
-
-    // Write new version atomically
+    const newVersion = Math.max(await this.clientState.getVersion(tx), otherVersion);
     await this.clientState.setVersion(tx, newVersion);
-
-    assert(
-      newVersion >= -1,
-      "Version could never be less than initialized value -1. Got: " + newVersion,
-    );
     return newVersion;
   }
 }

@@ -23,7 +23,7 @@ function serverCheckpoint(): SyncResponse {
   };
 }
 
-const sync = new Sync(new ClientState(), new RowStore([]), new OperationLog());
+const sync = new Sync(new ClientState(), new RowStore(), new OperationLog());
 describe("Sync response hash compatibility", () => {
   it("matches a real server checkpoint with fractional and large numbers", async () => {
     await expect(sync.validateResponseHash(serverCheckpoint())).resolves.toBe(true);

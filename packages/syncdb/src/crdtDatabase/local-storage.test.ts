@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import "fake-indexeddb/auto";
 import { newDatabase } from "./builder.ts";
-import { promisifyIDBRequest } from "../utils.ts";
+import { promisifyIDBRequest } from "@maxhill/stdx";
 
 afterEach(() => vi.restoreAllMocks());
 

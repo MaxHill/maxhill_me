@@ -15,7 +15,7 @@ import { Sync, type SyncResponse } from "./index.ts";
 async function open(name = `ordering-${crypto.randomUUID()}`) {
   const lifecycle = new Lifecycle([]);
   const clientState = new ClientState();
-  const sync = new Sync(clientState, new RowStore([]), new OperationLog());
+  const sync = new Sync(clientState, new RowStore(), new OperationLog());
   const db = await newDatabase(name)
     .addTable("users", {})
     .withClientId("ordering-client")

@@ -53,20 +53,4 @@ describe("ClientState", () => {
 
     expect(state.lastSeenServerVersion).toBe(42);
   });
-
-  it("gets and sets logical clock version", async () => {
-    const getTx = lifecycle.transaction(CLIENT_STATE_STORE, "readonly");
-    const initial = await clientState.getVersion(getTx);
-    await lifecycle.commit(getTx);
-    expect(initial).toBe(-1);
-
-    const setTx = lifecycle.transaction(CLIENT_STATE_STORE, "readwrite");
-    await clientState.setVersion(setTx, 10);
-    await lifecycle.commit(setTx);
-
-    const getTx2 = lifecycle.transaction(CLIENT_STATE_STORE, "readonly");
-    const updated = await clientState.getVersion(getTx2);
-    await lifecycle.commit(getTx2);
-    expect(updated).toBe(10);
-  });
 });

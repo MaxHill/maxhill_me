@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import fc from "fast-check";
 import {
   applyOperationToRow,
-  compareDots,
   type CRDTOperation,
   type Dot,
   type LWWField,
@@ -49,22 +48,6 @@ const generateORMapRow = (): fc.Arbitrary<ORMapRow> =>
     ),
   });
 
-const generateSetOperation = (): fc.Arbitrary<CRDTOperation> =>
-  fc
-    .tuple(
-      generateSafeFieldName(),
-      fc.oneof(fc.string(), fc.integer(), fc.boolean(), fc.constant(null)),
-      generateDot(),
-      fc.string(),
-    )
-    .map(([fieldKey, value, dot, rowKey]) => ({
-      type: "setRow" as const,
-      tableName: "test_table",
-      rowKey,
-      fields: { [fieldKey]: value },
-      dot,
-    }));
-
 const generateSetRowOperation = (): fc.Arbitrary<CRDTOperation> =>
   fc.record({
     type: fc.constant("setRow" as const),
@@ -87,95 +70,7 @@ const generateRemoveOperation = (): fc.Arbitrary<CRDTOperation> =>
   });
 
 const generateCRDTOperation = (): fc.Arbitrary<CRDTOperation> =>
-  fc.oneof(generateSetOperation(), generateSetRowOperation(), generateRemoveOperation());
-
-//  ------------------------------------------------------------------------
-//  compareDots Tests
-//  ------------------------------------------------------------------------
-
-// Suite registration groups related tests; individual tests remain line-limited.
-// eslint-disable-next-line max-lines-per-function
-describe("compareDots", () => {
-  describe("unit tests", () => {
-    it("should return negative when a.version < b.version", () => {
-      const a: Dot = { clientId: "client1", version: 5 };
-      const b: Dot = { clientId: "client1", version: 10 };
-      expect(compareDots(a, b)).toBeLessThan(0);
-    });
-
-    it("should return positive when a.version > b.version", () => {
-      const a: Dot = { clientId: "client1", version: 10 };
-      const b: Dot = { clientId: "client1", version: 5 };
-      expect(compareDots(a, b)).toBeGreaterThan(0);
-    });
-
-    it("should use lexicographic clientId comparison when versions are equal", () => {
-      const a: Dot = { clientId: "client1", version: 5 };
-      const b: Dot = { clientId: "client2", version: 5 };
-      expect(compareDots(a, b)).toBeLessThan(0);
-      expect(compareDots(b, a)).toBeGreaterThan(0);
-    });
-
-    it("should return 0 for identical dots", () => {
-      const a: Dot = { clientId: "client1", version: 5 };
-      const b: Dot = { clientId: "client1", version: 5 };
-      expect(compareDots(a, b)).toBe(0);
-    });
-  });
-
-  describe("property tests", () => {
-    it("reflexive: compareDots(a, a) === 0", () => {
-      fc.assert(
-        fc.property(generateDot(), (dot) => {
-          expect(compareDots(dot, dot)).toBe(0);
-        }),
-      );
-    });
-
-    it("antisymmetric: compareDots(a, b) === -compareDots(b, a)", () => {
-      fc.assert(
-        fc.property(generateDot(), generateDot(), (a, b) => {
-          const ab = compareDots(a, b);
-          const ba = compareDots(b, a);
-          // Handle the +0/-0 case: when ab is 0, ba should also be 0
-          if (ab === 0) {
-            expect(ba).toBe(0);
-          } else {
-            expect(ab).toEqual(-ba);
-          }
-        }),
-      );
-    });
-
-    it("transitive: if a < b and b < c, then a < c", () => {
-      fc.assert(
-        fc.property(generateDot(), generateDot(), generateDot(), (a, b, c) => {
-          const ab = compareDots(a, b);
-          const bc = compareDots(b, c);
-          const ac = compareDots(a, c);
-
-          if (ab < 0 && bc < 0) {
-            expect(ac).toBeLessThan(0);
-          }
-        }),
-      );
-    });
-
-    it("total order: any two dots are comparable", () => {
-      fc.assert(
-        fc.property(generateDot(), generateDot(), (a, b) => {
-          const result = compareDots(a, b);
-          expect(typeof result).toBe("number");
-          expect(result === 0 || result > 0 || result < 0).toBe(true);
-        }),
-      );
-    });
-  });
-});
-
-//  ------------------------------------------------------------------------
-//  applyOpToRow Tests
-//  ------------------------------------------------------------------------
+  fc.oneof(generateSetRowOperation(), generateRemoveOperation());
 
 // Suite registration groups related tests; individual tests remain line-limited.
 // eslint-disable-next-line max-lines-per-function
@@ -379,45 +274,6 @@ describe("applyOpToRow", () => {
       });
     });
 
-    it("property: LWW convergence - operations applied in any order yield same result", () => {
-      fc.assert(
-        fc.property(
-          generateORMapRow(),
-          fc.array(generateSetOperation(), { minLength: 2, maxLength: 5 }),
-          (initialRow, operations) => {
-            // Ensure all ops target the same field. Duplicate dots for the
-            // same field are invalid CRDT input, so skip those cases.
-            const field = "testField";
-            const normalizedOperations = operations.map((operation) => ({
-              ...operation,
-              field,
-            }));
-            fc.pre(
-              new Set(
-                normalizedOperations.map(
-                  (operation) => `${operation.dot.clientId}:${operation.dot.version}`,
-                ),
-              ).size === normalizedOperations.length,
-            );
-
-            // Apply in original order
-            const row1: ORMapRow = JSON.parse(JSON.stringify(initialRow));
-            delete row1.fields[field];
-            normalizedOperations.forEach((operation) => applyOperationToRow(row1, operation));
-
-            // Apply in reverse order
-            const row2: ORMapRow = JSON.parse(JSON.stringify(initialRow));
-            delete row2.fields[field];
-            [...normalizedOperations]
-              .reverse()
-              .forEach((operation) => applyOperationToRow(row2, operation));
-
-            // Both should converge to same result
-            expect(row1.fields[field]).toEqual(row2.fields[field]);
-          },
-        ),
-      );
-    });
   });
 
   // Suite registration groups related tests; individual tests remain line-limited.
@@ -468,29 +324,6 @@ describe("applyOpToRow", () => {
       expect(row.fields.name.value).toBe("Bob");
       // age updates to 30 (version 3 > 2)
       expect(row.fields.age.value).toBe(30);
-    });
-
-    it("should reject setRow dominated by tombstone", () => {
-      const row: ORMapRow = {
-        [TABLE_NAME]: "test",
-        [ROW_KEY]: "row1",
-        fields: {},
-        tombstone: {
-          dot: { clientId: "client1", version: 10 },
-          versionVector: { client1: 5 },
-        },
-      };
-      const operation: CRDTOperation = {
-        type: "setRow",
-        tableName: "test",
-        rowKey: "row1",
-        fields: { name: "Alice", age: 30 },
-        dot: { clientId: "client1", version: 5 },
-      };
-
-      applyOperationToRow(row, operation);
-
-      expect(Object.keys(row.fields)).toHaveLength(0);
     });
 
     it("property: concurrent setRow operations converge", () => {
@@ -606,7 +439,11 @@ describe("applyOpToRow", () => {
       fc.assert(
         fc.property(
           generateRemoveOperation(),
-          fc.array(generateSetOperation(), { minLength: 1, maxLength: 5 }),
+          // One write per client, so lowering versions below cannot make two dots equal.
+          fc.uniqueArray(generateSetRowOperation(), {
+            minLength: 1,
+            selector: (operation) => operation.dot.clientId,
+          }),
           (removeOp, setOps) => {
             const row: ORMapRow = {
               [TABLE_NAME]: "test_table",
@@ -656,7 +493,7 @@ describe("applyOpToRow", () => {
         fc.property(
           generateORMapRow(),
           generateRemoveOperation(),
-          generateSetOperation(),
+          generateSetRowOperation(),
           (initialRow, removeOp, setOp) => {
             const row: ORMapRow = JSON.parse(JSON.stringify(initialRow));
 

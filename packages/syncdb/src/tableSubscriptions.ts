@@ -17,10 +17,6 @@ type Subscription = {
   source: SourceFilter;
 };
 
-function sourceMatches(filter: SourceFilter, source: ChangeSource): boolean {
-  return filter === "all" || filter === source;
-}
-
 /**
  * Change events for one local database. Every event goes through a
  * BroadcastChannel named after that database, so subscribers in every tab
@@ -120,7 +116,7 @@ export class TableSubscriptions {
       ...this.databaseSubscriptions,
     ];
     for (const entry of handlers) {
-      if (!sourceMatches(entry.source, event.source)) {
+      if (entry.source !== "all" && entry.source !== event.source) {
         continue;
       }
       try {

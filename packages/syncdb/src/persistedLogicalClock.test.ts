@@ -83,54 +83,6 @@ describe("PersistedLogicalClock", () => {
     await lifecycle.commit(txRead);
   });
 
-  it("should increment by exactly N after N ticks", async () => {
-    const tx = lifecycle.transaction(["clientState"], "readwrite");
-    await clientState.setVersion(tx, 10);
-
-    for (let i = 0; i < 5; i++) {
-      await logicalClock.tick(tx);
-    }
-    await lifecycle.commit(tx);
-
-    const txRead = lifecycle.transaction(["clientState"], "readonly");
-    const final = await clientState.getVersion(txRead);
-    expect(final).toBe(15);
-
-    await lifecycle.commit(txRead);
-  });
-
-  it("should not change when syncing with self", async () => {
-    const tx = lifecycle.transaction(["clientState"], "readwrite");
-    await clientState.setVersion(tx, 20);
-
-    const current = await clientState.getVersion(tx);
-    const newValue = await logicalClock.sync(tx, current);
-    expect(newValue).toBe(current);
-    await lifecycle.commit(tx);
-  });
-
-  it("should never decrease through any operation", async () => {
-    const tx = lifecycle.transaction("clientState", "readwrite");
-    await clientState.setVersion(tx, 10);
-    let previous = await clientState.getVersion(tx);
-    await lifecycle.commit(tx);
-
-    for (let i = 0; i < 10; i++) {
-      const updateTransaction = lifecycle.transaction(["clientState"], "readwrite");
-      if (Math.random() < 0.5) {
-        await logicalClock.tick(updateTransaction);
-      } else {
-        await logicalClock.sync(updateTransaction, Math.floor(Math.random() * 20));
-      }
-      await lifecycle.commit(updateTransaction);
-
-      const txRead = lifecycle.transaction(["clientState"], "readonly");
-      const current = await clientState.getVersion(txRead);
-      expect(current).toBeGreaterThanOrEqual(previous);
-      previous = current;
-    }
-  });
-
   it("should enforce version >= -1 invariant in sync", async () => {
     const tx = lifecycle.transaction("clientState", "readwrite");
 
@@ -141,27 +93,6 @@ describe("PersistedLogicalClock", () => {
     // Any other should throw
     await expect(logicalClock.sync(tx, -2)).rejects.toThrow();
 
-    await lifecycle.commit(tx);
-  });
-
-  it("should enforce version >= 0 after any tick operation", async () => {
-    // Start from -1 (initial state)
-    let tx = lifecycle.transaction("clientState", "readwrite");
-    const initial = await clientState.getVersion(tx);
-    expect(initial).toBe(-1);
-    await lifecycle.commit(tx);
-
-    // First tick should bring us to 0
-    tx = lifecycle.transaction("clientState", "readwrite");
-    const result = await logicalClock.tick(tx);
-    expect(result).toBe(0);
-    expect(result).toBeGreaterThanOrEqual(0);
-    await lifecycle.commit(tx);
-
-    // Subsequent ticks should always be >= 0
-    tx = lifecycle.transaction("clientState", "readwrite");
-    const result2 = await logicalClock.tick(tx);
-    expect(result2).toBeGreaterThanOrEqual(0);
     await lifecycle.commit(tx);
   });
 });

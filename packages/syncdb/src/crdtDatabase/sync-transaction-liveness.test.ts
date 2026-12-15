@@ -27,7 +27,7 @@ describe("CRDTDatabase sync transaction liveness", () => {
   it("validates response hash before opening the write transaction", async () => {
     const dbName = `sync-liveness-${crypto.randomUUID()}`;
     const lifecycle = new Lifecycle([]);
-    const sync = new Sync(new ClientState(), new RowStore([]), new OperationLog());
+    const sync = new Sync(new ClientState(), new RowStore(), new OperationLog());
 
     const db = await newDatabase(dbName, () => "")
       .withCustomStorageRepository(lifecycle)

@@ -1,11 +1,11 @@
-import { assert } from "@maxhill/stdx";
+import { assert, promisifyIDBRequest } from "@maxhill/stdx";
 import {
   hashIndexDefinitions,
   IndexDefinition,
   indexDefinitionToIDBIndex,
   needIndexUpdate,
 } from "../indexes.ts";
-import { abortFailedTransaction, promisifyIDBRequest } from "../utils.ts";
+import { abortFailedTransaction } from "../utils.ts";
 import { ROW_KEY, TABLE_NAME } from "../crdt.ts";
 
 // Stores
@@ -15,8 +15,8 @@ export const CLIENT_STATE_STORE = "clientState";
 
 // Indexes
 export const BY_TABLE_INDEX = "by-table";
-const BY_SYNCED_INDEX = "by-synced";
-const BY_CLIENT_SYNCED_INDEX = "by-client-synced";
+export const BY_SYNCED_INDEX = "by-synced";
+export const BY_CLIENT_SYNCED_INDEX = "by-client-synced";
 const REQUIRED_STORES = [ROWS_STORE, OPERATIONS_STORE, CLIENT_STATE_STORE] as const;
 
 // Client state keys
@@ -37,36 +37,17 @@ export class Lifecycle {
   }
 
   private validateIndexDefinitions(): void {
-    if (!this.indexes) {return;}
-
-    const indexNames = this.indexes.map((index) =>
-      `table: ${index.table}, indexName: ${index.name}`
-    );
-    const duplicateIndexNames = indexNames.filter((tableAndName, index) =>
-      indexNames.indexOf(tableAndName) !== index
-    );
-
-    assert(
-      duplicateIndexNames.length === 0,
-      `Index names must be unique per table, found the following duplicates: \n   ${
-        duplicateIndexNames.join("\n  ")
-      }`,
-    );
-
-    for (const index of this.indexes) {
-      assert(index.name, "Index name cannot be empty");
-      assert(index.name.trim() !== "", "Index name cannot be empty");
-
-      assert(index.table, `Index "${index.name}": table name cannot be empty`);
-      assert(index.table.trim() !== "", `Index "${index.name}": table name cannot be empty`);
-
-      assert(index.keys, `Index "${index.name}": keys array cannot be empty`);
-      assert(index.keys.length > 0, `Index "${index.name}": keys array cannot be empty`);
-
+    const seen = new Set<string>();
+    for (const index of this.indexes ?? []) {
+      assert(index.name?.trim(), "Index name cannot be empty");
+      assert(index.table?.trim(), `Index "${index.name}": table name cannot be empty`);
+      assert(index.keys?.length > 0, `Index "${index.name}": keys array cannot be empty`);
       for (const key of index.keys) {
-        assert(key, `Index "${index.name}": key name cannot be empty`);
-        assert(key.trim() !== "", `Index "${index.name}": key name cannot be empty`);
+        assert(key?.trim(), `Index "${index.name}": key name cannot be empty`);
       }
+      const tableAndName = `table: ${index.table}, indexName: ${index.name}`;
+      assert(!seen.has(tableAndName), `Index names must be unique per table: ${tableAndName}`);
+      seen.add(tableAndName);
     }
   }
 
@@ -98,10 +79,8 @@ export class Lifecycle {
 
   private async completeOpen(db: IDBDatabase, name: string, version?: number) {
     try {
-      if (REQUIRED_STORES.some((store) => !db.objectStoreNames.contains(store))) {
-        throw new Error("Database is missing required object stores; existing data was preserved");
-      }
-      await this.assertSupportedProtocolState(db);
+      this.assertRequiredStores(db);
+      await this.assertSupportedState(db.transaction(REQUIRED_STORES, "readonly"));
       const transaction = db.transaction(CLIENT_STATE_STORE);
       const upgradeNeeded = await needIndexUpdate(transaction, this.indexes);
       if (upgradeNeeded) {
@@ -123,16 +102,8 @@ export class Lifecycle {
     const db = request.result;
     const transaction = request.transaction!;
     if (oldVersion > 0) {
-      if (REQUIRED_STORES.some((store) => !db.objectStoreNames.contains(store))) {
-        throw new Error("Database is missing required object stores; existing data was preserved");
-      }
-      const state = transaction.objectStore(CLIENT_STATE_STORE);
-      const protocol = await promisifyIDBRequest(state.get(SYNC_PROTOCOL_VERSION));
-      if (protocol !== SYNC_PROTOCOL_VERSION_CURRENT) {
-        throw new Error("Unsupported local sync store protocol; existing data was preserved");
-      }
-      await this.validateMutationState(state);
-      this.validateOperationStore(transaction.objectStore(OPERATIONS_STORE));
+      this.assertRequiredStores(db);
+      await this.assertSupportedState(transaction);
     }
     this.createStores(db);
     this.createApplicationIndexes(transaction);
@@ -200,25 +171,26 @@ export class Lifecycle {
     }
   }
 
-  private async assertSupportedProtocolState(db: IDBDatabase): Promise<void> {
-    const tx = db.transaction([CLIENT_STATE_STORE, ROWS_STORE, OPERATIONS_STORE], "readonly");
-    const clientState = tx.objectStore(CLIENT_STATE_STORE);
+  private assertRequiredStores(db: IDBDatabase): void {
+    if (REQUIRED_STORES.some((store) => !db.objectStoreNames.contains(store))) {
+      throw new Error("Database is missing required object stores; existing data was preserved");
+    }
+  }
 
+  private async assertSupportedState(tx: IDBTransaction): Promise<void> {
+    const clientState = tx.objectStore(CLIENT_STATE_STORE);
     const protocolVersion = await promisifyIDBRequest<number | undefined>(
       clientState.get(SYNC_PROTOCOL_VERSION),
     );
-
-    if (protocolVersion === SYNC_PROTOCOL_VERSION_CURRENT) {
-      this.validateOperationStore(tx.objectStore(OPERATIONS_STORE));
-      await this.validateMutationState(clientState);
-      return;
+    if (protocolVersion !== SYNC_PROTOCOL_VERSION_CURRENT) {
+      throw new Error(
+        `Unsupported local sync store protocol: ${protocolVersion ?? "uninitialized"}. ` +
+          `Open a fresh empty database for protocol ${SYNC_PROTOCOL_VERSION_CURRENT}. ` +
+          "Existing data was preserved.",
+      );
     }
-
-    throw new Error(
-      `Unsupported local sync store protocol: ${protocolVersion ?? "uninitialized"}. ` +
-        `Open a fresh empty database for protocol ${SYNC_PROTOCOL_VERSION_CURRENT}. ` +
-        "Existing data was preserved.",
-    );
+    this.validateOperationStore(tx.objectStore(OPERATIONS_STORE));
+    await this.validateMutationState(clientState);
   }
 
   close(): void {

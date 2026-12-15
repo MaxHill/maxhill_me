@@ -31,21 +31,6 @@ export type DatabaseSchema = Record<string, Record<string, string[]>>;
 export type EmptySchema = {};
 
 /**
- * Extracts the index definitions for a specific table from a schema.
- * 
- * @example
- * ```typescript
- * type MySchema = { users: { byAge: string[]; byName: string[] } };
- * type UserIndexes = ExtractTableIndexes<MySchema, 'users'>;
- * // Result: { byAge: string[]; byName: string[] }
- * ```
- */
-export type ExtractTableIndexes<
-    TSchema extends DatabaseSchema,
-    TTable extends keyof TSchema,
-> = TSchema[TTable];
-
-/**
  * Helper type for merging schema definitions.
  * Used by the builder to accumulate table definitions.
  */
