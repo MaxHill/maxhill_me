@@ -12,8 +12,8 @@ import { PersistedLogicalClock } from "../persistedLogicalClock.ts";
 import { Sync, SyncResponse } from "../sync/index.ts";
 import { SyncResponseIntegrityError } from "../sync/errors.ts";
 import { promisifyIDBRequest } from "../utils.ts";
-import { Table } from "../table.ts";
-import { DatabaseSchema, EmptySchema } from "../types.ts";
+import { Table, TableModel } from "../table.ts";
+import { DatabaseSchema, EmptySchema, ModelSchema, RelationsOf, RowOf } from "../types.ts";
 import {
   type SourceFilter,
   type SubscriptionCallbackHandler,
@@ -21,7 +21,10 @@ import {
 } from "../tableSubscriptions.ts";
 import { assertValidDbName } from "../dbName.ts";
 
-export class CRDTDatabase<TSchema extends DatabaseSchema = EmptySchema> {
+export class CRDTDatabase<
+  TSchema extends DatabaseSchema = EmptySchema,
+  TModels extends ModelSchema = {},
+> {
   clientId: string;
   private lifecycle: Lifecycle;
   private clientState: ClientState;
@@ -45,6 +48,7 @@ export class CRDTDatabase<TSchema extends DatabaseSchema = EmptySchema> {
     storageRepository: Lifecycle,
     clientId: string,
     private localDatabaseName: string = dbName,
+    private models: Map<string, TableModel> = new Map(),
   ) {
     assertValidDbName(dbName);
     this.tables = tables;
@@ -61,7 +65,7 @@ export class CRDTDatabase<TSchema extends DatabaseSchema = EmptySchema> {
     this.clientId = clientId;
   }
 
-  async open(): Promise<CRDTDatabase<TSchema>> {
+  async open(): Promise<CRDTDatabase<TSchema, TModels>> {
     await this.lifecycle.open(this.localDatabaseName);
     await this.loadClientState();
     this.tableSubscriptions.open();
@@ -89,7 +93,7 @@ export class CRDTDatabase<TSchema extends DatabaseSchema = EmptySchema> {
 
   table<TTableName extends keyof TSchema & string>(
     tableName: TTableName,
-  ): Table<TSchema[TTableName]> {
+  ): Table<TSchema[TTableName], RowOf<TModels, TTableName>, RelationsOf<TModels, TTableName>> {
     const indexes = this.tables.get(tableName);
     if (!indexes) {
       const available = Array.from(this.tables.keys()).join(", ");
@@ -98,6 +102,8 @@ export class CRDTDatabase<TSchema extends DatabaseSchema = EmptySchema> {
       );
     }
     return new Table(tableName, indexes, {
+      model: this.models.get(tableName) ?? { relations: new Map() },
+      tableFor: (name) => this.table(name as TTableName),
       lifecycle: this.lifecycle,
       rowStore: this.rowStore,
       operationLog: this.operationLog,

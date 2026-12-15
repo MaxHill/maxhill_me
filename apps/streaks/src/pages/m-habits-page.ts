@@ -2,7 +2,7 @@ import { MElement } from "@maxhill/web-component-utils";
 import { html, render } from "lit-html";
 import { createRef, "ref" as reference } from "lit-html/directives/ref.js";
 import { repeat } from "lit-html/directives/repeat.js";
-import { getDB, type Checkin, type DB, type Habit } from "../db";
+import { getDB, type DB, type Habit, type HabitWithCheckins } from "../db";
 import {
   addDays,
   countByDate,
@@ -38,9 +38,8 @@ export class MHabitsPage extends MElement {
 
   private db!: DB;
   private unsubscribe: (() => void) | undefined;
-  private habits: Habit[] = [];
-  /** Each habit's registrations, oldest first. */
-  private checkinsByHabit = new Map<string, Checkin[]>();
+  /** Each habit with its registrations, oldest first. */
+  private habits: HabitWithCheckins[] = [];
   /** 0 is the current week, -1 the one before. */
   private weekOffset = 0;
   private toast: { message: string; onUndo: () => void } | undefined;
@@ -64,31 +63,21 @@ export class MHabitsPage extends MElement {
   }
 
   private async load() {
-    const habits: Habit[] = [];
-    for await (const row of this.db.table("habits").index("byCreatedAt").query()) {
-      habits.push(row as Habit);
-    }
-    const checkinsByHabit = new Map<string, Checkin[]>();
-    for await (const row of this.db.table("checkins").query()) {
-      const checkin = row as Checkin;
-      checkinsByHabit.set(checkin.habitId, [
-        ...(checkinsByHabit.get(checkin.habitId) ?? []),
-        checkin,
-      ]);
-    }
-    for (const checkins of checkinsByHabit.values()) {
-      checkins.sort((a, b) => (a.createdAt ?? "").localeCompare(b.createdAt ?? ""));
+    const habits: HabitWithCheckins[] = [];
+    const rows = this.db.table("habits").include("checkins").index("byCreatedAt").query();
+    for await (const habit of rows) {
+      habit.checkins.sort((a, b) => (a.createdAt ?? "").localeCompare(b.createdAt ?? ""));
+      habits.push(habit);
     }
     this.habits = habits.sort((a, b) => sortKey(a) - sortKey(b));
-    this.checkinsByHabit = checkinsByHabit;
     this.render();
   }
 
-  private dates(habit: Habit): string[] {
-    return (this.checkinsByHabit.get(habit._key) ?? []).map((checkin) => checkin.date);
+  private dates(habit: HabitWithCheckins): string[] {
+    return habit.checkins.map((checkin) => checkin.date);
   }
 
-  private register = async (habit: Habit, date: string, button?: HTMLElement) => {
+  private register = async (habit: HabitWithCheckins, date: string, button?: HTMLElement) => {
     const before = countInWeek(this.dates(habit), weekStart(date));
     const goalMet = before < habit.timesPerWeek && before + 1 >= habit.timesPerWeek;
     if (button) {
@@ -109,8 +98,8 @@ export class MHabitsPage extends MElement {
   };
 
   /** Remove the latest registration of `habit` on `date`. */
-  private unregister = async (habit: Habit, date: string) => {
-    const latest = (this.checkinsByHabit.get(habit._key) ?? [])
+  private unregister = async (habit: HabitWithCheckins, date: string) => {
+    const latest = habit.checkins
       .filter((checkin) => checkin.date === date)
       .at(-1);
     if (latest) {
@@ -122,7 +111,7 @@ export class MHabitsPage extends MElement {
    * Move `habit` by `offset` places. Only its own position changes, to a
    * number between its new neighbours, so moves on two devices never conflict.
    */
-  private move = (habit: Habit, offset: number) => {
+  private move = (habit: HabitWithCheckins, offset: number) => {
     const others = this.habits.filter((other) => other !== habit);
     const index = Math.max(0, Math.min(others.length, this.habits.indexOf(habit) + offset));
     const before = others[index - 1];

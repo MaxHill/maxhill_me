@@ -80,7 +80,7 @@ export class MClubList extends MElement {
   private async loadAndRender() {
     this.clubs = [];
     for await (const club of this.clubService.table.query()) {
-      this.clubs.push(club as Club);
+      this.clubs.push(club);
     }
     this.clubs = sortClubs(this.clubs);
     this.render();

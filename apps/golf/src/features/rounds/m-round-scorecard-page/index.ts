@@ -95,8 +95,9 @@ export class MRoundScorecardPage extends MElement {
 
   /** Reload from IndexedDB so local writes and synced edits render the same way. */
   private async reload() {
-    this.round = await this.service.getRound(this.roundKey);
-    this.holes = this.round ? await this.service.listHoles(this.roundKey) : [];
+    const round = await this.service.getRound(this.roundKey);
+    this.round = round;
+    this.holes = round?.holes ?? [];
     this.loaded = true;
 
     const active = this.holes.find((hole) => hole.holeNumber === this.activeHoleNumber);

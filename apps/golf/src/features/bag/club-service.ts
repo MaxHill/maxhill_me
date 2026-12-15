@@ -1,4 +1,4 @@
-import { SubscriptionCallbackHandler, Table } from "@maxhill/syncdb";
+import { SubscriptionCallbackHandler } from "@maxhill/syncdb";
 import { DBInterface } from "../../db";
 import { ShotType } from "./shot-type-service";
 
@@ -17,7 +17,7 @@ export type Club = {
 
 
 export class ClubService {
-    table: Table;
+    table;
 
     constructor(private db: DBInterface) {
         this.table = this.db.table("clubs");

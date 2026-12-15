@@ -6,15 +6,29 @@ import { OperationLog } from "../indexeddb/operationLog.ts";
 import { IndexDefinition } from "../indexes.ts";
 import { PersistedLogicalClock } from "../persistedLogicalClock.ts";
 import { OnUnauthorizedHandler, Sync, SyncHeadersProvider } from "../sync/index.ts";
-import { DatabaseSchema, EmptySchema, MergeSchema } from "../types.ts";
+import {
+  AddRelation,
+  AnyRow,
+  DatabaseSchema,
+  Decoder,
+  EmptySchema,
+  MergeSchema,
+  ModelSchema,
+} from "../types.ts";
 import { assertValidDbName } from "../dbName.ts";
+import { TableModel } from "../table.ts";
+import { assert } from "@maxhill/stdx";
 
-export class CRDTDatabaseBuilder<TSchema extends DatabaseSchema = EmptySchema> {
+export class CRDTDatabaseBuilder<
+  TSchema extends DatabaseSchema = EmptySchema,
+  TModels extends ModelSchema = {},
+> {
   dbName: string;
   clientId: string;
   syncRemote?: string;
   private localDatabaseName?: string;
   private tables: Map<string, Map<string, string[]>> = new Map();
+  private models: Map<string, TableModel> = new Map();
 
   // Should these be part of the config?
   lifecycle?: Lifecycle;
@@ -29,55 +43,114 @@ export class CRDTDatabaseBuilder<TSchema extends DatabaseSchema = EmptySchema> {
     this.clientId = clientIdGenerator ? clientIdGenerator() : crypto.randomUUID();
   }
 
-  withLocalDatabaseName(name: string): CRDTDatabaseBuilder<TSchema> {
+  withLocalDatabaseName(name: string): CRDTDatabaseBuilder<TSchema, TModels> {
     assertValidDbName(name);
     this.localDatabaseName = name;
     return this;
   }
 
-  withSyncRemote(remoteUrl: string): CRDTDatabaseBuilder<TSchema> {
+  withSyncRemote(remoteUrl: string): CRDTDatabaseBuilder<TSchema, TModels> {
     this.syncRemote = remoteUrl;
     return this;
   }
 
-  addTable<TTableName extends string, TIndexes extends Record<string, string[]>>(
+  /**
+   * Register a table. Pass `decode` to give its rows a type: every read runs
+   * stored rows through it, and writes only accept fields of that type.
+   */
+  addTable<
+    TTableName extends string,
+    TIndexes extends Record<string, string[]>,
+    TRow extends AnyRow = AnyRow,
+  >(
     table: TTableName,
     indexes: TIndexes,
-  ): CRDTDatabaseBuilder<MergeSchema<TSchema, TTableName, TIndexes>> {
+    options: { decode?: Decoder<TRow> } = {},
+  ): CRDTDatabaseBuilder<
+    MergeSchema<TSchema, TTableName, TIndexes>,
+    Omit<TModels, TTableName> & { [K in TTableName]: { row: TRow; relations: {} } }
+  > {
     if (this.tables.has(table)) {
       console.warn(`Overriding table ${table}, that already existed.`);
     }
     this.tables.set(table, new Map(Object.entries(indexes)));
+    this.models.set(table, { decode: options.decode, relations: new Map() });
 
-    return this as unknown as CRDTDatabaseBuilder<MergeSchema<TSchema, TTableName, TIndexes>>;
+    return this as any;
   }
 
-  withCustomStorageRepository(repository: Lifecycle): CRDTDatabaseBuilder<TSchema> {
+  /**
+   * Declare that `child.field` holds the key of a `parent` row. Reads on
+   * `child` can then include the parent as `as`, and reads on `parent` can
+   * include its children as `inverse`. The child table needs an index on
+   * exactly `[field]`, which loads the children.
+   */
+  addRelation<
+    TChild extends keyof TModels & string,
+    TField extends Exclude<keyof TModels[TChild]["row"], "_key"> & string,
+    TAs extends string,
+    TParent extends keyof TModels & string,
+    TInverse extends string,
+  >(relation: {
+    child: TChild;
+    field: TField;
+    as: TAs;
+    parent: TParent;
+    inverse: TInverse;
+  }): CRDTDatabaseBuilder<
+    TSchema,
+    AddRelation<
+      AddRelation<TModels, TChild, TAs, { row: TModels[TParent]["row"]; many: false }>,
+      TParent,
+      TInverse,
+      { row: TModels[TChild]["row"]; many: true }
+    >
+  > {
+    const { child, field, as, parent, inverse } = relation;
+    const index = [...(this.tables.get(child) ?? [])].find(
+      ([, keys]) => keys.length === 1 && keys[0] === field,
+    )?.[0];
+    assert(index, `Relation ${child}.${as} needs an index on ${child} with keys ["${field}"].`);
+
+    const childRelations = this.models.get(child)!.relations;
+    const parentRelations = this.models.get(parent)!.relations;
+    assert(!childRelations.has(as), `Table ${child} already has a relation called ${as}.`);
+    assert(
+      !parentRelations.has(inverse),
+      `Table ${parent} already has a relation called ${inverse}.`,
+    );
+    childRelations.set(as, { many: false, table: parent, field });
+    parentRelations.set(inverse, { many: true, table: child, index });
+
+    return this as any;
+  }
+
+  withCustomStorageRepository(repository: Lifecycle): CRDTDatabaseBuilder<TSchema, TModels> {
     this.lifecycle = repository;
     return this;
   }
 
-  withCustomSync(syncManager: Sync): CRDTDatabaseBuilder<TSchema> {
+  withCustomSync(syncManager: Sync): CRDTDatabaseBuilder<TSchema, TModels> {
     this.syncManager = syncManager;
     return this;
   }
 
-  withClientId(clientId: string): CRDTDatabaseBuilder<TSchema> {
+  withClientId(clientId: string): CRDTDatabaseBuilder<TSchema, TModels> {
     this.clientId = clientId;
     return this;
   }
 
-  withSyncHeaders(handler: SyncHeadersProvider): CRDTDatabaseBuilder<TSchema> {
+  withSyncHeaders(handler: SyncHeadersProvider): CRDTDatabaseBuilder<TSchema, TModels> {
     this.headersProvider = handler;
     return this;
   }
 
-  withOnUnauthorized(handler: OnUnauthorizedHandler): CRDTDatabaseBuilder<TSchema> {
+  withOnUnauthorized(handler: OnUnauthorizedHandler): CRDTDatabaseBuilder<TSchema, TModels> {
     this.onUnauthorized = handler;
     return this;
   }
 
-  build(): CRDTDatabase<TSchema> {
+  build(): CRDTDatabase<TSchema, TModels> {
     // Convert Map to IndexDefinition[] for Lifecycle
     const indexDefinitions: IndexDefinition[] = [];
     for (const [tableName, indexes] of this.tables) {
@@ -95,7 +168,7 @@ export class CRDTDatabaseBuilder<TSchema extends DatabaseSchema = EmptySchema> {
       new Sync(clientState, rowStore, operationLog, this.headersProvider, this.onUnauthorized);
     const syncRemote = this.syncRemote || "";
 
-    return new CRDTDatabase<TSchema>(
+    return new CRDTDatabase<TSchema, TModels>(
       this.dbName,
       this.tables,
       syncRemote,
@@ -103,6 +176,7 @@ export class CRDTDatabaseBuilder<TSchema extends DatabaseSchema = EmptySchema> {
       lifecycle,
       this.clientId,
       this.localDatabaseName,
+      this.models,
     );
   }
 }

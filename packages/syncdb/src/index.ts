@@ -4,7 +4,7 @@ export { Table } from "./table.ts";
 export { above, below, between, exact, Index, type QueryCondition } from "./indexes.ts";
 export { asc, desc, type Direction } from "./direction.ts";
 export type { IndexDefinition } from "./indexes.ts";
-export type { DatabaseSchema, EmptySchema } from "./types.ts";
+export type { AnyRow, DatabaseSchema, Decoder, EmptySchema, RawRow } from "./types.ts";
 export {
   isSyncError,
   type SyncError,

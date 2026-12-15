@@ -47,8 +47,7 @@ export class MShotTypeForm extends MElement {
     this.isEditMode = !!this.shotTypeKey;
 
     if (this.isEditMode) {
-      const row = await this.shotTypeService.table.get(this.shotTypeKey);
-      this.shotType = row ? (row as ShotType) : null;
+      this.shotType = (await this.shotTypeService.table.get(this.shotTypeKey)) ?? null;
       this.isStockShotType = this.shotType?.name === "Stock";
     }
 

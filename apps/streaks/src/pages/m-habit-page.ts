@@ -1,6 +1,5 @@
 import { MElement } from "@maxhill/web-component-utils";
 import { html, render } from "lit-html";
-import { exact } from "@maxhill/syncdb";
 import { getDB, type Checkin, type DB, type Habit } from "../db";
 import {
   addDays,
@@ -59,13 +58,10 @@ export class MHabitPage extends MElement {
   }
 
   private async load() {
-    this.habit = ((await this.db.table("habits").get(this.habitKey)) as Habit | undefined) ?? null;
-    const checkins: Checkin[] = [];
-    const rows = this.db.table("checkins").index("byHabitId").query(exact(this.habitKey));
-    for await (const row of rows) {
-      checkins.push(row as Checkin);
-    }
-    this.checkins = checkins.sort((a, b) => (a.createdAt ?? "").localeCompare(b.createdAt ?? ""));
+    const habit = await this.db.table("habits").include("checkins").get(this.habitKey);
+    this.habit = habit ?? null;
+    this.checkins = (habit?.checkins ?? []).sort((a, b) =>
+      (a.createdAt ?? "").localeCompare(b.createdAt ?? ""));
     this.render();
   }
 
