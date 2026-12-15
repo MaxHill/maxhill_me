@@ -23,6 +23,9 @@ export interface RoundHole {
   twoChips?: boolean;
 }
 
+/** A round read with its holes, in hole order. */
+export type RoundWithHoles = Round & { holes: RoundHole[] };
+
 export type HoleInput = "par" | "score" | "threePutt" | "bogeyInside150" | "twoChips";
 
 export type TigerFiveCategory =
@@ -117,6 +120,10 @@ export function newHole(roundId: string, holeNumber: number, par = DEFAULT_PAR):
   return { _key: `${roundId}:${holeNumber}`, roundId, holeNumber, par };
 }
 
+function sortHoles(holes: RoundHole[]): RoundHole[] {
+  return holes.sort((a, b) => a.holeNumber - b.holeNumber);
+}
+
 export class RoundService {
   private rounds;
   private holes;
@@ -147,14 +154,15 @@ export class RoundService {
     return round;
   }
 
-  async getRound(roundId: string): Promise<Round | null> {
-    return ((await this.rounds.get(roundId)) as Round | undefined) ?? null;
+  async getRound(roundId: string): Promise<RoundWithHoles | null> {
+    const round = await this.rounds.include("holes").get(roundId);
+    return round ? { ...round, holes: sortHoles(round.holes) } : null;
   }
 
-  async listRoundsNewestFirst(): Promise<Round[]> {
-    const rounds: Round[] = [];
-    for await (const row of this.rounds.index("byStartedAt").query(desc)) {
-      rounds.push(row as Round);
+  async listRoundsNewestFirst(): Promise<RoundWithHoles[]> {
+    const rounds: RoundWithHoles[] = [];
+    for await (const round of this.rounds.include("holes").index("byStartedAt").query(desc)) {
+      rounds.push({ ...round, holes: sortHoles(round.holes) });
     }
     return rounds;
   }
@@ -172,10 +180,10 @@ export class RoundService {
 
   async listHoles(roundId: string): Promise<RoundHole[]> {
     const holes: RoundHole[] = [];
-    for await (const row of this.holes.index("byRoundId").query(exact(roundId))) {
-      holes.push(row as RoundHole);
+    for await (const hole of this.holes.index("byRoundId").query(exact(roundId))) {
+      holes.push(hole);
     }
-    return holes.sort((a, b) => a.holeNumber - b.holeNumber);
+    return sortHoles(holes);
   }
 
   async addHole(hole: RoundHole): Promise<void> {

@@ -86,8 +86,7 @@ export class MClubForm extends MElement {
     this.currentClub = null;
 
     if (this.isEditing) {
-      const row = await this.clubService.table.get(this.clubKey);
-      this.currentClub = row ? (row as Club) : null;
+      this.currentClub = (await this.clubService.table.get(this.clubKey)) ?? null;
 
       if (!this.currentClub) {
         window.history.pushState({}, "", "/404");
@@ -108,9 +107,7 @@ export class MClubForm extends MElement {
     this.shotTypes = [];
     const shotTypesIterator = this.shotTypeService.table.query();
     for await (const shotType of shotTypesIterator) {
-      if (shotType._key) {
-        this.shotTypes.push(shotType as ShotType);
-      }
+      this.shotTypes.push(shotType);
     }
   }
 

@@ -1,4 +1,3 @@
-import { CRDTDatabase, newDatabase } from "@maxhill/syncdb";
 import { promisifyIDBRequest } from "@maxhill/stdx";
 import { authClient } from "./features/auth/auth-client";
 import { UserSettingsService } from "./features/user-settings/user-settings-service";
@@ -10,27 +9,16 @@ import {
   onUpstreamChange,
   type StopHandle,
 } from "./sync-strategies";
+import { DB_NAME, golfSchema } from "./schema";
 
 const SYNC_URL = import.meta.env.VITE_SYNC_URL || "http://localhost:3001/v3/sync";
 /** Safety-net pull when SSE is quiet. */
 const SYNC_INTERVAL_MS = 120_000;
 /** Trailing debounce after local writes before pushing. */
 const LOCAL_SYNC_DEBOUNCE_MS = 1_000;
-const DB_NAME = "golf";
 const LOCAL_DB_NAME = "golf-v3";
 
-export type DBInterface = CRDTDatabase<{
-  shot_types: {};
-  clubs: {};
-  shot_log: {};
-  lag_putting_games: { byCreatedAt: string[] };
-  user_settings: {};
-  golf_rounds: { byStartedAt: string[] };
-  golf_round_holes: {
-    byRoundId: string[];
-    byRoundAndHole: string[];
-  };
-}>;
+export type DBInterface = ReturnType<ReturnType<typeof golfSchema>["build"]>;
 
 // Store the DB instance and promise on window to ensure it's truly a singleton
 declare global {
@@ -108,18 +96,8 @@ async function withOwnershipEnforcement(db: DBInterface): Promise<DBInterface> {
 }
 
 function buildAndOpenDatabase(): Promise<DBInterface> {
-  return newDatabase(DB_NAME)
+  return golfSchema()
     .withLocalDatabaseName(LOCAL_DB_NAME)
-    .addTable("shot_types", {})
-    .addTable("clubs", {})
-    .addTable("shot_log", {})
-    .addTable("lag_putting_games", { byCreatedAt: ["createdAt"] })
-    .addTable("user_settings", {})
-    .addTable("golf_rounds", { byStartedAt: ["startedAt"] })
-    .addTable("golf_round_holes", {
-      byRoundId: ["roundId"],
-      byRoundAndHole: ["roundId", "holeNumber"],
-    })
     .withSyncRemote(SYNC_URL)
     .withSyncHeaders(async () => {
       const token = await authClient.getToken();

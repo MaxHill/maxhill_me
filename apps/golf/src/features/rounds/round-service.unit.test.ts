@@ -1,5 +1,4 @@
-import { newDatabase } from "@maxhill/syncdb";
-import type { DBInterface } from "../../db";
+import { golfSchema } from "../../schema";
 import {
   newHole,
   type RoundHole,
@@ -47,16 +46,11 @@ describe("summarizeRound", () => {
 
 describe("RoundService", () => {
   async function openService() {
-    const db = await newDatabase("golf")
+    const db = await golfSchema()
       .withLocalDatabaseName(`rounds-${crypto.randomUUID()}`)
-      .addTable("golf_rounds", { byStartedAt: ["startedAt"] })
-      .addTable("golf_round_holes", {
-        byRoundId: ["roundId"],
-        byRoundAndHole: ["roundId", "holeNumber"],
-      })
       .build()
       .open();
-    return new RoundService(db as unknown as DBInterface);
+    return new RoundService(db);
   }
 
   it("keeps holes of each round separate and ordered by hole number", async () => {
@@ -70,6 +64,14 @@ describe("RoundService", () => {
     const holes = await service.listHoles(round._key);
     expect(holes.map((h) => h.holeNumber)).toEqual([1, 2, 3, 10]);
     expect((await service.listHoles(other._key)).map((h) => h.holeNumber)).toEqual([1]);
+    expect((await service.getRound(round._key))?.holes.map((h) => h.holeNumber)).toEqual([
+      1, 2, 3, 10,
+    ]);
+    const listed = await service.listRoundsNewestFirst();
+    const holesByCourse = Object.fromEntries(
+      listed.map((r) => [r.courseName, r.holes.map((h) => h.holeNumber)]),
+    );
+    expect(holesByCourse).toEqual({ Away: [1], Home: [1, 2, 3, 10] });
   });
 
   it("edits one input without touching the others", async () => {

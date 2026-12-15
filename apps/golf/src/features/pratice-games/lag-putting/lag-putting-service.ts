@@ -1,4 +1,4 @@
-import { desc, SubscriptionCallbackHandler, Table } from "@maxhill/syncdb";
+import { desc, SubscriptionCallbackHandler } from "@maxhill/syncdb";
 import { DBInterface } from "../../../db";
 import { PracticeGameMetadata } from "../practice-game";
 
@@ -127,7 +127,7 @@ const OUTCOME_POINTS: Record<PuttOutcome, number> = {
 };
 
 export class LagPuttingGameService {
-  table: Table;
+  table;
 
   constructor(private db: DBInterface) {
     this.table = this.db.table("lag_putting_games");
@@ -157,8 +157,8 @@ export class LagPuttingGameService {
 
   async listGames(): Promise<LagPuttingGame[]> {
     const games: LagPuttingGame[] = [];
-    for await (const row of this.table.query()) {
-      games.push(row as LagPuttingGame);
+    for await (const game of this.table.query()) {
+      games.push(game);
     }
     return games;
   }
@@ -167,14 +167,11 @@ export class LagPuttingGameService {
    * Iterate games newest-first using the `byCreatedAt` index in descending order.
    */
   queryGamesNewestFirst(): AsyncIterable<LagPuttingGame> {
-    return this.table
-      .index("byCreatedAt")
-      .query(desc) as AsyncIterable<LagPuttingGame>;
+    return this.table.index("byCreatedAt").query(desc);
   }
 
   async getGame(gameKey: GameKey): Promise<LagPuttingGame | null> {
-    const game = await this.table.get(gameKey);
-    return game ? (game as LagPuttingGame) : null;
+    return (await this.table.get(gameKey)) ?? null;
   }
 
   async updateGame(game: LagPuttingGame): Promise<void> {

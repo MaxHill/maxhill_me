@@ -61,12 +61,7 @@ export class MRoundsListingPage extends MElement {
 
   private async reload() {
     const rounds = await this.service.listRoundsNewestFirst();
-    this.rounds = await Promise.all(
-      rounds.map(async (round) => ({
-        round,
-        summary: summarizeRound(await this.service.listHoles(round._key)),
-      })),
-    );
+    this.rounds = rounds.map((round) => ({ round, summary: summarizeRound(round.holes) }));
     if (this.isConnected) {
       this.render();
       this.commands.set([

@@ -1,4 +1,4 @@
-import { CRDTDatabase, newDatabase } from "@maxhill/syncdb";
+import { newDatabase, type RawRow } from "@maxhill/syncdb";
 import { promisifyIDBRequest } from "@maxhill/stdx";
 import { authClient } from "./auth";
 
@@ -7,11 +7,7 @@ const DB_NAME = "streaks";
 const SYNC_INTERVAL_MS = 60_000;
 const LOCAL_SYNC_DEBOUNCE_MS = 1_000;
 
-export type DB = CRDTDatabase<{
-  habits: { byCreatedAt: string[] };
-  checkins: { byHabitId: string[] };
-  meta: {};
-}>;
+export type DB = Awaited<ReturnType<typeof build>>;
 
 export type Habit = {
   _key: string;
@@ -39,6 +35,46 @@ export type Checkin = {
   createdAt?: string;
 };
 
+/** Facts about this local database. The `owner` row holds whose data it is. */
+type Meta = { _key: string; userID?: string };
+
+/** A habit read with `include("checkins")`. */
+export type HabitWithCheckins = Habit & { checkins: Checkin[] };
+
+/**
+ * Rows merge field by field, so a habit deleted on one device and moved on
+ * another comes back holding only `position`. Hide rows like that.
+ */
+function decodeHabit(row: RawRow): Habit | undefined {
+  const { _key, name, timesPerWeek, createdAt, position } = row;
+  if (
+    typeof name !== "string" ||
+    typeof timesPerWeek !== "number" ||
+    typeof createdAt !== "string"
+  ) {
+    return undefined;
+  }
+  return {
+    _key,
+    name,
+    timesPerWeek,
+    createdAt,
+    ...(typeof position === "number" && { position }),
+  };
+}
+
+function decodeMeta({ _key, userID }: RawRow): Meta {
+  return { _key, ...(typeof userID === "string" && { userID }) };
+}
+
+function decodeCheckin(row: RawRow): Checkin | undefined {
+  const { _key, habitId, date, createdAt } = row;
+  if (typeof habitId !== "string" || typeof date !== "string") {
+    return undefined;
+  }
+  return { _key, habitId, date, ...(typeof createdAt === "string" && { createdAt }) };
+}
+
 let databasePromise: Promise<DB> | undefined;
 let stopSync: (() => void) | undefined;
 
@@ -57,11 +93,18 @@ authClient.onAuthChange(() => {
   void previous?.then((database) => database.close());
 });
 
-function build(): Promise<DB> {
+function build() {
   return newDatabase(DB_NAME)
-    .addTable("habits", { byCreatedAt: ["createdAt"] })
-    .addTable("checkins", { byHabitId: ["habitId"] })
-    .addTable("meta", {})
+    .addTable("habits", { byCreatedAt: ["createdAt"] }, { decode: decodeHabit })
+    .addTable("checkins", { byHabitId: ["habitId"] }, { decode: decodeCheckin })
+    .addRelation({
+      child: "checkins",
+      field: "habitId",
+      as: "habit",
+      parent: "habits",
+      inverse: "checkins",
+    })
+    .addTable("meta", {}, { decode: decodeMeta })
     .withSyncRemote(SYNC_URL)
     .withSyncHeaders(async (): Promise<Record<string, string>> => {
       const token = await authClient.getToken();
@@ -85,7 +128,7 @@ function build(): Promise<DB> {
 async function openForCurrentUser(): Promise<DB> {
   const userID = authClient.getStoredUserID();
   let database = await build();
-  const owner = (await database.table("meta").get("owner"))?.["userID"] as string | undefined;
+  const owner = (await database.table("meta").get("owner"))?.userID;
   if (userID && owner && owner !== userID) {
     await database.close();
     await promisifyIDBRequest(indexedDB.deleteDatabase(DB_NAME));

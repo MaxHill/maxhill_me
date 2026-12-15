@@ -94,7 +94,7 @@ export class MShotTypeList extends MElement {
     this.shotTypes = [];
     for await (const shotType of this.shot_type_repository.table.query()) {
       if (!shotType.archived) {
-        this.shotTypes.push(shotType as ShotType);
+        this.shotTypes.push(shotType);
       }
     }
     
