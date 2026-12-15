@@ -4,11 +4,13 @@ import { TABLE_NAME, toUserRow } from "./crdt.ts";
 import { asc, Direction, resolveQueryArgs } from "./direction.ts";
 import { promisifyIDBRequest, validateTransactionStores } from "./utils.ts";
 
-export class Index {
+export class Index<TRow = Record<string, any>> {
   constructor(
     private tableName: string,
     private indexName: string,
     private lifecycle: Lifecycle,
+    /** The owning table's decoding and relation loading. */
+    private read: (rows: AsyncIterable<Record<string, any>>) => AsyncIterable<TRow>,
   ) {
     const indexNames = (this.lifecycle.indexes || []).map((index) => index.name);
     if (!indexNames.includes(this.indexName)) {
@@ -23,7 +25,7 @@ export class Index {
   async *query(
     conditionOrDirection: QueryCondition | Direction = { type: "all" },
     direction: Direction = asc,
-  ): AsyncGenerator<Record<string, any>, void, unknown> {
+  ): AsyncGenerator<TRow, void, unknown> {
     const indexNames = (this.lifecycle.indexes || []).map((index) => index.name);
     if (!indexNames.includes(this.indexName)) {
       throw new Error(
@@ -45,13 +47,15 @@ export class Index {
       idbDirection,
     );
 
-    for await (const row of queryIterator) {
-      const result = toUserRow(row);
-      if (!result) {
-        continue;
+    async function* userRows() {
+      for await (const row of queryIterator) {
+        const result = toUserRow(row);
+        if (result) {
+          yield result;
+        }
       }
-      yield result;
     }
+    yield* this.read(userRows());
   }
 }
 

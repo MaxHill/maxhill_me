@@ -77,7 +77,8 @@ Notes:
 - Row keys are your IDs (`string`, number, and other IndexedDB keys).
 - Each row includes `_key` when you read it. Do not set `_key` yourself in a
   way that disagrees with the row key argument.
-- Tables are flexible. You do not declare a column schema.
+- Tables are flexible. You do not declare a column schema. Rows are untyped
+  until you add a decoder (see section 6).
 
 ## 3. Add more tables
 
@@ -215,7 +216,93 @@ between(low, high, {
 });
 ```
 
-## 6. React to data changes
+## 6. Type rows and relations
+
+Rows come back as untyped objects until you give a table a decoder. A
+decoder takes the stored row and returns your type, or `undefined` to hide
+the row. Every read runs through it: `get`, `query`, and index queries.
+
+```ts
+import { newDatabase, type RawRow } from "@maxhill/syncdb";
+
+type Habit = { _key: string; name: string; timesPerWeek: number };
+
+function decodeHabit({ _key, name, timesPerWeek }: RawRow): Habit | undefined {
+  if (typeof name !== "string" || typeof timesPerWeek !== "number") {
+    return undefined;
+  }
+  return { _key, name, timesPerWeek };
+}
+
+const db = await newDatabase("streaks")
+  .addTable("habits", {}, { decode: decodeHabit })
+  .build()
+  .open();
+
+const habit = await db.table("habits").get("run"); // Habit | undefined
+```
+
+Writes follow the same type. `setRow` takes every field of the row, and
+`setField` only takes a field name the type has, with a value of its type.
+
+Check fields instead of casting. Rows merge field by field, so a row deleted
+on one device and edited on another comes back holding only the edited
+fields. A decoder that returns `undefined` for that row keeps it out of the
+app. Hide a row only when it lacks a field the app cannot work without, and
+fill in defaults for the rest, so older rows stay visible.
+
+### Relations
+
+`addRelation` declares that a field holds the key of a row in another
+table. The child table needs an index on exactly that field.
+
+```ts
+const db = await newDatabase("streaks")
+  .addTable("habits", {}, { decode: decodeHabit })
+  .addTable("checkins", { byHabitId: ["habitId"] }, { decode: decodeCheckin })
+  .addRelation({
+    child: "checkins",
+    field: "habitId",
+    as: "habit", // checkin.habit
+    parent: "habits",
+    inverse: "checkins", // habit.checkins
+  })
+  .build()
+  .open();
+```
+
+`include` embeds relations in the rows a read returns. A `many` relation
+becomes a list, and a `one` relation becomes the row or `undefined`.
+
+```ts
+const habit = await db.table("habits").include("checkins").get("run");
+habit?.checkins; // Checkin[]
+
+for await (const checkin of db.table("checkins").include("habit").query()) {
+  checkin.habit?.name; // string | undefined
+}
+```
+
+Rules:
+
+- Each included relation costs one more read per row. A `many` relation
+  reads its index, and a `one` relation reads the parent by key.
+- Relations are read only. Writing a row that holds a relation field throws,
+  so a copy of the related rows never gets stored.
+- Related rows come back in index order. Sort them yourself when the order
+  matters.
+
+To name the database type, let TypeScript infer it from the builder instead
+of writing it out:
+
+```ts
+function schema() {
+  return newDatabase("streaks").addTable(/* ... */);
+}
+type DB = ReturnType<ReturnType<typeof schema>["build"]>;
+```
+
+## 7. React to data changes
 
 Subscribe when the UI must refresh after writes.
 
@@ -270,7 +357,7 @@ Same table and source in one turn coalesce to one microtask notify.
 Server SSE wake-ups are not this API. A wake-up only means: call `db.sync()`.
 After `sync()` applies remote ops, these handlers run with `source: "remote"`.
 
-## 7. Sync with the server
+## 8. Sync with the server
 
 Point the builder at your versioned sync HTTP endpoint. Call `sync()` when you want to
 push local ops and pull remote ops.
@@ -375,7 +462,7 @@ sequenceDiagram
     Server->>Server: Ignore already-committed mutation IDs
 ```
 
-## 8. Client id rules (multi-device)
+## 9. Client id rules (multi-device)
 
 Each local replica has a `clientId`. The library sets this with
 `crypto.randomUUID` on first open and stores it in IndexedDB.
@@ -410,7 +497,7 @@ console.log(db.clientId); // "test-client-1"
 If two replicas collide on a dot with different data, the server fails the
 request on purpose. That turns a silent merge bug into a loud sync error.
 
-## 9. Full example
+## 10. Full example
 
 ```ts
 import {
@@ -468,7 +555,7 @@ async function main() {
 }
 ```
 
-## 10. Storage model (short)
+## 11. Storage model (short)
 
 You do not open object stores by hand. The library keeps:
 
@@ -483,13 +570,14 @@ You do not open object stores by hand. The library keeps:
 Writes go to CRDT state, then materialise, then update indexes. `sync()`
 exchanges operation logs with the server and applies remote ops the same way.
 
-## 11. Status
+## 12. Status
 
 Done:
 
 - LWW / OR-Map CRDT ops with tombstones
 - Local table API (`get`, `setRow`, `setField`, `deleteRow`, `query`)
 - Declared indexes and index queries
+- Typed rows through decoders, and relations with `include`
 - Client/server sync protocol
 - Table and database change subscriptions (`local` / `remote`)
 
@@ -498,7 +586,7 @@ Later / partial:
 - Richer query helpers and views
 - Alternate index backends
 
-## 12. Exports you will use most
+## 13. Exports you will use most
 
 ```ts
 import {
@@ -514,6 +602,7 @@ import {
   type TableChangeEvent,
   type ChangeSource,
   type SourceFilter,
+  type RawRow,
 } from "@maxhill/syncdb";
 ```
 
