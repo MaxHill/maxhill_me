@@ -16,6 +16,8 @@ export function progress(count: number, timesPerWeek: number, streak: number): T
 /** A habit on the overview: its name, progress, and the days of one week. */
 export function habitRow(options: {
   habit: Habit;
+  /** Place in the list, from 1. */
+  number: number;
   days: string[];
   counts: ReadonlyMap<string, number>;
   today: string;
@@ -25,11 +27,12 @@ export function habitRow(options: {
   onRemove: (date: string) => void;
   onMove: (offset: number) => void;
 }): TemplateResult {
-  const { habit, days, counts, today, count, streak, onAdd, onRemove, onMove } = options;
+  const { habit, number, days, counts, today, count, streak, onAdd, onRemove, onMove } = options;
   return html`
     <li class="habit-row" data-habit=${habit._key}>
       <div class="habit-row-header">
         ${dragHandle({ label: habit.name, onMove })}
+        <span class="habit-number" aria-hidden="true">${String(number).padStart(2, "0")}</span>
         <a class="habit-name" href="/habits/${habit._key}">${habit.name}</a>
         ${progress(count, habit.timesPerWeek, streak)}
       </div>

@@ -208,6 +208,20 @@ export class MHabitPage extends MElement {
       { id: "delete", group: habit.name, keywords: "remove", label: "Delete habit",
         run: () => void this.deleteHabit() },
     ]);
-    render(page({ title: this.habit.name, back, content: this.renderHabit(this.habit) }), this);
+    const thisWeek = weekStart(today());
+    // Oldest week first, so the hero's bars read left to right like the calendar.
+    const weeks = Array.from({ length: HISTORY_WEEKS }, (_, index) =>
+      Math.min(1, countInWeek(this.dates, addDays(thisWeek, -7 * (HISTORY_WEEKS - 1 - index))) /
+        habit.timesPerWeek));
+    render(
+      page({
+        title: habit.name,
+        label: `$ streaks --last ${HISTORY_WEEKS}w`,
+        bars: weeks,
+        back,
+        content: this.renderHabit(habit),
+      }),
+      this,
+    );
   }
 }

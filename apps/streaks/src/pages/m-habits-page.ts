@@ -182,10 +182,26 @@ export class MHabitsPage extends MElement {
     `;
   }
 
+  /** Days of the week on screen. */
+  private shownDays() {
+    return weekDays(addDays(weekStart(today()), this.weekOffset * 7));
+  }
+
+  /** For the hero: the share of habits done on each shown day; -1 for days to come. */
+  private dayShares() {
+    const currentDate = today();
+    const counts = this.habits.map((habit) => countByDate(this.dates(habit)));
+    return this.shownDays().map((date) =>
+      date > currentDate
+        ? -1
+        : counts.filter((byDate) => (byDate.get(date) ?? 0) > 0).length /
+          Math.max(1, counts.length));
+  }
+
   private renderHabits() {
     const currentDate = today();
-    const start = addDays(weekStart(currentDate), this.weekOffset * 7);
-    const days = weekDays(start);
+    const days = this.shownDays();
+    const start = days[0]!;
     if (this.habits.length === 0) {
       return html`
         <m-empty-state title="$ streaks --list"
@@ -198,10 +214,11 @@ export class MHabitsPage extends MElement {
     return html`
       ${this.renderWeekNavigation(start)}
       <ul class="habit-list">
-        ${repeat(this.habits, (habit) => habit._key, (habit) => {
+        ${repeat(this.habits, (habit) => habit._key, (habit, index) => {
           const dates = this.dates(habit);
           return habitRow({
             habit,
+            number: index + 1,
             days,
             counts: countByDate(dates),
             today: currentDate,
@@ -252,6 +269,8 @@ export class MHabitsPage extends MElement {
     render(
       page({
         title: "Habits",
+        label: "$ streaks --week",
+        bars: this.dayShares(),
         actions: html`<button type="button" class="button"
           @click=${this.openDialog}>New habit</button>`,
         content: html`

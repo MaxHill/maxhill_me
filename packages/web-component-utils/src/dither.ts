@@ -53,7 +53,8 @@ function paint(ctx: CanvasRenderingContext2D, shape: DitherShape, field: Field, 
 /**
  * Draws `shape` on `canvas` and keeps it animating, sized to the canvas's
  * CSS box. Pointer moves over the canvas's parent add a dense spot.
- * Returns a function that stops the animation and removes the listeners.
+ * Returns a function that stops the animation and removes the listeners; it
+ * also stops by itself once the canvas has left the document.
  */
 export function startDither(canvas: HTMLCanvasElement, shape: DitherShape): () => void {
   const ctx = canvas.getContext("2d");
@@ -91,11 +92,21 @@ export function startDither(canvas: HTMLCanvasElement, shape: DitherShape): () =
   };
 
   const loop = (now: number) => {
+    if (!canvas.isConnected) {
+      stop();
+      return;
+    }
     draw(now);
     frame = requestAnimationFrame(loop);
   };
 
   const observer = new ResizeObserver(resize);
+  function stop() {
+    cancelAnimationFrame(frame);
+    observer.disconnect();
+    area.removeEventListener("pointermove", track);
+    area.removeEventListener("pointerleave", track);
+  }
   observer.observe(canvas);
   resize();
   area.addEventListener("pointermove", track);
@@ -104,10 +115,5 @@ export function startDither(canvas: HTMLCanvasElement, shape: DitherShape): () =
     frame = requestAnimationFrame(loop);
   }
 
-  return () => {
-    cancelAnimationFrame(frame);
-    observer.disconnect();
-    area.removeEventListener("pointermove", track);
-    area.removeEventListener("pointerleave", track);
-  };
+  return stop;
 }
