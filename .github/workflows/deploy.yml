@@ -37,4 +37,8 @@ jobs:
           printf '%s\n' "$VPS_SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
           chmod 600 ~/.ssh/known_hosts
       - name: Deploy all apps
-        run: mise run deploy
+        # Deploys pull only public images. Logging out of Docker Hub keeps pulls
+        # anonymous, so credentials on the runner cannot fail them with a 401.
+        run: |
+          docker logout
+          mise run deploy
