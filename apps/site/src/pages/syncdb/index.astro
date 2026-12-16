@@ -1,6 +1,8 @@
 ---
 import PageLayout from "../../components/layouts/PageLayout.astro";
 import { Code } from "astro:components";
+import DitherField from "../../components/DitherField.astro";
+import PanelIndex, { type Entry } from "../../components/PanelIndex.astro";
 
 const example = `import { newDatabase, desc } from "@maxhill/syncdb";
 
@@ -36,14 +38,15 @@ const flow = [
   { name: "Other devices", note: "merge field by field" },
 ];
 
-const features = [
+const features: Entry[] = [
   {
     title: "Writes never wait for the network",
     text:
       "Every write commits to IndexedDB on the device before the promise " +
       "resolves. The app stays fast on a train, in a basement, or in airplane" +
       " mode.",
-    link: "/syncdb/docs#rows",
+    kind: "Guide",
+    href: "/syncdb/docs#rows",
   },
   {
     title: "Edits merge field by field",
@@ -51,39 +54,58 @@ const features = [
       "Rename a club on your laptop and change its loft on your phone. After " +
       "sync, both devices show both changes, with no conflict screen and no " +
       "lost edit.",
-    link: "/syncdb/docs#merging",
+    kind: "Guide",
+    href: "/syncdb/docs#merging",
   },
   {
     title: "Changes cannot get lost in transit",
     text:
       "Each change waits in an outbox until the server confirms it. A dropped" +
       " connection means a retry, never a gap or a duplicate.",
-    link: "/syncdb/docs#sync-protocol",
+    kind: "Guide",
+    href: "/syncdb/docs#sync-protocol",
   },
   {
     title: "Every open tab stays current",
     text:
       "Tabs share one copy of the data. A write in one tab sends a change " +
       "event to all of them.",
-    link: "/syncdb/docs#changes",
+    kind: "Guide",
+    href: "/syncdb/docs#changes",
   },
   {
     title: "Typed rows, indexes, and relations",
     text:
       "Query index ranges in either direction, decode rows into your own " +
       "types, and read a row with its related rows in one call.",
-    link: "/syncdb/docs#queries",
+    kind: "Guide",
+    href: "/syncdb/docs#queries",
+  },
+];
+const apps: Entry[] = [
+  {
+    href: "https://golf.maxhill.me",
+    kind: "App",
+    title: "Golf",
+    text: "Rounds, scorecards, and practice games, kept on every device you play from.",
+    art: "target",
+  },
+  {
+    href: "https://streaks.maxhill.me",
+    kind: "App",
+    title: "Streaks",
+    text: "A habit tracker. Check in on your phone, see the streak on your laptop.",
+    art: "week",
   },
 ];
 ---
 
 <PageLayout title="syncdb" bodyClass="syncdb-landing">
   <main>
-    <m-bg-pattern class="hero" pattern="grid" data-size="6">
-      <m-fit-text font-display>syncdb</m-fit-text>
-    </m-bg-pattern>
-
-    <section class="intro">
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="hero-art"><DitherField shape="sync" /></div>
+      <p class="label">$ syncdb --about</p>
+      <h1 id="hero-title">syncdb</h1>
       <p class="lead">
         A local-first database for web apps. Every write lands on the device
         at once and works offline. When the network is back, syncdb syncs it
@@ -109,18 +131,9 @@ const features = [
       </ol>
     </section>
 
-    <section class="features" aria-labelledby="features-title">
+    <section class="features panels" aria-labelledby="features-title">
       <h2 id="features-title" class="label">$ syncdb --help</h2>
-      <ul>
-        {
-          features.map((feature) => (
-            <li>
-              <h3><a href={feature.link}>{feature.title}</a></h3>
-              <p>{feature.text}</p>
-            </li>
-          ))
-        }
-      </ul>
+      <PanelIndex entries={features} />
     </section>
 
     <section class="example" aria-labelledby="example-title">
@@ -128,18 +141,9 @@ const features = [
       <Code code={example} lang="ts" />
     </section>
 
-    <section class="in-use" aria-labelledby="in-use-title">
+    <section class="in-use panels" aria-labelledby="in-use-title">
       <h2 id="in-use-title" class="label">$ syncdb --in-use</h2>
-      <ul>
-        <li>
-          <a href="https://golf.maxhill.me">golf.maxhill.me</a>
-          <span>Rounds, scorecards, and practice games, kept on every device you play from.</span>
-        </li>
-        <li>
-          <a href="https://streaks.maxhill.me">streaks.maxhill.me</a>
-          <span>A habit tracker. Check in on your phone, see the streak on your laptop.</span>
-        </li>
-      </ul>
+      <PanelIndex entries={apps} start={features.length + 1} />
       <p class="note">
         syncdb is built for the apps on maxhill.me and is not published as a
         package.
@@ -167,13 +171,50 @@ const features = [
     border-block-end: var(--border);
   }
 
-  .hero {
-    display: grid;
-    padding: var(--size-fluid-3) var(--_inline);
-    border-block-end: var(--border);
+  /* The dither sits behind the hero; text gets a background to stay legible. */
+  main > .hero {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    align-content: end;
+    justify-items: start;
+    min-height: min(70dvh, 40rem);
 
-    m-fit-text {
-      width: 100%;
+    > :not(.hero-art) {
+      background: var(--color-background);
+    }
+  }
+
+  /* Behind the text on wide screens; its own band above the text on narrow. */
+  .hero-art {
+    position: absolute;
+    inset: 0;
+    isolation: isolate;
+
+    @media (width <= 900px) {
+      position: relative;
+      justify-self: stretch;
+      height: var(--size-13);
+      margin-inline: calc(-1 * var(--_inline));
+    }
+  }
+
+  h1 {
+    margin: 0;
+    font-family: var(--ff-display);
+    font-weight: normal;
+    font-size: clamp(4rem, 14vw, 11rem);
+    line-height: 0.85;
+  }
+
+  /* Panel grids run edge to edge; only their label and note keep the inset. */
+  main > .panels {
+    padding-inline: 0;
+    padding-block-end: 0;
+
+    > .label,
+    > .note {
+      padding-inline: var(--_inline);
     }
   }
 
@@ -188,6 +229,7 @@ const features = [
 
   .lead {
     margin: 0;
+    margin-block-start: var(--size-3);
     font-size: var(--font-size-4);
     line-height: 1.5;
     max-width: 48ch;
@@ -276,50 +318,6 @@ const features = [
     }
   }
 
-  .features ul,
-  .in-use ul {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-  }
-
-  .features li {
-    display: grid;
-    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
-    gap: var(--size-1) var(--size-fluid-3);
-    padding-block: var(--size-3);
-    border-block-start: var(--border);
-
-    &:last-child {
-      border-block-end: var(--border);
-    }
-
-    @media (width <= 900px) {
-      grid-template-columns: 1fr;
-    }
-
-    h3 {
-      margin: 0;
-      font: var(--p);
-      font-weight: var(--font-weight-medium);
-
-      a {
-        color: var(--color-text);
-        text-decoration: none;
-
-        &:hover {
-          color: var(--color-text-link);
-          text-decoration: underline;
-        }
-      }
-    }
-
-    p {
-      margin: 0;
-      color: var(--color-text-softer);
-    }
-  }
-
   .example :global(pre) {
     margin: 0;
     padding: var(--size-fluid-2);
@@ -328,33 +326,18 @@ const features = [
     font: var(--p2);
   }
 
-  .in-use li {
-    display: grid;
-    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
-    gap: var(--size-1) var(--size-fluid-3);
-    padding-block: var(--size-3);
-    border-block-start: var(--border);
-
-    &:last-child {
-      border-block-end: var(--border);
-    }
-
-    @media (width <= 900px) {
-      grid-template-columns: 1fr;
-    }
-
-    span {
-      color: var(--color-text-softer);
-    }
-  }
-
   .note {
     margin: 0;
+    padding-block-end: var(--size-fluid-3);
     font: var(--p2);
     color: var(--color-text-softer);
   }
 
   main > .in-use {
     border-block-end: 0;
+  }
+
+  .in-use > :global(.index) {
+    border-block-end: var(--border);
   }
 </style>

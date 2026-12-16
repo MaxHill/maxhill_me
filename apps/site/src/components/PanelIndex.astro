@@ -1,0 +1,213 @@
+---
+/**
+ * Numbered link panels split by hairlines, as on the home page. Each panel
+ * shows its number, kind, an optional small drawing, a title, and a line of
+ * text. Panels in one row share row tracks, so their titles line up.
+ */
+export type Art = "tones" | "grid" | "nodes" | "target" | "week";
+
+export interface Entry {
+  href: string;
+  kind: string;
+  title: string;
+  text: string;
+  art?: Art;
+}
+
+interface Props {
+  entries: Entry[];
+  /** Number of the first panel. */
+  start?: number;
+}
+
+const { entries, start = 1 } = Astro.props;
+---
+
+<div class="index">
+  {
+    entries.map((entry, i) => (
+      <a href={entry.href} class="panel" data-art={entry.art}>
+        <span class="panel-head">
+          <span class="number">{String(start + i).padStart(2, "0")}</span>
+          <span class="kind">
+            {entry.kind}
+            {entry.href.startsWith("https://") && (
+              <span aria-hidden="true"> ↗</span>
+            )}
+          </span>
+        </span>
+        <span class="art" aria-hidden="true">
+          {entry.art === "week" &&
+            [3, 5, 2, 6, 4, 7, 1].map((h) => <i style={`--h: ${h}`} />)}
+          {entry.art === "nodes" && (
+            <svg viewBox="0 0 120 60">
+              <path d="M20 30 L60 12 L100 30 L60 48 Z M20 30 L100 30 M60 12 L60 48" />
+              <circle cx="20" cy="30" r="4" />
+              <circle cx="60" cy="12" r="4" />
+              <circle cx="100" cy="30" r="4" />
+              <circle cx="60" cy="48" r="4" />
+              <circle cx="60" cy="30" r="7" class="hub" />
+            </svg>
+          )}
+          {entry.art === "tones" &&
+            [1, 2, 3, 4, 5, 6].map((t) => <i style={`--t: ${t}`} />)}
+        </span>
+        <span class="title">{entry.title}</span>
+        <span class="text">{entry.text}</span>
+      </a>
+    ))
+  }
+</div>
+
+<style>
+  /* Hairlines between panels: the stroke shows through 1px gaps. Each panel
+     spans four shared rows so titles line up across a row of panels. */
+  .index {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+    grid-auto-rows: auto 1fr auto auto;
+    gap: var(--border-width);
+    background: var(--color-stroke);
+  }
+
+  .panel {
+    display: grid;
+    grid-row: span 4;
+    grid-template-rows: subgrid;
+    row-gap: var(--size-3);
+    padding: var(--body-margin);
+    background: var(--color-background);
+    color: var(--color-text);
+    text-decoration: none;
+
+    &:hover,
+    &:focus-visible {
+      background: var(--color-text);
+      color: var(--color-background);
+
+      .number,
+      .kind,
+      .text {
+        color: inherit;
+      }
+    }
+
+    &:focus-visible {
+      outline: var(--outline);
+      outline-offset: calc(-1 * var(--outline-size));
+    }
+  }
+
+  .panel-head {
+    display: flex;
+    justify-content: space-between;
+    font-family: var(--ff-display);
+    font-size: 0.875rem;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+  }
+
+  .number {
+    color: var(--color-primary-text-colorful);
+  }
+
+  .kind {
+    color: var(--color-text-mid);
+  }
+
+  .title {
+    font: var(--h1);
+  }
+
+  .text {
+    font: var(--p2);
+    color: var(--color-text-mid);
+    max-width: 32ch;
+  }
+
+  /* Each panel gets a small technical drawing in currentColor. */
+  /* Text-only panels keep the empty track so later rows stay in place,
+     and their longer titles use the smaller heading size. */
+  .panel:not([data-art]) {
+    .art {
+      min-height: 0;
+      margin: 0;
+    }
+
+    .title {
+      font: var(--h2);
+      font-family: var(--ff-display);
+    }
+  }
+
+  .art {
+    display: flex;
+    margin-block-end: var(--size-3);
+    align-items: center;
+    justify-content: center;
+    min-height: var(--size-11);
+  }
+
+  [data-art="grid"] .art {
+    background-image:
+      linear-gradient(currentColor 1px, transparent 1px),
+      linear-gradient(to right, currentColor 1px, transparent 1px);
+    background-size: var(--size-3) var(--size-3);
+    background-position: center;
+    mask-image: radial-gradient(closest-side, black, transparent);
+  }
+
+  [data-art="target"] .art {
+    background-image: repeating-radial-gradient(
+      circle,
+      currentColor 0 1px,
+      transparent 1px var(--size-2)
+    );
+    mask-image: radial-gradient(closest-side, black 50%, transparent);
+  }
+
+  [data-art="tones"] .art {
+    gap: var(--border-width);
+
+    i {
+      width: var(--size-7);
+      height: var(--size-10);
+      background-image: radial-gradient(
+        currentColor calc(var(--t) * 0.5px),
+        transparent calc(var(--t) * 0.5px + 0.5px)
+      );
+      background-size: 6px 6px;
+      outline: var(--border-width) solid currentColor;
+    }
+  }
+
+  [data-art="week"] .art {
+    align-items: end;
+    gap: var(--size-2);
+
+    i {
+      width: var(--size-3);
+      height: calc(var(--h) * var(--size-3));
+      outline: var(--border-width) solid currentColor;
+    }
+
+    i:nth-child(-n + 5) {
+      background: currentColor;
+    }
+  }
+
+  [data-art="nodes"] .art svg {
+    width: var(--size-12);
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1;
+
+    circle {
+      fill: currentColor;
+    }
+
+    .hub {
+      fill: none;
+    }
+  }
+</style>
