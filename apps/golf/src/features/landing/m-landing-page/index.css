@@ -2,12 +2,17 @@
   display: contents;
 }
 
-.page-container {
-  padding: var(--size-3) var(--body-margin) var(--size-8);
-  display: grid;
-  gap: var(--size-7);
-  max-width: 64rem;
-  margin: 0 auto;
+/* The landing page runs edge to edge; other pages keep the readable column. */
+.base-layout {
+  --content-max: none;
+}
+
+.base-layout-content {
+  padding-block-start: 0;
+}
+
+.banner:has(.sync-banner) {
+  padding: var(--size-3) var(--body-margin) 0;
 }
 
 /* One-line notice between hairlines; wraps its actions under the text on
@@ -18,8 +23,8 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--size-1) var(--size-3);
-  padding-block: var(--size-2);
-  border-block: var(--border);
+  padding: var(--size-2) var(--size-3);
+  border: var(--border);
 
   p {
     margin: 0;
@@ -34,107 +39,187 @@
   margin-inline-start: calc(-1 * var(--size-1));
 }
 
-.title {
-  --max-font-size: 4.5rem;
+/* Small labels: uppercase Departure Mono with wide letter spacing. */
+.label,
+.panel-head {
+  font-family: var(--ff-display);
+  font-size: 0.875rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
 }
 
-/* Three keys to the app's parts: art first, a title, and one short line.
-   A row each on phones, side by side on wider screens. */
-.actions {
+/* The dither fills the hero behind its text; a putt rolls along the bottom. */
+.hero {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
   display: grid;
-  gap: var(--size-2);
+  align-content: start;
+  justify-items: start;
+  gap: var(--size-3);
+  min-height: min(65dvh, 36rem);
+  padding: var(--size-fluid-4) var(--body-margin);
+  border-block-end: var(--border);
 }
 
-.action {
+.dither {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  color: var(--color-text);
+  z-index: -1;
+}
+
+.label {
+  margin: 0;
+  color: var(--color-text-mid);
+  text-transform: none;
+}
+
+h1 {
+  margin: 0;
+  max-width: 9ch;
+  font-family: var(--ff-display);
+  font-weight: normal;
+  font-size: clamp(3.5rem, 11vw, 9rem);
+  line-height: 0.9;
+  background: var(--color-background);
+}
+
+/* Hairlines between panels: the stroke shows through 1px gaps. Each panel
+   spans four shared rows so titles line up across the row. */
+.index {
   display: grid;
-  grid-template-columns: var(--size-9) minmax(0, 1fr);
-  grid-template-rows: auto auto;
-  align-items: center;
-  column-gap: var(--size-3);
-  padding: var(--size-3);
-  color: inherit;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-auto-rows: auto 1fr auto auto;
+  gap: var(--border-width);
+  background: var(--color-stroke);
+  border-block-end: var(--border);
+}
+
+.panel {
+  display: grid;
+  grid-row: span 4;
+  grid-template-rows: subgrid;
+  row-gap: var(--size-3);
+  padding: var(--body-margin);
+  background: var(--color-background);
+  color: var(--color-text);
   text-decoration: none;
-  border: var(--border);
-  border-radius: var(--radius-box);
 
-  h2 {
-    align-self: end;
-    margin: 0;
-    font: var(--h2);
-    font-family: var(--ff-display);
+  /* Inverted: text and background swap, and every part follows the text.
+     Hover only where a pointer hovers, so touch scrolling never inverts. */
+  &:focus-visible {
+    --_accent: currentColor;
+    --_muted: currentColor;
+    background: var(--color-text);
+    color: var(--color-background);
   }
 
-  p {
-    align-self: start;
-    margin: 0;
-    font: var(--p2);
-    color: var(--color-text-softer);
-  }
-
-  &:hover {
-    border-color: var(--color-text-link);
-  }
-
-  &:is(:hover, :focus-visible) .art {
-    background-color: var(--color-text-link);
+  @media (hover: hover) {
+    &:hover {
+      --_accent: currentColor;
+      --_muted: currentColor;
+      background: var(--color-text);
+      color: var(--color-background);
+    }
   }
 
   &:focus-visible {
     outline: var(--outline);
-    outline-offset: 2px;
+    outline-offset: calc(-1 * var(--outline-size));
   }
 }
 
+.panel-head {
+  display: flex;
+  justify-content: space-between;
+}
+
+.number {
+  color: var(--_accent, var(--color-primary-text-colorful));
+}
+
+.kind {
+  color: var(--_muted, var(--color-text-mid));
+}
+
+.title {
+  margin: 0;
+  font: var(--h1);
+}
+
+.text {
+  margin: 0;
+  font: var(--p2);
+  color: var(--_muted, var(--color-text-mid));
+}
+
+/* Small drawings in currentColor, so they invert with the panel on hover. */
 .art {
-  grid-row: 1 / span 2;
-  inline-size: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--size-12);
+  margin-block-end: var(--size-3);
+
+  svg {
+    width: min(100%, var(--size-12));
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.5;
+  }
+}
+
+.art[data-art="clubs"] svg {
+  stroke-width: 2;
+}
+
+.rings {
+  width: var(--size-12);
   aspect-ratio: 1;
-  pointer-events: none;
-  background-color: var(--color-text);
-  -webkit-mask-position: center;
-  -webkit-mask-repeat: no-repeat;
-  -webkit-mask-size: contain;
-  mask-position: center;
-  mask-repeat: no-repeat;
-  mask-size: contain;
+  background:
+    radial-gradient(circle, currentColor 0 4px, transparent 4.5px),
+    repeating-radial-gradient(circle, currentColor 0 1px, transparent 1px var(--size-2));
+  mask-image: radial-gradient(closest-side, black 55%, transparent);
 }
 
-.art[data-art="golfball-big"] {
-  -webkit-mask-image: url("/golfball-big.svg");
-  mask-image: url("/golfball-big.svg");
-}
-
-.art[data-art="clubs"] {
-  -webkit-mask-image: url("/clubs.svg");
-  mask-image: url("/clubs.svg");
-}
-
-.art[data-art="golfer"] {
-  -webkit-mask-image: url("/golfer.svg");
-  mask-image: url("/golfer.svg");
-}
-
-@media (min-width: 720px) {
-  .actions {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: var(--size-3);
+/* Phones: a shorter hero, and art beside the title instead of above it. */
+@media (width < 720px) {
+  .hero {
+    min-height: auto;
+    padding-block-end: var(--size-13);
   }
 
-  .action {
-    grid-template-columns: 1fr;
-    grid-template-rows: auto;
-    align-content: start;
-    row-gap: var(--size-1);
-    padding: var(--size-4);
+  .index {
+    grid-template-columns: minmax(0, 1fr);
+    grid-auto-rows: auto;
+  }
 
-    h2 {
-      margin-top: var(--size-3);
+  .panel {
+    grid-row: auto;
+    grid-template-rows: auto auto auto;
+    grid-template-columns: var(--size-10) minmax(0, 1fr);
+    column-gap: var(--size-3);
+    row-gap: var(--size-1);
+
+    .panel-head {
+      grid-column: 1 / -1;
     }
   }
 
   .art {
-    grid-row: auto;
-    inline-size: 60%;
-    justify-self: center;
+    grid-row: 2 / span 2;
+    min-height: var(--size-10);
+    margin: 0;
+  }
+
+  .rings {
+    width: var(--size-10);
+  }
+
+  .title {
+    align-self: end;
   }
 }

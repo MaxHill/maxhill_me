@@ -24,7 +24,10 @@ vi.mock("../../../styles/global-styles", () => ({
   globalStyleSheet: new FakeCSSStyleSheet(),
 }));
 
-vi.mock("@maxhill/components/m-fit-text", () => ({}));
+// jsdom has no canvas to draw the hero's dither on.
+vi.mock("@maxhill/web-component-utils/dither", () => ({
+  startDither: () => () => {},
+}));
 
 beforeAll(() => {
   Object.assign(globalThis, {
@@ -55,7 +58,7 @@ describe("m-landing-page", () => {
     const el = document.createElement("m-landing-page");
     document.body.appendChild(el);
 
-    expect(el.shadowRoot?.textContent).toContain("Train with intent");
+    expect(el.shadowRoot?.textContent).toContain("Tools for your game");
   });
 
   it("initializes signed-out settings and persists banner dismissal/reset", async () => {

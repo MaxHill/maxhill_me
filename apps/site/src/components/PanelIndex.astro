@@ -21,12 +21,26 @@ interface Props {
 }
 
 const { entries, start = 1 } = Astro.props;
+
+// Wide screens put up to five panels in one row. Medium screens use rows of
+// three (or two, when three would leave one panel alone) on a 6-column grid,
+// and the panels of a shorter last row stretch to fill it, so no row ends
+// with a lone panel or an empty cell.
+const n = entries.length;
+const perRow = n <= 3 ? n : n % 3 === 1 ? 2 : 3;
+const lastRow = n % perRow || perRow;
+const span = (i: number) => 6 / (i >= n - lastRow ? lastRow : perRow);
 ---
 
-<div class="index">
+<div class="index" style={`--cols-wide: ${Math.min(n, 5)}`}>
   {
     entries.map((entry, i) => (
-      <a href={entry.href} class="panel" data-art={entry.art}>
+      <a
+        href={entry.href}
+        class="panel"
+        data-art={entry.art}
+        style={`--span-medium: ${span(i)}`}
+      >
         <span class="panel-head">
           <span class="number">{String(start + i).padStart(2, "0")}</span>
           <span class="kind">
@@ -64,8 +78,16 @@ const { entries, start = 1 } = Astro.props;
      spans four shared rows so titles line up across a row of panels. */
   .index {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+    grid-template-columns: repeat(var(--cols-wide), minmax(0, 1fr));
     grid-auto-rows: auto 1fr auto auto;
+
+    @media (width < 75rem) {
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+    }
+
+    @media (width < 40rem) {
+      grid-template-columns: minmax(0, 1fr);
+    }
     gap: var(--border-width);
     background: var(--color-stroke);
   }
@@ -73,6 +95,11 @@ const { entries, start = 1 } = Astro.props;
   .panel {
     display: grid;
     grid-row: span 4;
+
+    @media (40rem <= width < 75rem) {
+      grid-column: span var(--span-medium);
+    }
+
     grid-template-rows: subgrid;
     row-gap: var(--size-3);
     padding: var(--body-margin);
@@ -80,15 +107,21 @@ const { entries, start = 1 } = Astro.props;
     color: var(--color-text);
     text-decoration: none;
 
-    &:hover,
+    /* Inverted: text and background swap, and every part follows the text.
+       Hover only where a pointer hovers, so touch scrolling never inverts. */
     &:focus-visible {
+      --_accent: currentColor;
+      --_muted: currentColor;
       background: var(--color-text);
       color: var(--color-background);
+    }
 
-      .number,
-      .kind,
-      .text {
-        color: inherit;
+    @media (hover: hover) {
+      &:hover {
+        --_accent: currentColor;
+        --_muted: currentColor;
+        background: var(--color-text);
+        color: var(--color-background);
       }
     }
 
@@ -108,11 +141,11 @@ const { entries, start = 1 } = Astro.props;
   }
 
   .number {
-    color: var(--color-primary-text-colorful);
+    color: var(--_accent, var(--color-primary-text-colorful));
   }
 
   .kind {
-    color: var(--color-text-mid);
+    color: var(--_muted, var(--color-text-mid));
   }
 
   .title {
@@ -121,7 +154,7 @@ const { entries, start = 1 } = Astro.props;
 
   .text {
     font: var(--p2);
-    color: var(--color-text-mid);
+    color: var(--_muted, var(--color-text-mid));
     max-width: 32ch;
   }
 

@@ -14,16 +14,10 @@ const { shape = "ridge" } = Astro.props;
 <canvas class="dither" data-shape={shape} aria-hidden="true"></canvas>
 
 <script>
-  const bayer = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map(
-    (v) => (v + 0.5) / 16,
-  );
-
-  // x and y are fractions of the field; aspect is its height over its width.
-  type Pointer = { x: number; y: number; aspect: number };
-  type Shape = (u: number, v: number, t: number, aspect: number) => number;
+  import { startDither, type DitherShape } from "@maxhill/web-component-utils/dither";
 
   // Dense below a wavy ridge line, fading above it, lighter to the left.
-  const ridge: Shape = (u, v, t) => {
+  const ridge: DitherShape = (u, v, t) => {
     const line =
       0.8 -
       0.55 * u ** 1.3 +
@@ -34,7 +28,7 @@ const { shape = "ridge" } = Astro.props;
   };
 
   // Two round masses on the right, with pulses travelling between them.
-  const sync: Shape = (u, v, t, aspect) => {
+  const sync: DitherShape = (u, v, t, { aspect }) => {
     const blob = (cx: number, cy: number, r: number) =>
       Math.max(0, 1 - Math.hypot(u - cx, (v - cy) * aspect) / r) * 1.6;
     const [ax, ay, bx, by] = [0.7, 0.3, 0.93, 0.72];
@@ -48,92 +42,15 @@ const { shape = "ridge" } = Astro.props;
     return Math.max(blob(ax, ay, 0.11), blob(bx, by, 0.08), link) * u;
   };
 
-  const shapes: Record<string, Shape> = { ridge, sync };
+  const shapes: Record<string, DitherShape> = { ridge, sync };
+  let stops: (() => void)[] = [];
 
-  // The pointer, while over the field, adds a dense spot around itself.
-  function pointerBoost(u: number, v: number, pointer: Pointer) {
-    if (pointer.x < 0) {
-      return 0;
-    }
-    const d = Math.hypot(u - pointer.x, (v - pointer.y) * pointer.aspect);
-    return Math.max(0, 0.6 - d * 4);
-  }
-
-  function start(canvas: HTMLCanvasElement) {
-    const ctx = canvas.getContext("2d");
-    if (!ctx) {
-      return;
-    }
-
-    const shape = shapes[canvas.dataset.shape ?? "ridge"] ?? ridge;
-    const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const cell = 6;
-    let cols = 0;
-    let rows = 0;
-    let pointer: Pointer = { x: -1, y: -1, aspect: 1 };
-
-    const draw = (now: number) => {
-      const t = still ? 0 : now / 4000;
-      ctx.clearRect(0, 0, cols * cell, rows * cell);
-      ctx.fillStyle = getComputedStyle(canvas).color;
-      for (let y = 0; y < rows; y++) {
-        for (let x = 0; x < cols; x++) {
-          const [u, v] = [x / cols, y / rows];
-          const value =
-            shape(u, v, t, pointer.aspect) + pointerBoost(u, v, pointer);
-          if (value > bayer[(y % 4) * 4 + (x % 4)]) {
-            ctx.fillRect(x * cell, y * cell, cell - 1, cell - 1);
-          }
-        }
-      }
-    };
-
-    const resize = () => {
-      const { width, height } = canvas.getBoundingClientRect();
-      const dpr = devicePixelRatio || 1;
-      canvas.width = Math.round(width * dpr);
-      canvas.height = Math.round(height * dpr);
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      cols = Math.ceil(width / cell);
-      rows = Math.ceil(height / cell);
-      pointer = { ...pointer, aspect: height / width };
-      draw(performance.now());
-    };
-
-    const track = (event: PointerEvent) => {
-      const r = canvas.getBoundingClientRect();
-      pointer =
-        event.type === "pointerleave"
-          ? { x: -1, y: -1, aspect: r.height / r.width }
-          : {
-              x: (event.clientX - r.left) / r.width,
-              y: (event.clientY - r.top) / r.height,
-              aspect: r.height / r.width,
-            };
-      if (still) {
-        draw(0);
-      }
-    };
-
-    const loop = (now: number) => {
-      if (canvas.isConnected) {
-        draw(now);
-        requestAnimationFrame(loop);
-      }
-    };
-
-    new ResizeObserver(resize).observe(canvas);
-    canvas.parentElement!.addEventListener("pointermove", track);
-    canvas.parentElement!.addEventListener("pointerleave", track);
-    if (!still) {
-      requestAnimationFrame(loop);
-    }
-  }
-
+  // Astro swaps pages without a reload, so restart on every page load.
   document.addEventListener("astro:page-load", () => {
-    document
-      .querySelectorAll<HTMLCanvasElement>("canvas.dither")
-      .forEach(start);
+    stops.forEach((stop) => stop());
+    stops = [...document.querySelectorAll<HTMLCanvasElement>("canvas.dither")].map(
+      (canvas) => startDither(canvas, shapes[canvas.dataset.shape ?? ""] ?? ridge),
+    );
   });
 </script>
 
