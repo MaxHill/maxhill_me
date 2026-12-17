@@ -3,6 +3,8 @@
   "version": "0.0.1",
   "type": "module",
   "dependencies": {
+    "@maxhill/css": "workspace:*",
+    "@maxhill/web-component-utils": "workspace:*",
     "@openauthjs/openauth": "^0.4.3",
     "valibot": "^1.0.0"
   },

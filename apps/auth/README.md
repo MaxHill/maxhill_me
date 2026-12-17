@@ -17,7 +17,11 @@ apps/auth/
 │   ├── config.ts          env-var parser (valibot)
 │   ├── sqlite-storage.ts  OpenAuth storage + SQLite schema initialization
 │   ├── user-database.ts   User and personal-tenant provisioning
-│   └── subjects.ts        JWT subject definitions (exportable)
+│   ├── subjects.ts        JWT subject definitions (exportable)
+│   └── ui/                sign-in pages in the maxhill.me design
+│       ├── pages.ts       login, register, and reset screens
+│       ├── art.ts         dithered signature and round trip
+│       └── assets.ts      shared CSS, fonts, and dither engine, embedded
 └── package.json
 ```
 

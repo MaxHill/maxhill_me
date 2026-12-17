@@ -1,12 +1,13 @@
 import { issuer } from "@openauthjs/openauth";
 import type { Provider } from "@openauthjs/openauth/provider/provider";
 import { PasswordProvider } from "@openauthjs/openauth/provider/password";
-import { PasswordUI } from "@openauthjs/openauth/ui/password";
 import type { Database } from "bun:sqlite";
 import { subjects } from "./subjects";
 import { type Config, loadConfig } from "./config";
 import { openDatabase, SqliteStorage, sweepExpired } from "./sqlite-storage";
 import { getOrCreateUser, routes as userRoutes } from "./user-database";
+import { assetRoutes } from "./ui/assets";
+import { PasswordPages } from "./ui/pages";
 
 const PORT = 3002;
 const EMAIL_FROM = "auth@maxhill.me";
@@ -89,7 +90,7 @@ const devLoginProvider = {
 
 export function buildIssuer(config: Config, db: Database) {
   const passwordProvider = PasswordProvider(
-    PasswordUI({
+    PasswordPages({
       sendCode: async (email, code) => {
         await sendVerificationEmail(config, email, code);
       },
@@ -143,6 +144,7 @@ async function main() {
   const server = Bun.serve({
     port: PORT,
     routes: {
+      ...assetRoutes(),
       ...userRoutes(db, config, tokenCorsHeaders),
       "/token": {
         OPTIONS: (request) => {

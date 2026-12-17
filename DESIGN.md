@@ -6,8 +6,9 @@ built on a strict token system and the modern web platform.
 
 This file describes the look the apps share today and the direction new
 work should take. The site (`apps/site`), golf (`apps/golf`), streaks
-(`apps/streaks`), and admin (`apps/admin`) all use it, through
-`@maxhill/css` and `@maxhill/components`.
+(`apps/streaks`), admin (`apps/admin`), and the sign-in pages
+(`apps/auth`) all use it, through `@maxhill/css` and
+`@maxhill/components`.
 
 ## Principles
 
@@ -88,9 +89,10 @@ uppercase Departure Mono with wide letter spacing.
   to lines, dots, diagonal, or grid.
 - **Dithered art:** heroes draw an animated ordered-dither halftone on a
   canvas with `startDither` from `@maxhill/web-component-utils/dither`;
-  each page supplies its own shape, as on the site's home and golf's
-  landing page. Small panel drawings are CSS gradients or inline SVG in
-  `currentColor`, so they invert with the panel. `scripts/dither-svg`
+  each page supplies its own shape, as on the site's home, golf's
+  landing page, streaks' data bars, and the sign-in signature. Small panel
+  drawings are CSS gradients or inline SVG in `currentColor`, so they
+  invert with the panel. `scripts/dither-svg`
   turns an image into a dithered SVG for other illustrations.
 - **CRT effect:** an optional overlay with scanlines, chromatic aberration,
   and a vignette, set with a slider (`installCrt` in
