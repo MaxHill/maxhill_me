@@ -164,6 +164,7 @@ fn auth_sub_command(io: std.Io, db: anytype, arguments: *std.process.Args.Iterat
     // here.
     var code_buffer: [1 * KiB]u8 = undefined;
     var url_buffer: [4 * KiB]u8 = undefined;
+    var scratch_buffer: [16 * KiB]u8 = undefined;
     const config = syncdb_compaction.auth.OAuth2Config{
         .client_id = "my_client_id",
         .authorization_endpoint = "http://localhost:3002/authorize",
@@ -178,7 +179,13 @@ fn auth_sub_command(io: std.Io, db: anytype, arguments: *std.process.Args.Iterat
 
     const sub_command = arguments.next() orelse "help";
     if (std.mem.eql(u8, sub_command, "status")) {
-        const token = try syncdb_compaction.auth.acquire_token(io, db, &token_buffer, config);
+        const token = try syncdb_compaction.auth.acquire_token(
+            io,
+            db,
+            config,
+            &token_buffer,
+            &scratch_buffer,
+        );
         // TODO: fix output
         std.debug.print("Existing token: {?}\n", .{token});
     } else if (std.mem.eql(u8, sub_command, "login")) {
@@ -190,6 +197,7 @@ fn auth_sub_command(io: std.Io, db: anytype, arguments: *std.process.Args.Iterat
             &token_buffer,
             &code_buffer,
             &url_buffer,
+            &scratch_buffer,
         );
     } else if (std.mem.eql(u8, sub_command, "help")) {
         std.debug.print("Auth specific help\n", .{});

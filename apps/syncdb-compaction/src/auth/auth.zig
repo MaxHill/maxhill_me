@@ -169,9 +169,9 @@ fn exchange_authorization_code(
     pkce: ?*const PKCE,
     io: std.Io,
     token_allocator: std.mem.Allocator,
+    scratch_buffer: *[16 * KiB]u8,
 ) !OAuth2Token {
-    var scratch_buffer: [16 * KiB]u8 = undefined;
-    var scratch_allocator = std.heap.FixedBufferAllocator.init(&scratch_buffer);
+    var scratch_allocator = std.heap.FixedBufferAllocator.init(scratch_buffer);
 
     var client = std.http.Client{ .allocator = scratch_allocator.allocator(), .io = io };
     defer client.deinit();
@@ -230,9 +230,9 @@ fn exchange_refresh_token(
     refresh_token: []const u8,
     io: std.Io,
     token_allocator: std.mem.Allocator,
+    scratch_buffer: *[16 * KiB]u8,
 ) !OAuth2Token {
-    var scratch_buffer: [16 * KiB]u8 = undefined;
-    var scratch_allocator = std.heap.FixedBufferAllocator.init(&scratch_buffer);
+    var scratch_allocator = std.heap.FixedBufferAllocator.init(scratch_buffer);
 
     var client = std.http.Client{ .allocator = scratch_allocator.allocator(), .io = io };
     defer client.deinit();
@@ -357,8 +357,10 @@ fn open_browser(io: std.Io, url: []const u8) !void {
 pub fn acquire_token(
     io: std.Io,
     db: anytype,
-    token_buffer: []u8,
     config: OAuth2Config,
+    // TODO(max): investigate if we should really take explicitly sized buffers
+    token_buffer: *[2 * KiB]u8,
+    scratch_buffer: *[16 * KiB]u8,
 ) !?OAuth2Token {
     var token_allocator = std.heap.FixedBufferAllocator.init(token_buffer);
     const token: OAuth2Token =
@@ -372,6 +374,7 @@ pub fn acquire_token(
             token.refresh_token.?,
             io,
             token_allocator.allocator(),
+            scratch_buffer,
         );
         try db.insert_auth_token(refreshed);
         return refreshed;
@@ -384,9 +387,12 @@ pub fn login(
     db: anytype,
     config: OAuth2Config,
     secure_rand: std.Random,
+    // TODO(max): investigate if we should really take explicitly sized buffers
+    // TODO(max): investigate if we should pass one buffer and split it in the function
     token_buffer: *[2 * KiB]u8,
     code_buffer: *[1 * KiB]u8,
     url_buffer: *[4 * KiB]u8,
+    scratch_buffer: *[16 * KiB]u8,
 ) !void {
     const pkce = PKCE.init(secure_rand);
 
@@ -433,6 +439,7 @@ pub fn login(
         &pkce,
         io,
         token_allocator.allocator(),
+        scratch_buffer,
     );
 
     // Step 4: Store the refresh tokens in the database
