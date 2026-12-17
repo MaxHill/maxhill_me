@@ -141,18 +141,7 @@ pub fn main(init: std.process.Init) !void {
 
     const argument = arguments.next() orelse "help";
     if (std.mem.eql(u8, argument, "auth")) {
-        const sub_command = arguments.next() orelse "help";
-        var token_buffer: [2 * KiB]u8 = undefined;
-
-        if (std.mem.eql(u8, sub_command, "status")) {
-            const token = try syncdb_compaction.auth.acquire_token(io, db, &token_buffer);
-            // TODO: fix output
-            std.debug.print("Existing token: {?}\n", .{token});
-        } else if (std.mem.eql(u8, sub_command, "login")) {
-            try syncdb_compaction.auth.login(io, db);
-        } else if (std.mem.eql(u8, sub_command, "help")) {
-            std.debug.print("Auth specific help\n", .{});
-        }
+        try auth_sub_command(io, db, &arguments);
     } else if (std.mem.eql(u8, argument, "help")) {
         std.debug.print("No help yet\n", .{});
     }
@@ -166,6 +155,45 @@ pub fn main(init: std.process.Init) !void {
     const stdout_writer = &stdout_file_writer.interface;
 
     try stdout_writer.flush(); // Don't forget to flush!
+}
+
+fn auth_sub_command(io: std.Io, db: anytype, arguments: *std.process.Args.Iterator) !void {
+    var token_buffer: [2 * KiB]u8 = undefined;
+    // The actual code returned is 35bytes, however there is no rule in the
+    // OAuth2 specification about the length. Therefore we have overcapacity
+    // here.
+    var code_buffer: [1 * KiB]u8 = undefined;
+    var url_buffer: [4 * KiB]u8 = undefined;
+    const config = syncdb_compaction.auth.OAuth2Config{
+        .client_id = "my_client_id",
+        .authorization_endpoint = "http://localhost:3002/authorize",
+        .token_endpoint = "http://localhost:3002/token",
+        .redirect_uri = "http://localhost:49173/callback",
+        .scope = null,
+        .client_secret = null,
+    };
+
+    const rng_impl: std.Random.IoSource = .{ .io = io };
+    const secure_rand = rng_impl.interface();
+
+    const sub_command = arguments.next() orelse "help";
+    if (std.mem.eql(u8, sub_command, "status")) {
+        const token = try syncdb_compaction.auth.acquire_token(io, db, &token_buffer, config);
+        // TODO: fix output
+        std.debug.print("Existing token: {?}\n", .{token});
+    } else if (std.mem.eql(u8, sub_command, "login")) {
+        try syncdb_compaction.auth.login(
+            io,
+            db,
+            config,
+            secure_rand,
+            &token_buffer,
+            &code_buffer,
+            &url_buffer,
+        );
+    } else if (std.mem.eql(u8, sub_command, "help")) {
+        std.debug.print("Auth specific help\n", .{});
+    }
 }
 
 //  ------------------------------------------------------------------------

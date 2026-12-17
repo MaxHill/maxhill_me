@@ -42,14 +42,11 @@ pub const PKCE = struct {
     code_verifier: [128]u8,
     code_challenge: [43]u8,
 
-    pub fn init(io: std.Io) PKCE {
+    pub fn init(secure_rand: std.Random) PKCE {
         var self: PKCE = undefined;
 
         // Generate 128-character code verifier (64 random bytes, hex-encoded)
         // RFC 7636 requires 43-128 characters
-        const rng_impl: std.Random.IoSource = .{ .io = io };
-        const secure_rand = rng_impl.interface();
-
         var random_bytes: [64]u8 = undefined;
         secure_rand.bytes(&random_bytes);
 
@@ -361,20 +358,12 @@ pub fn acquire_token(
     io: std.Io,
     db: anytype,
     token_buffer: []u8,
+    config: OAuth2Config,
 ) !?OAuth2Token {
-    // TODO: this is duplicated here and in main below, no bueno
-    const config = OAuth2Config{
-        .client_id = "my_client_id",
-        .authorization_endpoint = "http://localhost:3002/authorize",
-        .token_endpoint = "http://localhost:3002/token",
-        .redirect_uri = "http://localhost:49173/callback",
-        .scope = null,
-        .client_secret = null,
-    };
-
     var token_allocator = std.heap.FixedBufferAllocator.init(token_buffer);
     const token: OAuth2Token =
         try db.get_latest_auth_token(token_allocator.allocator()) orelse return null;
+
     if (!token.is_expired(io)) {
         return token;
     } else if (token.refresh_token != null) {
@@ -393,37 +382,27 @@ pub fn acquire_token(
 pub fn login(
     io: std.Io,
     db: anytype,
+    config: OAuth2Config,
+    secure_rand: std.Random,
+    token_buffer: *[2 * KiB]u8,
+    code_buffer: *[1 * KiB]u8,
+    url_buffer: *[4 * KiB]u8,
 ) !void {
-    const config = OAuth2Config{
-        .client_id = "my_client_id",
-        .authorization_endpoint = "http://localhost:3002/authorize",
-        .token_endpoint = "http://localhost:3002/token",
-        .redirect_uri = "http://localhost:49173/callback",
-        .scope = null,
-        .client_secret = null,
-    };
-    const pkce = PKCE.init(io);
+    const pkce = PKCE.init(secure_rand);
 
     // Step 1: Build authorization URL
     // 1.1: Generate state
-    const rng_impl: std.Random.IoSource = .{ .io = io };
-    const secure_rand = rng_impl.interface();
     var state_buf: [32]u8 = undefined;
     secure_rand.bytes(&state_buf);
     const state = std.fmt.bytesToHex(state_buf, .lower);
 
     // 1.2:  build authorization URL
-    var url_buffer: [4 * KiB]u8 = undefined;
-    var url_writer: std.Io.Writer = .fixed(&url_buffer);
+    var url_writer: std.Io.Writer = .fixed(url_buffer);
     try write_authorization_url(config, &url_writer, &state, &pkce);
     const auth_url: []const u8 = url_writer.buffered();
 
     // Step2: Wait for callback
-    // The actual code returned is 35bytes, however there is no rule in the
-    // OAuth2 specification about the length. Therefore we have overcapacity
-    // here.
-    var code_buffer: [1 * KiB]u8 = undefined;
-    var code: []u8 = &code_buffer;
+    var code: []u8 = code_buffer;
     var result: anyerror!void = {};
     {
         var server = try auth_callback_server.bind(io, 49173);
@@ -447,8 +426,7 @@ pub fn login(
     _ = try result;
 
     // Step 3: After callback, exchange code for token
-    var token_buffer: [1 * KiB]u8 = undefined;
-    var token_allocator = std.heap.FixedBufferAllocator.init(&token_buffer);
+    var token_allocator = std.heap.FixedBufferAllocator.init(token_buffer);
     const token = try exchange_authorization_code(
         config,
         code,
