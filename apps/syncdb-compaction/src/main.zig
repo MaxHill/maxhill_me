@@ -124,7 +124,6 @@ pub fn main(init: std.process.Init) !void {
         .{data_home},
         0, // null-terminated because that's what DB.init requires
     );
-    std.debug.print("db_path: {s}\n", .{db_path});
     var db = try Db.init(db_path);
     defer db.deinit();
 
@@ -143,7 +142,16 @@ pub fn main(init: std.process.Init) !void {
     if (std.mem.eql(u8, argument, "auth")) {
         try auth_sub_command(io, db, &arguments);
     } else if (std.mem.eql(u8, argument, "help")) {
-        std.debug.print("No help yet\n", .{});
+        std.debug.print(
+            \\Usage: syncdb-compaction <command>
+            \\
+            \\Commands:
+            \\  auth    Sign in or check your saved credentials.
+            \\  help    Show this help.
+            \\
+            \\Run 'syncdb-compaction auth help' for authentication commands.
+            \\
+        , .{});
     }
     std.debug.print("\n", .{});
 
@@ -158,14 +166,15 @@ pub fn main(init: std.process.Init) !void {
 }
 
 fn auth_sub_command(io: std.Io, db: anytype, arguments: *std.process.Args.Iterator) !void {
-    var token_buffer: [2 * KiB]u8 = undefined;
-    // The actual code returned is 35bytes, however there is no rule in the
-    // OAuth2 specification about the length. Therefore we have overcapacity
-    // here.
-    var code_buffer: [1 * KiB]u8 = undefined;
-    var url_buffer: [4 * KiB]u8 = undefined;
-    var scratch_buffer: [16 * KiB]u8 = undefined;
+    // TODO(max): maybe these should be passed from main?
+    const rng_impl: std.Random.IoSource = .{ .io = io };
+    const secure_rand = rng_impl.interface();
+
+    var buffer: [syncdb_compaction.auth.buffer_size]u8 = undefined;
+    var scratch_buffer: [syncdb_compaction.auth.scratch_buffer_min_size]u8 = undefined;
+
     const config = syncdb_compaction.auth.OAuth2Config{
+        // TODO(max): have a real client-id
         .client_id = "my_client_id",
         .authorization_endpoint = "http://localhost:3002/authorize",
         .token_endpoint = "http://localhost:3002/token",
@@ -174,33 +183,55 @@ fn auth_sub_command(io: std.Io, db: anytype, arguments: *std.process.Args.Iterat
         .client_secret = null,
     };
 
-    const rng_impl: std.Random.IoSource = .{ .io = io };
-    const secure_rand = rng_impl.interface();
-
     const sub_command = arguments.next() orelse "help";
     if (std.mem.eql(u8, sub_command, "status")) {
         const token = try syncdb_compaction.auth.acquire_token(
             io,
             db,
             config,
-            &token_buffer,
+            &buffer,
             &scratch_buffer,
         );
-        // TODO: fix output
-        std.debug.print("Existing token: {?}\n", .{token});
+
+        if (token) |t| {
+            try syncdb_compaction.auth.cli_display_current_user(
+                t.access_token,
+                io,
+                &scratch_buffer,
+                &buffer,
+            );
+        } else {
+            // TODO(max): return an error code
+            std.debug.print("Not logged in\n", .{});
+        }
     } else if (std.mem.eql(u8, sub_command, "login")) {
-        try syncdb_compaction.auth.login(
+        try syncdb_compaction.auth.cli_login(
             io,
             db,
             config,
             secure_rand,
-            &token_buffer,
-            &code_buffer,
-            &url_buffer,
+            &buffer,
             &scratch_buffer,
         );
     } else if (std.mem.eql(u8, sub_command, "help")) {
-        std.debug.print("Auth specific help\n", .{});
+        std.debug.print(
+            \\Usage: syncdb-compaction auth <command>
+            \\
+            \\Commands:
+            \\  login     Open your browser to sign in and save credentials locally.
+            \\  status    Get the saved token. Refresh it if it has expired and can be refreshed.
+            \\  help      Show this help.
+            \\
+            \\Examples:
+            \\  syncdb-compaction auth login
+            \\  syncdb-compaction auth status
+            \\
+            \\The local auth app must run at http://localhost:3002 for login or token refresh.
+            \\Login receives the browser callback at http://localhost:49173/callback.
+            \\Credentials are stored in $XDG_DATA_HOME/test.sqlite.
+            \\If XDG_DATA_HOME is unset, the path is $HOME/.local/share/test.sqlite.
+            \\
+        , .{});
     }
 }
 

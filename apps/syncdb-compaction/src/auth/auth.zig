@@ -6,6 +6,15 @@ const auth_callback_server = @import("./auth-callback-server.zig");
 
 const KiB = stdx.KiB;
 
+// The actual code returned is 35bytes, however there is no rule in the
+// OAuth2 specification about the length. Therefore we have overcapacity
+// here.
+pub const code_buffer_size = 1 * KiB;
+pub const token_buffer_size = 2 * KiB;
+pub const url_buffer_size = 4 * KiB;
+pub const buffer_size = token_buffer_size + code_buffer_size * url_buffer_size;
+pub const scratch_buffer_min_size = 16 * KiB;
+
 pub const OAuth2Config = struct {
     authorization_endpoint: []const u8,
     token_endpoint: []const u8,
@@ -168,9 +177,11 @@ fn exchange_authorization_code(
     code: []const u8,
     pkce: ?*const PKCE,
     io: std.Io,
+    // TODO(max): We should not pass the allocator here, but rather the buffer.
     token_allocator: std.mem.Allocator,
-    scratch_buffer: *[16 * KiB]u8,
+    scratch_buffer: []u8,
 ) !OAuth2Token {
+    assert(scratch_buffer.len >= scratch_buffer_min_size);
     var scratch_allocator = std.heap.FixedBufferAllocator.init(scratch_buffer);
 
     var client = std.http.Client{ .allocator = scratch_allocator.allocator(), .io = io };
@@ -184,18 +195,18 @@ fn exchange_authorization_code(
 
     // Make POST request to token endpoint
     const token_endpoint = try std.Uri.parse(config.token_endpoint);
-    var req = try client.request(.POST, token_endpoint, .{
+    var request = try client.request(.POST, token_endpoint, .{
         .extra_headers = &.{
             .{ .name = "Content-Type", .value = "application/x-www-form-urlencoded" },
         },
     });
-    defer req.deinit();
+    defer request.deinit();
 
-    req.transfer_encoding = .{ .content_length = body.len };
-    try req.sendBodyComplete(body);
+    request.transfer_encoding = .{ .content_length = body.len };
+    try request.sendBodyComplete(body);
 
     var redirect_buffer: [1 * KiB]u8 = undefined;
-    var response = try req.receiveHead(&redirect_buffer);
+    var response = try request.receiveHead(&redirect_buffer);
 
     const received_body = try response.reader(&.{}).allocRemaining(
         scratch_allocator.allocator(),
@@ -230,8 +241,9 @@ fn exchange_refresh_token(
     refresh_token: []const u8,
     io: std.Io,
     token_allocator: std.mem.Allocator,
-    scratch_buffer: *[16 * KiB]u8,
+    scratch_buffer: []u8,
 ) !OAuth2Token {
+    assert(scratch_buffer.len >= scratch_buffer_min_size);
     var scratch_allocator = std.heap.FixedBufferAllocator.init(scratch_buffer);
 
     var client = std.http.Client{ .allocator = scratch_allocator.allocator(), .io = io };
@@ -245,18 +257,18 @@ fn exchange_refresh_token(
 
     // Make POST request to token endpoint
     const token_endpoint = try std.Uri.parse(config.token_endpoint);
-    var req = try client.request(.POST, token_endpoint, .{
+    var request = try client.request(.POST, token_endpoint, .{
         .extra_headers = &.{
             .{ .name = "Content-Type", .value = "application/x-www-form-urlencoded" },
         },
     });
-    defer req.deinit();
+    defer request.deinit();
 
-    req.transfer_encoding = .{ .content_length = body.len };
-    try req.sendBodyComplete(body);
+    request.transfer_encoding = .{ .content_length = body.len };
+    try request.sendBodyComplete(body);
 
     var redirect_buffer: [1 * KiB]u8 = undefined;
-    var response = try req.receiveHead(&redirect_buffer);
+    var response = try request.receiveHead(&redirect_buffer);
 
     const received_body = try response.reader(&.{}).allocRemaining(
         scratch_allocator.allocator(),
@@ -287,7 +299,7 @@ fn exchange_refresh_token(
 }
 
 test "authorization_url writer" {
-    const io = std.testing.io;
+    var prng = std.Random.DefaultPrng.init(0);
 
     const config = OAuth2Config{
         .client_id = "my_client_id",
@@ -297,7 +309,7 @@ test "authorization_url writer" {
         .scope = null,
         .client_secret = null,
     };
-    const pkce = PKCE.init(io);
+    const pkce = PKCE.init(prng.random());
 
     var url_buffer: [4 * KiB]u8 = undefined;
     var url_writer: std.Io.Writer = .fixed(&url_buffer);
@@ -358,10 +370,13 @@ pub fn acquire_token(
     io: std.Io,
     db: anytype,
     config: OAuth2Config,
-    // TODO(max): investigate if we should really take explicitly sized buffers
-    token_buffer: *[2 * KiB]u8,
-    scratch_buffer: *[16 * KiB]u8,
+    buffer: []u8,
+    scratch_buffer: []u8,
 ) !?OAuth2Token {
+    assert(buffer.len >= token_buffer_size);
+    assert(scratch_buffer.len >= scratch_buffer_min_size);
+    const token_buffer = buffer[0..token_buffer_size];
+
     var token_allocator = std.heap.FixedBufferAllocator.init(token_buffer);
     const token: OAuth2Token =
         try db.get_latest_auth_token(token_allocator.allocator()) orelse return null;
@@ -382,18 +397,127 @@ pub fn acquire_token(
         return null;
     }
 }
-pub fn login(
+
+const User = struct {
+    email: []u8,
+
+    pub fn assert_valid(self: @This()) void {
+        assert(self.email.len > 4);
+    }
+};
+fn fetch_user_information(
+    access_token: []const u8,
+    io: std.Io,
+    scratch_buffer: []u8,
+    user_buffer: []u8,
+) !User {
+    assert(user_buffer.len >= @sizeOf(User));
+    var user_allocator = std.heap.FixedBufferAllocator.init(user_buffer);
+
+    assert(scratch_buffer.len >= scratch_buffer_min_size);
+    var scratch_allocator = std.heap.FixedBufferAllocator.init(scratch_buffer);
+
+    var client = std.http.Client{
+        .allocator = scratch_allocator.allocator(),
+        .io = io,
+    };
+    defer client.deinit();
+
+    // Auth Header
+    // TODO(max): use writer instead of allocating
+    const authorization = try std.fmt.allocPrint(
+        scratch_allocator.allocator(),
+        "Bearer {s}",
+        .{access_token},
+    );
+    defer scratch_allocator.allocator().free(authorization);
+
+    // Make POST request to token endpoint
+    const me_endpoint = try std.Uri.parse("http://localhost:3002/me");
+    var request = try client.request(
+        .GET,
+        me_endpoint,
+        .{ .headers = .{ .authorization = .{ .override = authorization } } },
+    );
+    defer request.deinit();
+
+    try request.sendBodiless();
+
+    var redirect_buffer: [1 * KiB]u8 = undefined;
+    var response = try request.receiveHead(&redirect_buffer);
+
+    const received_body = try response.reader(&.{}).allocRemaining(
+        scratch_allocator.allocator(),
+        .limited(16 * KiB),
+    );
+
+    if (response.head.status != .ok) {
+        std.debug.print("Request to /me failed: {d}\n{s}\n", .{
+            @backingInt(response.head.status),
+            received_body,
+        });
+        return error.StatusNotOk;
+    }
+
+    const user = try std.json.parseFromSliceLeaky(
+        User,
+        user_allocator.allocator(),
+        received_body,
+        .{
+            .allocate = .alloc_always,
+            .ignore_unknown_fields = true,
+        },
+    );
+
+    user.assert_valid();
+    return user;
+}
+
+//  ------------------------------------------------------------------------
+//  CLI specific functions
+//  ------------------------------------------------------------------------
+pub fn cli_display_current_user(
+    access_token: []const u8,
+    io: std.Io,
+    scratch_buffer: []u8,
+    user_buffer: []u8,
+) !void {
+    const user = fetch_user_information(
+        access_token,
+        io,
+        scratch_buffer,
+        user_buffer,
+    ) catch |e| {
+        std.debug.print("Error fetching user details: {any}\n", .{e});
+        return e;
+    };
+
+    std.debug.print("Logged in as: {s}\n", .{user.email});
+    return;
+}
+
+pub fn cli_login(
     io: std.Io,
     db: anytype,
     config: OAuth2Config,
     secure_rand: std.Random,
-    // TODO(max): investigate if we should really take explicitly sized buffers
-    // TODO(max): investigate if we should pass one buffer and split it in the function
-    token_buffer: *[2 * KiB]u8,
-    code_buffer: *[1 * KiB]u8,
-    url_buffer: *[4 * KiB]u8,
-    scratch_buffer: *[16 * KiB]u8,
+    buffer: []u8,
+    scratch_buffer: []u8,
 ) !void {
+    assert(buffer.len >= token_buffer_size + code_buffer_size + url_buffer_size);
+    assert(scratch_buffer.len >= scratch_buffer_min_size);
+
+    var offset: usize = 0;
+
+    const token_buffer = buffer[offset..][0..token_buffer_size];
+    offset += token_buffer_size;
+
+    const code_buffer = buffer[offset..][0..code_buffer_size];
+    offset += code_buffer_size;
+
+    const url_buffer = buffer[offset..][0..url_buffer_size];
+    offset += url_buffer_size;
+
     const pkce = PKCE.init(secure_rand);
 
     // Step 1: Build authorization URL

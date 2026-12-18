@@ -9,6 +9,7 @@ const assert = std.debug.assert;
 const KiB = stdx.KiB;
 
 pub fn bind(io: Io, port: u16) !net.Server {
+    assert(port > 9999);
     const addr = try net.IpAddress.parse("127.0.0.1", port);
     return try addr.listen(io, .{ .reuse_address = true });
 }
