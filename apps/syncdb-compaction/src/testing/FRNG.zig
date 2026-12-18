@@ -52,19 +52,26 @@ pub fn int_inclusive(frng: *FRNG, Int: type, max: Int) Error!Int {
             t -= less_than;
             if (t >= less_than) t %= less_than;
         }
+        assert(t < less_than);
+
         while (l < t) {
             x = try frng.int(Int);
             m = std.math.mulWide(Int, x, less_than);
             l = @truncate(m);
         }
     }
-    return @intCast(m >> bits);
+    const result: Int = @intCast(m >> bits);
+    assert(result <= max);
+    return result;
 }
 
 pub fn range_inclusive(frng: *FRNG, Int: type, min: Int, max: Int) Error!Int {
     comptime assert(@typeInfo(Int).int.signedness == .unsigned);
     assert(min <= max);
-    return min + try frng.int_inclusive(Int, max - min);
+    const result = min + try frng.int_inclusive(Int, max - min);
+    assert(result >= min);
+    assert(result <= max);
+    return result;
 }
 
 pub fn index(frng: *FRNG, slice: anytype) Error!usize {
@@ -122,6 +129,9 @@ pub const Driver = struct {
             },
         },
     ) !void {
+        assert(sut.len > 0);
+        assert(fuzzer_name.len > 0);
+
         const size_max = switch (operation) {
             .replay => |options| options.size,
             .search => |options| options.size_max,
@@ -161,6 +171,8 @@ pub const Driver = struct {
     fn search(driver: Driver, options: struct {
         attempts: u32 = 100,
     }) !union(enum) { pass, fail: struct { size: u32, seed: u64 } } {
+        assert(options.attempts > 0);
+
         var found_size: ?u32 = null;
         var found_seed: ?u64 = null;
 
@@ -200,6 +212,7 @@ pub const Driver = struct {
             }
         } else @panic("safety counter");
 
+        assert((found_size == null) == (found_seed == null));
         if (found_size == null) return .pass;
         return .{ .fail = .{
             .size = found_size.?,
@@ -211,6 +224,7 @@ pub const Driver = struct {
         size: u32,
         attempts: u32,
     }) !union(enum) { pass, fail: u64 } {
+        assert(options.attempts > 0);
         assert(options.size <= driver.buffer.len);
 
         for (0..options.attempts) |_| {
