@@ -21,6 +21,7 @@ mprocs.log
 # local planning scratch
 PLAN.md
 plans/
+.amp/portals/
 
 # playwright mcp artifacts
 .playwright-mcp/

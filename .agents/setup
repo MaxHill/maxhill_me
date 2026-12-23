@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+# Linux equivalent of bootstrap:local, which otherwise requires Homebrew.
+if [[ "$(uname)" == Darwin ]]; then
+  mise trust
+  exec mise run bootstrap:local
+fi
+missing=()
+for package in build-essential opam pkg-config libsqlite3-dev libssl-dev libgmp-dev libffi-dev libev-dev liburing-dev; do
+  dpkg -s "$package" >/dev/null 2>&1 || missing+=("$package")
+done
+if (( ${#missing[@]} )); then
+  sudo apt-get update -qq
+  sudo apt-get install -y "${missing[@]}"
+fi
+if ! command -v mise >/dev/null && [[ ! -x "$HOME/.local/bin/mise" ]]; then
+  curl --compressed -fsSL https://mise.run | sh
+fi
+export PATH="$HOME/.local/bin:$PATH"
+mise trust
+mise install node@22
+mise reshim
+export PATH="$(mise where node)/bin:$PATH"
+pnpm install --frozen-lockfile
+pnpm --dir packages/ts-stdx exec tsc src/index.ts --target ES2022 --module ESNext --strict --skipLibCheck
+for package in css web-component-utils components syncdb; do
+  pnpm --dir "packages/$package" exec vite build
+done
+pnpm --dir packages/web-component-utils exec tsc --emitDeclarationOnly
+pnpm --dir packages/components exec tsc --emitDeclarationOnly
+pnpm --dir packages/web-component-utils exec playwright install --only-shell chromium
+
+(
+  cd apps/syncdb-server
+  opam var root >/dev/null 2>&1 || opam init --bare --disable-sandboxing --no-setup -y
+  [[ -d _opam ]] || opam switch create . ocaml-base-compiler.5.2.1 --no-install -y --jobs=2
+  case "$(opam exec -- ocamlc -version 2>/dev/null || true)" in
+    5.2.*) ;;
+    *) opam switch set-invariant ocaml-base-compiler.5.2.1 -y --jobs=2 ;;
+  esac
+  opam install . --deps-only -y --jobs=2
+  if ! opam pin list --short | grep -qx ppx_hegel_test; then
+    opam pin add hegel git+https://github.com/hegeldev/hegel-ocaml.git#main --no-action -y
+    HEGEL_SRC="$PWD/_opam/.opam-switch/sources/hegel"
+    opam exec -- dune build --root "$HEGEL_SRC" ppx_hegel_compat.opam ppx_hegel_test.opam
+    opam pin add ppx_hegel_compat "$HEGEL_SRC" --no-action -y
+    opam pin add ppx_hegel_test "$HEGEL_SRC" --no-action -y
+  fi
+  opam install hegel ppx_hegel_test -y --jobs=2
+)
+# New noninteractive shells and services resolve the repository's pinned Node.
+grep -qF '# Amp tool shims' "$HOME/.bash_profile" || printf '\n# Amp tool shims\nexport PATH="$HOME/.local/bin:$HOME/.local/share/mise/shims:$PATH"\n' >> "$HOME/.bash_profile"

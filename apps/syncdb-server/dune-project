@@ -19,7 +19,7 @@
   (caqti (< 3.0))
   (caqti-driver-sqlite3 (< 3.0))
   (caqti-eio (< 3.0))
-  yojson
+  (yojson (< 3.0))
   ppx_yojson_conv
   jose
   logs
