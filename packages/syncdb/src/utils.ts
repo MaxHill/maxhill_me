@@ -7,6 +7,18 @@ export function abortFailedTransaction(transaction: IDBTransaction): void {
   }
 }
 
+/** Attach before issuing requests: request success is not transaction commit. */
+export function transactionDone(tx: IDBTransaction): Promise<void> {
+  const done = new Promise<void>((resolve, reject) => {
+    tx.addEventListener("complete", () => resolve(), { once: true });
+    tx.addEventListener("abort", () => reject(tx.error ?? new Error("Transaction aborted")), {
+      once: true,
+    });
+  });
+  void done.catch(() => {});
+  return done;
+}
+
 /**
  * Wrap a IDBRequest<IDBCursorWithValue> in a async Iterator for convenience
  * @param request - IDBRequest to iterate over

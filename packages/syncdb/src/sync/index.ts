@@ -143,7 +143,20 @@ export class Sync {
     return { ...request, requestHash: await this.createRequestHash(request) };
   }
 
-  async sendSyncRequest(endpointUrl: string, request: SyncRequest): Promise<SyncResponse> {
+  async sendSyncRequest(
+    endpointUrl: string,
+    request: SyncRequest,
+    scope?: { tenantId: string; signal?: AbortSignal },
+  ): Promise<SyncResponse> {
+    // Transport v4 binds the stable v3 CRDT packet to an authorized tenant.
+    const body = scope
+      ? {
+          ...request,
+          wireVersion: 4,
+          tenantId: scope.tenantId,
+          scopeHash: await this.sha256Array([scope.tenantId, request.requestHash]),
+        }
+      : request;
     const doFetch = async (): Promise<Response> => {
       const headers: Record<string, string> = { "Content-Type": "application/json" };
       if (this.headersProvider) {
@@ -152,7 +165,8 @@ export class Sync {
       return fetch(endpointUrl, {
         method: "POST",
         headers,
-        body: JSON.stringify(request),
+        body: JSON.stringify(body),
+        ...(scope?.signal ? { signal: scope.signal } : {}),
       });
     };
     try {
@@ -165,6 +179,17 @@ export class Sync {
       }
       const parsed: unknown = await response.json();
       requireResponseMetadata(parsed);
+      if (scope) {
+        const envelope = parsed as unknown as Record<string, unknown>;
+        if (
+          envelope.wireVersion !== 4 ||
+          envelope.tenantId !== scope.tenantId ||
+          envelope.scopeHash !==
+            (await this.sha256Array([scope.tenantId, String(envelope.responseHash)]))
+        ) {
+          throw new Error("Invalid tenant sync envelope");
+        }
+      }
       this.validateReplyForRequest(parsed, request);
       return parsed;
     } catch (error) {
@@ -300,7 +325,9 @@ export class Sync {
           throw new Error("Invalid removeRow operation: versionVector must be a plain object");
         }
       } else {
-        throw new Error(`Unsupported operation type: ${(operation as { type?: unknown }).type}`);
+        throw new Error(
+          `Unsupported operation type: ${(operation as { type?: unknown }).type}`,
+        );
       }
     }
 

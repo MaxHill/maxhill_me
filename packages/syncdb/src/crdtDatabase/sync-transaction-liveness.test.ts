@@ -65,7 +65,10 @@ describe("CRDTDatabase sync transaction liveness", () => {
       return originalDigest(...(digestArguments as Parameters<SubtleCrypto["digest"]>));
     });
 
-    await expect(db.sync(response)).resolves.toBeUndefined();
+    await expect(db.sync(response)).resolves.toEqual({
+      clientId: "client-1",
+      lastMutationID: 0,
+    });
     await expect(db.table("users").get("u1")).resolves.toEqual({
       _key: "u1",
       name: "Alice",

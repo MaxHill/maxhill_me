@@ -26,6 +26,7 @@ export class CRDTDatabaseBuilder<
   clientId: string;
   syncRemote?: string;
   private localDatabaseName?: string;
+  private tenantId?: string;
   private tables: Map<string, Map<string, string[]>> = new Map();
   private models: Map<string, TableModel> = new Map();
 
@@ -41,12 +42,17 @@ export class CRDTDatabaseBuilder<
   }
 
   withLocalDatabaseName(name: string): CRDTDatabaseBuilder<TSchema, TModels> {
-    assertValidDbName(name);
+    assert(name.length > 0, "Local database name must not be empty");
     this.localDatabaseName = name;
     return this;
   }
 
-  withSyncRemote(remoteUrl: string): CRDTDatabaseBuilder<TSchema, TModels> {
+  withSyncRemote(
+    remoteUrl: string,
+    scope: { tenantId: string },
+  ): CRDTDatabaseBuilder<TSchema, TModels> {
+    assert(scope?.tenantId?.trim(), "Sync requires an explicit tenantId");
+    this.tenantId = scope.tenantId;
     this.syncRemote = remoteUrl;
     return this;
   }
@@ -107,7 +113,10 @@ export class CRDTDatabaseBuilder<
     const index = [...(this.tables.get(child) ?? [])].find(
       ([, keys]) => keys.length === 1 && keys[0] === field,
     )?.[0];
-    assert(index, `Relation ${child}.${as} needs an index on ${child} with keys ["${field}"].`);
+    assert(
+      index,
+      `Relation ${child}.${as} needs an index on ${child} with keys ["${field}"].`,
+    );
 
     const childRelations = this.models.get(child)!.relations;
     const parentRelations = this.models.get(parent)!.relations;
@@ -174,6 +183,7 @@ export class CRDTDatabaseBuilder<
       this.clientId,
       this.localDatabaseName,
       this.models,
+      this.tenantId,
     );
   }
 }

@@ -8,8 +8,13 @@ afterEach(() => vi.restoreAllMocks());
 it("uses a separate local store while uploading to the same remote partition", async () => {
   const remoteName = `partition-${crypto.randomUUID()}`;
   const localName = `local-${crypto.randomUUID()}`;
-  const build = () => newDatabase(remoteName).withLocalDatabaseName(localName)
-    .withSyncRemote("https://sync.invalid/v3/sync").addTable("users", {}).build().open();
+  const build = () =>
+    newDatabase(remoteName)
+      .withLocalDatabaseName(localName)
+      .withSyncRemote("https://sync.invalid/v4/sync", { tenantId: "tenant-a" })
+      .addTable("users", {})
+      .build()
+      .open();
   let database = await build();
   try {
     const identity = database.clientId;
@@ -22,8 +27,7 @@ it("uses a separate local store while uploading to the same remote partition", a
     await database.close();
     database = await build();
     expect(database.clientId).toBe(identity);
-    expect(await database.table("users").get("u1"))
-      .toEqual({ _key: "u1", name: "Preserved" });
+    expect(await database.table("users").get("u1")).toEqual({ _key: "u1", name: "Preserved" });
     const stores = await indexedDB.databases();
     expect(stores.some((store) => store.name === localName)).toBe(true);
     expect(stores.some((store) => store.name === remoteName)).toBe(false);

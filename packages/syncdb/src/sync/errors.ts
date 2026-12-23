@@ -8,24 +8,26 @@ export enum SyncErrorCode {
   CLIENT_MUTATION_GAP = "CLIENT_MUTATION_GAP",
   CLIENT_MUTATION_STATE_DIVERGED = "CLIENT_MUTATION_STATE_DIVERGED",
   LOGICAL_CLOCK_REGRESSION = "LOGICAL_CLOCK_REGRESSION",
-  
+
   /** Request integrity check failed (hash mismatch) */
   REQUEST_INTEGRITY_FAILED = "REQUEST_INTEGRITY_FAILED",
-  
+
   /** Response integrity check failed (hash mismatch) */
   RESPONSE_INTEGRITY_FAILED = "RESPONSE_INTEGRITY_FAILED",
-  
+
   /** One or more operations are malformed */
   INVALID_OPERATION = "INVALID_OPERATION",
-  
+
   /** Internal database error occurred */
   DATABASE_ERROR = "DATABASE_ERROR",
-  
+
   /** Client ID is invalid or missing */
   INVALID_CLIENT_ID = "INVALID_CLIENT_ID",
 
   /** The legacy sync endpoint has been retired; use the versioned endpoint. */
   SYNC_ENDPOINT_RETIRED = "SYNC_ENDPOINT_RETIRED",
+  TENANT_ACCESS_DENIED = "TENANT_ACCESS_DENIED",
+  AUTH_UNAVAILABLE = "AUTH_UNAVAILABLE",
 }
 
 /**
