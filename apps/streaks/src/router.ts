@@ -2,6 +2,14 @@ import UniversalRouter from "universal-router";
 import { html, render, type TemplateResult } from "lit-html";
 import { authClient } from "./auth";
 import { page } from "./parts/page";
+import { tenantData } from "./db";
+import { TenantControls } from "../../shared/tenant-ui";
+import {
+  installScopedLinks,
+  scopedPath,
+  takeReturnPath,
+  tenantInPath,
+} from "../../shared/tenant-data";
 
 const router = new UniversalRouter<TemplateResult>([
   {
@@ -12,8 +20,9 @@ const router = new UniversalRouter<TemplateResult>([
       } catch (error) {
         console.error("Sign-in failed", error);
       }
-      window.history.replaceState({}, "", "/");
-      return show("/");
+      const path = takeReturnPath();
+      window.history.replaceState({}, "", path);
+      return show();
     },
   },
   {
@@ -42,10 +51,32 @@ const router = new UniversalRouter<TemplateResult>([
     },
   },
 ]);
+const tenantUI = new TenantControls({
+  auth: authClient,
+  data: tenantData,
+  issuer: import.meta.env.VITE_AUTH_URL || "http://localhost:3002",
+});
+let routeVersion = 0;
+let previousScope = "";
+installScopedLinks(document.getElementById("app")!);
 
 async function show(pathname = window.location.pathname): Promise<TemplateResult> {
-  const template = (await router.resolve({ pathname })) ?? html``;
-  render(template, document.getElementById("app")!);
+  const version = ++routeVersion;
+  const prepared = await tenantUI.prepare(pathname);
+  const template =
+    prepared.path === null
+      ? html``
+      : ((await router.resolve({ pathname: prepared.path })) ?? html``);
+  if (version !== routeVersion) {
+    return html``;
+  }
+  const app = document.getElementById("app")!;
+  const scope = tenantInPath(pathname) ?? "local";
+  if (scope !== previousScope) {
+    render(html``, app);
+  }
+  previousScope = scope;
+  render(html`${prepared.controls}${template}`, app);
   return template;
 }
 
@@ -56,7 +87,7 @@ document.addEventListener("click", (event) => {
     return;
   }
   event.preventDefault();
-  window.history.pushState({}, "", link.pathname);
+  window.history.pushState({}, "", scopedPath(link.pathname));
   void show();
 });
 

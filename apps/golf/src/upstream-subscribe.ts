@@ -15,10 +15,12 @@ export type UpstreamSubscribeOptions = {
    */
   onCatchUp?: () => void | Promise<void>;
   /**
-   * After HTTP 401/403: refresh credentials and return true to retry after
+   * After HTTP 401: refresh credentials and return true to retry after
    * `reconnectDelayMs`, or false to stop the subscription (e.g. after logout).
    */
   onUnauthorized?: () => Promise<boolean>;
+  /** Membership denial is permanent until the app explicitly reopens the scope. */
+  onDenied?: () => void;
   signal: AbortSignal;
   /** Delay before reconnect after a drop (ms). */
   reconnectDelayMs?: number;
@@ -82,11 +84,13 @@ export async function runUpstreamSubscription(
       }
 
       if (error instanceof SubscribeHttpError) {
-        if (error.status === 401 || error.status === 403) {
+        if (error.status === 403) {
+          options.onDenied?.();
+          return;
+        }
+        if (error.status === 401) {
           console.warn("Upstream subscribe unauthorized", error.message);
-          const shouldRetry = options.onUnauthorized
-            ? await options.onUnauthorized()
-            : false;
+          const shouldRetry = options.onUnauthorized ? await options.onUnauthorized() : false;
           if (!shouldRetry || options.signal.aborted) {
             return;
           }
@@ -98,10 +102,7 @@ export async function runUpstreamSubscription(
         }
 
         if (error.status === 429) {
-          console.warn(
-            "Upstream subscribe at capacity; backing off",
-            error.message,
-          );
+          console.warn("Upstream subscribe at capacity; backing off", error.message);
           await catchUp(options);
           await sleep(capacityRetryDelayMs, options.signal);
           continue;

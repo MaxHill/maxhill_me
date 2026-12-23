@@ -123,12 +123,28 @@ describe("onUpstreamChange", () => {
 
   it("keeps one subscription per browser and hands it over when that tab stops", async () => {
     let subscribeCount = 0;
+    let confirmStart!: () => void;
+    const started = new Promise<void>((resolve) => {
+      confirmStart = resolve;
+    });
+    let confirmHandoff!: () => void;
+    const handedOver = new Promise<void>((resolve) => {
+      confirmHandoff = resolve;
+    });
     globalThis.fetch = (async (_url: RequestInfo | URL, init?: RequestInit) => {
       subscribeCount += 1;
+      if (subscribeCount === 1) {
+        confirmStart();
+      }
+      if (subscribeCount === 2) {
+        confirmHandoff();
+      }
       // A stream that stays open until its tab stops.
       const body = new ReadableStream<Uint8Array>({
         start(controller) {
-          init?.signal?.addEventListener("abort", () => controller.error(new Error("aborted")));
+          init?.signal?.addEventListener("abort", () =>
+            controller.error(new Error("aborted")),
+          );
         },
       });
       return new Response(body, { status: 200 });
@@ -146,11 +162,12 @@ describe("onUpstreamChange", () => {
 
     const first = openTab();
     const second = openTab();
+    await started;
     await wait();
     expect(subscribeCount).to.equal(1);
 
     first.stop();
-    await wait();
+    await handedOver;
     expect(subscribeCount).to.equal(2);
     second.stop();
   });

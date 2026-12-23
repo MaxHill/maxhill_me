@@ -4,17 +4,19 @@ import "../pratice-games/lag-putting/m-lag-putting-rules-page";
 import "../landing/m-landing-page";
 import { html, render, type TemplateResult } from "lit-html";
 import { authClient } from "../auth/auth-client";
+import { tenantData } from "../../db";
+import { TenantControls } from "../../../../shared/tenant-ui";
 import {
-  baseLayout,
-  baseLayoutStyleSheet,
-} from "../shared/templates/base-layout";
+  installScopedLinks,
+  scopedPath,
+  takeReturnPath,
+  tenantInPath,
+} from "../../../../shared/tenant-data";
+import { baseLayout, baseLayoutStyleSheet } from "../shared/templates/base-layout";
 
 type RouteResult = TemplateResult;
 
-document.adoptedStyleSheets = [
-  ...document.adoptedStyleSheets,
-  baseLayoutStyleSheet,
-];
+document.adoptedStyleSheets = [...document.adoptedStyleSheets, baseLayoutStyleSheet];
 
 const routes = [
   {
@@ -25,8 +27,9 @@ const routes = [
       } catch (error) {
         console.error("Auth callback failed:", error);
       }
-      window.history.replaceState({}, "", "/");
-      resolve("/");
+      const path = takeReturnPath();
+      window.history.replaceState({}, "", path);
+      void resolve();
       return html``;
     },
   },
@@ -96,9 +99,7 @@ const routes = [
     path: "/bag/edit/:key",
     action: (context: RouteContext) => {
       document.title = `Edit Club - Golf Bag Tracker`;
-      return html`
-        <m-bag-edit-page club-key=${context["params"].key}></m-bag-edit-page>
-      `;
+      return html` <m-bag-edit-page club-key=${context["params"].key}></m-bag-edit-page> `;
     },
   },
   {
@@ -151,9 +152,7 @@ const routes = [
             data-padding="i-body"
             style="max-width: var(--size-content-3);"
           >
-            <m-shot-type-form
-              shot-type-key="${context["params"].key}"
-            ></m-shot-type-form>
+            <m-shot-type-form shot-type-key="${context["params"].key}"></m-shot-type-form>
           </div>
         `,
       });
@@ -177,18 +176,34 @@ const routes = [
 ];
 
 const router = new UniversalRouter<RouteResult>(routes);
+const tenantUI = new TenantControls({
+  auth: authClient,
+  data: tenantData,
+  issuer: import.meta.env.VITE_AUTH_URL || "http://localhost:3002",
+});
+let routeVersion = 0;
+let previousScope = "";
+installScopedLinks(document.getElementById("app")!);
 
 async function resolve(path?: string) {
+  const version = ++routeVersion;
   const pathname = path || window.location.pathname;
-  const template = await router.resolve({ pathname });
-  if (!template) {
+  const prepared = await tenantUI.prepare(pathname);
+  const template =
+    prepared.path === null ? html`` : await router.resolve({ pathname: prepared.path });
+  if (version !== routeVersion) {
     return;
   }
   const app = document.getElementById("app");
   if (!app) {
     return;
   }
-  render(template, app);
+  const scope = tenantInPath(pathname) ?? "local";
+  if (scope !== previousScope) {
+    render(html``, app);
+  }
+  previousScope = scope;
+  render(html`${prepared.controls}${template ?? html``}`, app);
 }
 
 document.addEventListener("click", (e) => {
@@ -204,8 +219,7 @@ document.addEventListener("click", (e) => {
 
   // Get href from attribute (works for custom elements) or property (works for <a>)
   const href =
-    elementWithHref.getAttribute("href") ||
-    (elementWithHref as HTMLAnchorElement).href;
+    elementWithHref.getAttribute("href") || (elementWithHref as HTMLAnchorElement).href;
 
   if (!href) {
     return;
@@ -217,8 +231,9 @@ document.addEventListener("click", (e) => {
   ) {
     e.preventDefault();
     const url = new URL(elementWithHref.href);
-    window.history.pushState({}, "", url.pathname);
-    resolve(url.pathname);
+    const destination = scopedPath(url.pathname);
+    window.history.pushState({}, "", destination);
+    void resolve(destination);
     return;
   }
 
@@ -226,8 +241,9 @@ document.addEventListener("click", (e) => {
     if (!href.startsWith("http") || href.startsWith(window.location.origin)) {
       e.preventDefault();
       const pathname = href.startsWith("http") ? new URL(href).pathname : href;
-      window.history.pushState({}, "", pathname);
-      resolve(pathname);
+      const destination = scopedPath(pathname);
+      window.history.pushState({}, "", destination);
+      void resolve(destination);
     }
   }
 });
