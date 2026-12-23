@@ -4,7 +4,11 @@ module Log = (val Logs.src_log src : Logs.LOG)
 
 let configure_logs log_level =
   Logs.set_reporter (Logs_fmt.reporter ());
-  Logs.set_level ~all:true log_level
+  Logs.set_level ~all:true log_level;
+  (* Piaf's informational HTTP dumps include forwarded Authorization headers. *)
+  Logs.Src.list () |> List.iter (fun source ->
+    if String.starts_with ~prefix:"piaf." (Logs.Src.name source)
+    then Logs.Src.set_level source (Some Logs.Warning))
 
 let fail_on_caqti_error action = function
   | Ok value -> value
@@ -55,6 +59,10 @@ let () =
       clock;
       checkpoint_threshold_operations = config.checkpoint_threshold_operations;
       checkpoint_threshold_bytes = config.checkpoint_threshold_bytes;
+      membership = (fun ~tenant_id ~authorization ->
+        Eio.Switch.run (fun sw ->
+          Sync.Auth.check_tenant_member env ~sw ~issuer_url:config.auth.issuer
+            ~tenant_id ~authorization));
       is_admin =
         (match config.admin_tenant_id with
         | None -> fun _ -> false

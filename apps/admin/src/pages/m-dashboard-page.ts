@@ -8,8 +8,8 @@ const AUTH_URL = import.meta.env.VITE_AUTH_URL || "http://localhost:3002";
 const SYNC_URL = import.meta.env.VITE_SYNC_URL || "http://localhost:3001";
 const joined = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
 
-type User = { id: string; email: string; createdAt: string; tenantId: string };
-type Database = { userId: string; dbName: string; clients: number };
+type User = { id: string; email: string; createdAt: string };
+type Database = { tenantId: string; dbName: string; clients: number };
 type Usage = { users: User[]; databases: Database[]; tenants: Tenant[]; roles: string[] };
 type Tenants = { tenants: Tenant[]; roles: string[] };
 type State =
@@ -37,22 +37,33 @@ async function loadUsage(token: string): Promise<Usage> {
   return { users, databases, ...tenants };
 }
 
-/** Which apps a user's databases belong to, and on how many devices. */
+/** Database scopes reachable through a user's memberships, with device counts. */
 function apps(databases: Database[]): TemplateResult {
   if (databases.length === 0) {
     return html`<span class="muted">No apps yet</span>`;
   }
   return html`${databases.map(
-    (database, index) => html`${index > 0 ? html`<span class="muted"> · </span>` : ""}<span
-        >${database.dbName}</span><span class="muted"> ×${database.clients}</span>`,
+    (database, index) =>
+      html`${index > 0 ? html`<span class="muted"> · </span>` : ""}<span
+          title=${database.tenantId}
+          >${database.dbName}</span
+        ><span class="muted"> ×${database.clients}</span>`,
   )}`;
 }
 
-const refreshIcon = html`
-  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-    stroke-width="2" stroke-linecap="square" aria-hidden="true">
-    <path d="M20 12a8 8 0 1 1-2.34-5.66" /><path d="M20 4v5h-5" />
-  </svg>`;
+const refreshIcon = html` <svg
+  width="20"
+  height="20"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="square"
+  aria-hidden="true"
+>
+  <path d="M20 12a8 8 0 1 1-2.34-5.66" />
+  <path d="M20 4v5h-5" />
+</svg>`;
 
 /** Signed-up users and which apps they use. Route: / */
 export class MDashboardPage extends MElement {
@@ -75,9 +86,11 @@ export class MDashboardPage extends MElement {
         this.state = { kind: "ready", usage: await loadUsage(token) };
       } catch (error) {
         this.state =
-          error === 401 ? { kind: "signed-out" }
-          : error === 403 ? { kind: "forbidden" }
-          : { kind: "error", message: `Could not load usage (${String(error)}).` };
+          error === 401
+            ? { kind: "signed-out" }
+            : error === 403
+              ? { kind: "forbidden" }
+              : { kind: "error", message: `Could not load usage (${String(error)}).` };
       }
     }
     this.render();
@@ -111,55 +124,87 @@ export class MDashboardPage extends MElement {
   private tenantHandlers = {
     onCreate: (name: string) => void this.changeTenants("POST", "/admin/tenants", { name }),
     onAssign: (tenantId: string, userId: string, role: string) =>
-      void this.changeTenants("POST", `/admin/tenants/${encodeURIComponent(tenantId)}/members`,
-        { userId, role }),
+      void this.changeTenants(
+        "POST",
+        `/admin/tenants/${encodeURIComponent(tenantId)}/members`,
+        { userId, role },
+      ),
     onRemove: (tenantId: string, userId: string) =>
-      void this.changeTenants("DELETE",
-        `/admin/tenants/${encodeURIComponent(tenantId)}/members/${encodeURIComponent(userId)}`),
+      void this.changeTenants(
+        "DELETE",
+        `/admin/tenants/${encodeURIComponent(tenantId)}/members/${encodeURIComponent(userId)}`,
+      ),
   };
 
   private renderSummary({ users, databases }: Usage) {
     const usersByApp = new Map<string, Set<string>>();
     for (const database of databases) {
-      usersByApp.set(database.dbName, (usersByApp.get(database.dbName) ?? new Set())
-        .add(database.userId));
+      usersByApp.set(
+        database.dbName,
+        (usersByApp.get(database.dbName) ?? new Set()).add(database.tenantId),
+      );
     }
-    const stats = [["users", users.length], ...[...usersByApp]
-      .sort(([a], [b]) => a.localeCompare(b))
-      .map(([dbName, userIds]) => [dbName, userIds.size] as const)] as const;
+    const stats = [
+      ["users", users.length],
+      ...[...usersByApp]
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([dbName, userIds]) => [dbName, userIds.size] as const),
+    ] as const;
     return html`
       <dl class="readout">
-        ${stats.map(([label, value]) => html`
-          <div><dt>${label}</dt><dd>${value}</dd></div>
-        `)}
+        ${stats.map(
+          ([label, value]) => html`
+            <div>
+              <dt>${label}</dt>
+              <dd>${value}</dd>
+            </div>
+          `,
+        )}
       </dl>
     `;
   }
 
-  private renderUsers({ users, databases }: Usage) {
-    const tenants = new Set(users.map((user) => user.tenantId));
-    const unknown = [...new Set(databases.map((database) => database.userId))]
-      .filter((tenantId) => !tenants.has(tenantId));
+  private renderUsers({ users, databases, tenants }: Usage) {
+    const knownTenants = new Set(tenants.map((tenant) => tenant.id));
+    const unknown = [...new Set(databases.map((database) => database.tenantId))].filter(
+      (tenantId) => !knownTenants.has(tenantId),
+    );
     const databasesOf = (tenantId: string) =>
-      databases.filter((database) => database.userId === tenantId);
+      databases.filter((database) => database.tenantId === tenantId);
+    const userDatabases = (userId: string) =>
+      databases.filter((database) =>
+        tenants.some(
+          (tenant) =>
+            tenant.id === database.tenantId &&
+            tenant.members.some((member) => member.userId === userId),
+        ),
+      );
     return html`
       <section class="section">
         <h2>Users</h2>
         <ul class="rows">
-          ${users.map((user) => html`
-            <li class="user">
-              <span class="user-email">${user.email}</span>
-              <span class="user-joined muted">${joined.format(new Date(user.createdAt))}</span>
-              <span class="user-apps">${apps(databasesOf(user.tenantId))}</span>
-            </li>
-          `)}
-          ${unknown.map((tenantId) => html`
-            <li class="user">
-              <span class="user-email muted" title=${tenantId}>No account · ${tenantId}</span>
-              <span></span>
-              <span class="user-apps">${apps(databasesOf(tenantId))}</span>
-            </li>
-          `)}
+          ${users.map(
+            (user) => html`
+              <li class="user">
+                <span class="user-email">${user.email}</span>
+                <span class="user-joined muted"
+                  >${joined.format(new Date(user.createdAt))}</span
+                >
+                <span class="user-apps">${apps(userDatabases(user.id))}</span>
+              </li>
+            `,
+          )}
+          ${unknown.map(
+            (tenantId) => html`
+              <li class="user">
+                <span class="user-email muted" title=${tenantId}
+                  >Unknown tenant · ${tenantId}</span
+                >
+                <span></span>
+                <span class="user-apps">${apps(databasesOf(tenantId))}</span>
+              </li>
+            `,
+          )}
         </ul>
       </section>
     `;
@@ -172,14 +217,22 @@ export class MDashboardPage extends MElement {
       case "signed-out":
         return html`
           <m-empty-state title="$ admin --login" message="Sign in with the admin account.">
-            <button slot="action" type="button" class="button"
-              @click=${() => void authClient.authorize()}>Sign in</button>
+            <button
+              slot="action"
+              type="button"
+              class="button"
+              @click=${() => void authClient.authorize()}
+            >
+              Sign in
+            </button>
           </m-empty-state>
         `;
       case "forbidden":
         return html`
-          <m-empty-state title="$ admin: permission denied"
-            message="This account is not the admin account. Sign out and sign in as the admin.">
+          <m-empty-state
+            title="$ admin: permission denied"
+            message="This account is not the admin account. Sign out and sign in as the admin."
+          >
           </m-empty-state>
         `;
       case "error":
@@ -189,8 +242,12 @@ export class MDashboardPage extends MElement {
           ${this.renderSummary(this.state.usage)}
           <div class="columns">
             ${this.renderUsers(this.state.usage)}
-            ${tenantList(this.state.usage.tenants, this.state.usage.users, this.state.usage.roles,
-              this.tenantHandlers)}
+            ${tenantList(
+              this.state.usage.tenants,
+              this.state.usage.users,
+              this.state.usage.roles,
+              this.tenantHandlers,
+            )}
           </div>
         `;
     }
@@ -202,8 +259,15 @@ export class MDashboardPage extends MElement {
       page({
         title: "Overview",
         ...(canRefresh && {
-          actions: html`<button type="button" class="icon-button refresh-button"
-            aria-label="Refresh" title="Refresh" @click=${this.load}>${refreshIcon}</button>`,
+          actions: html`<button
+            type="button"
+            class="icon-button refresh-button"
+            aria-label="Refresh"
+            title="Refresh"
+            @click=${this.load}
+          >
+            ${refreshIcon}
+          </button>`,
         }),
         content: this.renderContent(),
       }),
