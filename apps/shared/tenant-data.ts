@@ -149,6 +149,15 @@ export class TenantData<D extends Database> {
     return (this.guest ??= this.options.guest());
   }
 
+  async hasLocalWork(): Promise<boolean> {
+    if (!this.options.eligible.length) {
+      return false;
+    }
+    const source = await this.getLocal();
+    const snapshot = await source.snapshot(this.options.eligible);
+    return Object.values(snapshot).some((objects) => objects.length > 0);
+  }
+
   async get(tenantId = tenantInPath()): Promise<D> {
     if (!tenantId) {
       return this.getLocal();

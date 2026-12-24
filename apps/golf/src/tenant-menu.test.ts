@@ -2,6 +2,7 @@ import { expect, fixture, html, nextFrame } from "@open-wc/testing";
 import "@maxhill/components/register-all";
 import { TenantControls } from "../../shared/tenant-ui";
 import { TenantData, type AppAuth } from "../../shared/tenant-data";
+import { newDatabase, type CRDTDatabase } from "@maxhill/syncdb";
 
 const originalFetch = globalThis.fetch;
 const originalPath = location.pathname + location.search + location.hash;
@@ -15,6 +16,7 @@ afterEach(() => {
 async function menuFixture(
   tenants: { tenant_id: string; name: string; role: string }[],
   path = "/",
+  source?: CRDTDatabase<any, any>,
 ) {
   history.replaceState({}, "", path);
   globalThis.fetch = (async () => Response.json(tenants)) as typeof fetch;
@@ -29,8 +31,8 @@ async function menuFixture(
   const data = new TenantData({
     auth,
     dbName: "work",
-    eligible: [],
-    guest: unopened,
+    eligible: source ? ["objects"] : [],
+    guest: source ? async () => source : unopened,
     build: unopened,
   });
   const root = await fixture<HTMLElement>(
@@ -53,12 +55,49 @@ it("switches workspaces on Enter and returns focus to Menu", async () => {
   const list = root.querySelector<HTMLElement>('m-listbox[aria-label="Workspace"]')!;
   expect(document.activeElement).to.equal(list);
   expect(list.textContent).to.contain(first).and.to.contain(second);
+  expect(list.querySelector('[value="local"]')).to.equal(null);
+  expect(root.querySelector("[data-local-work]")!.hasAttribute("hidden")).to.equal(true);
   list.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
   expect(location.pathname).to.equal("/");
   list.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
-  expect(location.pathname).to.equal(`/t/${first}`);
+  expect(location.pathname).to.equal(`/t/${second}`);
   expect(root.querySelector("m-popover-menu")!.matches(":popover-open")).to.equal(false);
   expect(document.activeElement).to.equal(root.querySelector("[data-menu-trigger]"));
+});
+
+it("routes signed-in local URLs through tenant selection", async () => {
+  await menuFixture([{ tenant_id: first, name: "Personal", role: "owner" }], "/local");
+  expect(location.pathname).to.equal(`/t/${first}`);
+  const { controls } = await menuFixture([
+    { tenant_id: first, name: "Personal", role: "owner" },
+    { tenant_id: second, name: "Club", role: "member" },
+  ], "/local/rounds");
+  expect(controls.textContent).to.contain("Choose a workspace");
+  expect(document.querySelector('[data-workspace] [value="local"]')).to.equal(null);
+});
+
+it("offers transfer only for retained pre-login objects, never as a workspace", async () => {
+  const source = await newDatabase("work").addTable("objects", {})
+    .withLocalDatabaseName(`menu-source-${crypto.randomUUID()}`).build().open();
+  const tenants = [{ tenant_id: first, name: "Personal", role: "owner" }];
+  try {
+    const empty = await menuFixture(tenants, `/t/${first}`, source);
+    expect(empty.root.querySelector('[aria-controls$="-transfer"]')).to.equal(null);
+    empty.root.remove();
+    await source.table("objects").set("saved", { title: "Before login" });
+    const retained = await menuFixture(tenants, `/t/${first}`, source);
+    expect(retained.root.querySelector('[aria-controls$="-transfer"]')?.textContent)
+      .to.equal("Add local work…");
+    expect(retained.root.querySelector('[data-workspace] [value="local"]')).to.equal(null);
+    expect(await source.table("objects").get("saved"))
+      .to.deep.equal({ _key: "saved", title: "Before login" });
+    retained.root.remove();
+    await source.table("objects").delete("saved");
+    const removed = await menuFixture(tenants, `/t/${first}`, source);
+    expect(removed.root.querySelector('[aria-controls$="-transfer"]')).to.equal(null);
+  } finally {
+    await source.close();
+  }
 });
 
 it("keeps selected and keyboard-focused workspaces visible in a constrained menu", async () => {

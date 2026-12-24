@@ -43,9 +43,10 @@ export class TenantControls {
     }
   }
 
-  private workspacePicker(tenants: Tenant[], tenantId?: string): HTMLElement[] {
-    const current = tenantId ?? "local";
-    const name = tenants.find((t) => t.id === tenantId)?.name ?? tenantId ?? "Local work";
+  private workspacePicker(tenants: Tenant[], signedIn: boolean, tenantId?: string): HTMLElement[] {
+    const current = tenantId ?? (signedIn ? undefined : "local");
+    const name = tenants.find((t) => t.id === tenantId)?.name ?? tenantId ??
+      (signedIn ? "Choose workspace" : "Local work");
     const choices = document.createElement("div");
     choices.id = `${this.menu.id}-workspaces`;
     choices.className = "workspace-options";
@@ -53,7 +54,7 @@ export class TenantControls {
     choices.innerHTML = '<m-listbox mode="single-focus" aria-label="Workspace"></m-listbox>';
     const list = choices.querySelector<HTMLElement>("m-listbox")!;
     const entries = [
-      { id: "local", name: "Local work", detail: "Only on this device" },
+      ...(!signedIn ? [{ id: "local", name: "Local work", detail: "Only on this device" }] : []),
       ...tenants.map((t) => ({
         ...t,
         detail: tenants.filter((other) => other.name === t.name).length > 1 ? t.id : "",
@@ -159,7 +160,9 @@ export class TenantControls {
     return form;
   }
 
-  private updateMenu(tenants: Tenant[], signedIn: boolean, tenantId?: string): HTMLElement {
+  private updateMenu(
+    tenants: Tenant[], signedIn: boolean, hasLocalWork: boolean, tenantId?: string,
+  ): HTMLElement {
     const controls = document.createElement("section");
     controls.className = "tenant-notice";
     const notice = document.createElement("p");
@@ -170,7 +173,7 @@ export class TenantControls {
     title.textContent = "Workspace";
     this.menu
       .querySelector("[data-workspace]")!
-      .replaceChildren(title, ...this.workspacePicker(tenants, tenantId));
+      .replaceChildren(title, ...this.workspacePicker(tenants, signedIn, tenantId));
     const status = document.createElement("p");
     status.className = "tenant-menu-status";
     status.setAttribute("role", "status");
@@ -185,7 +188,7 @@ export class TenantControls {
     localTitle.className = "menu-title";
     localTitle.textContent = "Local work";
     local.append(localTitle);
-    if (signedIn && tenants.length) {
+    if (signedIn && tenants.length && hasLocalWork) {
       const form = this.transferForm(tenants, status);
       form.hidden = true;
       form.id = `${this.menu.id}-transfer`;
@@ -200,7 +203,7 @@ export class TenantControls {
       add.setAttribute("aria-controls", form.id);
       local.append(add, form);
     }
-    if (!tenantId) {
+    if (!signedIn) {
       local.append(this.discardButton(status));
     }
     local.append(status);
@@ -238,32 +241,40 @@ export class TenantControls {
     const tenantId = tenantInPath(path);
     const signedIn = await this.options.auth.getStoredUserID();
     let tenants: Tenant[] = [],
-      error: unknown;
+      error: unknown,
+      hasLocalWork = false;
     if (signedIn) {
       try {
         tenants = await listTenants(this.options.auth, this.options.issuer);
       } catch (failure) {
         error = failure;
       }
+      if (tenants.length) {
+        try {
+          hasLocalWork = await this.options.data.hasLocalWork();
+        } catch (failure) {
+          this.options.data.status = `Local work retained; source unreadable. ${String(failure)}`;
+        }
+      }
     }
     if (version !== this.version) {
       return { path: null, controls: document.createElement("span") };
     }
-    const controls = this.updateMenu(tenants, !!signedIn, tenantId);
+    const controls = this.updateMenu(tenants, !!signedIn, hasLocalWork, tenantId);
     const message = (text: string) => {
       const p = document.createElement("p");
       p.textContent = text;
       controls.append(p);
       controls.hidden = false;
     };
-    if (signedIn && !tenantId && !path.startsWith("/local") && !error) {
+    if (signedIn && !tenantId && !error) {
       if (tenants.length === 1) {
         this.navigate(`/t/${encodeURIComponent(tenants[0]!.id)}`, true);
       } else {
         message(
           tenants.length
             ? "Choose a workspace from the menu."
-            : "No tenant access. Ask an administrator to add you, or keep editing local work.",
+            : "No tenant access. Ask an administrator to add you. Local work is retained.",
         );
         const choose = this.button("Choose workspace", () => this.openWorkspace());
         choose.className = "button";
@@ -278,6 +289,9 @@ export class TenantControls {
       );
       retry.className = "button";
       controls.append(retry);
+      if (signedIn && !tenantId) {
+        return { path: null, controls };
+      }
     }
     if (tenantId && !signedIn) {
       message("Sign in to open this tenant. You can still edit local work.");

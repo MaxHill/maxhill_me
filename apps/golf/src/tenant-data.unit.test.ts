@@ -55,8 +55,13 @@ function fixture() {
 it("keeps local work separate and retries the original unconfirmed snapshot", async () => {
   const { data } = fixture();
   const guest = await data.getLocal();
-  await guest.table("objects").set("id-1", { title: "captured" });
+  expect(await data.hasLocalWork()).toBe(false);
   await guest.table("metadata").set("owner", { secret: "not transferable" });
+  await guest.table("objects").set("deleted", { title: "removed" });
+  await guest.table("objects").delete("deleted");
+  expect(await data.hasLocalWork()).toBe(false);
+  await guest.table("objects").set("id-1", { title: "captured" });
+  expect(await data.hasLocalWork()).toBe(true);
   const target = await data.get("team");
   expect(await target.snapshot(["objects"])).toEqual({ objects: [] });
   vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
