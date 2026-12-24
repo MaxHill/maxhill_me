@@ -137,9 +137,12 @@ erDiagram
 A successful password login or signup ensures a user row, one personal
 tenant, and an `owner` membership. The membership is the permission
 relationship: it records which user belongs to which tenant and their
-role. The owner role identifies the user's authority over their
-personal tenant. These tables do not yet expose tenant APIs or enforce
-membership checks on sync requests; those are later work.
+role. Signup-created tenants use the same access rules as other tenants.
+`GET /me/roles` returns the signed-in person's `{ tenant_id, name, role }`
+memberships with browser CORS support and `Cache-Control: no-store`.
+Sync checks current membership on every request and subscription admission,
+then periodically for live subscriptions. An auth outage is retryable and does
+not mean denied membership. Identity JWTs carry no tenant membership claims.
 
 `users.email` is unique. Memberships have a composite key
 `(tenant_id, user_id)` and foreign keys to users and tenants. Users can

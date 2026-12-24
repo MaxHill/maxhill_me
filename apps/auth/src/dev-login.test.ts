@@ -1,10 +1,10 @@
-import { expect, test } from "bun:test"
+import { expect, spyOn, test } from "bun:test"
 import { createClient } from "@openauthjs/openauth/client"
 import { loadConfig } from "./config"
 import { buildIssuer, DEV_LOGIN_EMAIL } from "./index"
 import { openDatabase } from "./sqlite-storage"
 import { subjects } from "./subjects"
-import { getEmailForUser, tenantIDFor } from "./user-database"
+import { getEmailForUser, tenantIDFor, routes } from "./user-database"
 
 const ISSUER = "http://localhost:3002"
 const CALLBACK = "http://localhost:4173/callback"
@@ -48,10 +48,44 @@ test("dev login signs in the dev account without a form", async () => {
   }
   const userID = verified.subject.properties.userID
   expect(getEmailForUser(db, userID)).toBe(DEV_LOGIN_EMAIL)
-  // The sync server keys data by the token's sub, and the admin endpoint
-  // derives it from the user ID, so the two must agree.
+  // Route the endpoint's verification client to this test issuer, not a local service.
+  const issuerFetch = spyOn(globalThis, "fetch").mockImplementation(
+    fetchIssuer as typeof fetch,
+  )
+  const endpoints = routes(
+    db,
+    { issuer: ISSUER, dbPath: ":memory:", resendApiKey: "unused", devLogin: true },
+    (origin) =>
+      new Headers(
+        origin === "http://localhost:4173" ? { "Access-Control-Allow-Origin": origin } : {},
+      ),
+  )
+  const memberships = await endpoints["/me/roles"]
+    .GET(
+      new Request(`${ISSUER}/me/roles`, {
+        headers: {
+          authorization: `Bearer ${exchanged.tokens.access}`,
+          origin: "http://localhost:4173",
+        },
+      }) as Bun.BunRequest<"/me/roles">,
+    )
+    .finally(() => issuerFetch.mockRestore())
+  expect(memberships.status).toBe(200)
+  expect(memberships.headers.get("Access-Control-Allow-Origin")).toBe("http://localhost:4173")
+  expect(memberships.headers.get("Cache-Control")).toBe("no-store")
+  expect(await memberships.json()).toMatchObject([{ name: "Personal", role: "owner" }])
+  const preflight = endpoints["/me/roles"].OPTIONS(
+    new Request(`${ISSUER}/me/roles`, {
+      method: "OPTIONS",
+      headers: { origin: "http://localhost:4173" },
+    }),
+  )
+  expect(preflight.status).toBe(204)
+  // Migration tooling can identify the legacy partition from the stable subject.
   const encodedPayload = exchanged.tokens.access.split(".")[1] ?? ""
-  const payload = JSON.parse(Buffer.from(encodedPayload, "base64url").toString()) as { sub: string }
+  const payload = JSON.parse(Buffer.from(encodedPayload, "base64url").toString()) as {
+    sub: string
+  }
   expect(await tenantIDFor(userID)).toBe(payload.sub)
 })
 
@@ -60,5 +94,7 @@ test("without DEV_LOGIN there is no dev route and sign-in asks for email", async
   const { url } = await client.authorize(CALLBACK, "code", { pkce: true })
   const start = await fetchIssuer(url, { redirect: "manual" })
   expect(start.headers.get("location")).toBe("/password/authorize")
-  expect((await fetchIssuer(`${ISSUER}/__dev/authorize`, { redirect: "manual" })).status).toBe(404)
+  expect((await fetchIssuer(`${ISSUER}/__dev/authorize`, { redirect: "manual" })).status).toBe(
+    404,
+  )
 })

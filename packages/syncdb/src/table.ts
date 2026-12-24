@@ -26,6 +26,7 @@ import {
 import { assert } from "@maxhill/stdx";
 import { abortFailedTransaction } from "./utils.ts";
 import type { AnyRow, Decoder, RawRow, RelationSchema, WithRelations } from "./types.ts";
+import type { MutationReceipt, WriteScope } from "./writeTransaction.ts";
 
 /**
  * How to load a relation. A `one` relation reads the row whose key is in
@@ -33,11 +34,18 @@ import type { AnyRow, Decoder, RawRow, RelationSchema, WithRelations } from "./t
  * this row's key.
  */
 export type Relation =
-  | { many: false; table: string; field: string }
-  | { many: true; table: string; index: string };
+  { many: false; table: string; field: string } | { many: true; table: string; index: string };
 
 /** What the builder knows about a table beyond its indexes. */
-export type TableModel = { decode?: Decoder<AnyRow> | undefined; relations: Map<string, Relation> };
+export type TableModel = {
+  decode?: Decoder<AnyRow> | undefined;
+  relations: Map<string, Relation>;
+};
+
+export function decodeStoredRow(row: ORMapRow, model?: TableModel): AnyRow | undefined {
+  const value = toUserRow(row) as AnyRow | undefined;
+  return value && model?.decode ? model.decode(value as RawRow) : value;
+}
 
 /**
  * Fields to write. Writes merge into the row, so any subset of its fields is
@@ -56,6 +64,7 @@ type TableDependencies = {
   logicalClock: PersistedLogicalClock;
   clientState: ClientState;
   tableSubscriptions: TableSubscriptions;
+  writeScope?: WriteScope | undefined;
 };
 
 export class Table<
@@ -71,10 +80,7 @@ export class Table<
     private included: string[] = [],
   ) {}
 
-  subscribe(
-    handler: SubscriptionCallbackHandler,
-    source: SourceFilter = "all",
-  ): () => void {
+  subscribe(handler: SubscriptionCallbackHandler, source: SourceFilter = "all"): () => void {
     return this.dependencies.tableSubscriptions.subscribe(this.tableName, handler, source);
   }
 
@@ -97,38 +103,36 @@ export class Table<
     ]);
   }
 
-  async set(rowKey: ValidKey, value: WriteRow<TRow>): Promise<void> {
+  async set(rowKey: ValidKey, value: WriteRow<TRow>): Promise<MutationReceipt> {
     const { _key, ...fields } = value;
-    assert(
-      _key === undefined || _key === rowKey,
-      `Cannot set _key to a different value than the row key. ` +
-        `Expected '_key' to be '${rowKey}' but got '${_key}'. ` +
-        `The _key field is reserved and managed automatically.`,
-    );
-    for (const field of Object.keys(fields)) {
-      // Writing a relation would store a copy of the related rows.
+    return this.write(rowKey, (dot) => {
       assert(
-        !this.dependencies.model.relations.has(field),
-        `Cannot write ${field} on table ${this.tableName}: it is a relation, not a field.`,
+        _key === undefined || _key === rowKey,
+        `Cannot set _key to a different value than the row key. ` +
+          `Expected '_key' to be '${rowKey}' but got '${_key}'. ` +
+          `The _key field is reserved and managed automatically.`,
       );
-    }
-    await this.write(rowKey, (dot) => ({
-      type: "setRow",
-      tableName: this.tableName,
-      rowKey,
-      fields,
-      dot,
-    }));
+      for (const field of Object.keys(fields)) {
+        assert(
+          !this.dependencies.model.relations.has(field),
+          `Cannot write ${field} on table ${this.tableName}: it is a relation, not a field.`,
+        );
+      }
+      return { type: "setRow", tableName: this.tableName, rowKey, fields, dot };
+    });
   }
 
-  async delete(rowKey: ValidKey) {
-    await this.write(rowKey, (dot, row) => {
+  async delete(rowKey: ValidKey): Promise<MutationReceipt> {
+    return this.write(rowKey, (dot, row) => {
       // A local delete observes all retained writes, not only the visible winners.
       const versionVector: Record<string, number> = { ...row.tombstone?.versionVector };
       for (const fieldState of Object.values(row.fields)) {
         for (const candidate of [fieldState, ...(fieldState.contenders ?? [])]) {
           const clientId = candidate.dot.clientId;
-          versionVector[clientId] = Math.max(versionVector[clientId] ?? 0, candidate.dot.version);
+          versionVector[clientId] = Math.max(
+            versionVector[clientId] ?? 0,
+            candidate.dot.version,
+          );
         }
       }
       return { type: "removeRow", tableName: this.tableName, rowKey, dot, versionVector };
@@ -139,6 +143,16 @@ export class Table<
   //  Access
   //  ------------------------------------------------------------------------
   async get(rowKey: ValidKey): Promise<WithRelations<TRow, TRelations, TInclude> | undefined> {
+    const scope = this.dependencies.writeScope;
+    if (scope) {
+      return scope.run(
+        async () =>
+          decodeStoredRow(
+            await this.dependencies.rowStore.getRow(scope.transaction, this.tableName, rowKey),
+            this.dependencies.model,
+          ) as WithRelations<TRow, TRelations, TInclude> | undefined,
+      );
+    }
     const tx = this.dependencies.lifecycle.transaction([ROWS_STORE], "readonly");
     const row = await this.dependencies.rowStore.getRow(tx, this.tableName, rowKey);
     for await (const result of this.read([row])) {
@@ -181,11 +195,9 @@ export class Table<
   private async *read(
     rows: AsyncIterable<ORMapRow> | Iterable<ORMapRow>,
   ): AsyncGenerator<WithRelations<TRow, TRelations, TInclude>> {
-    const decode = this.dependencies.model.decode;
     const decoded: AnyRow[] = [];
     for await (const stored of rows) {
-      const row = toUserRow(stored);
-      const result = row && decode ? decode(row as RawRow) : (row as AnyRow | undefined);
+      const result = decodeStoredRow(stored, this.dependencies.model);
       if (!result) {
         continue;
       }
@@ -225,24 +237,38 @@ export class Table<
   private async write(
     rowKey: ValidKey,
     operationFor: (dot: Dot, row: ORMapRow) => CRDTOperation,
-  ): Promise<void> {
+  ): Promise<MutationReceipt> {
     const { lifecycle, rowStore, operationLog, clientState, logicalClock } = this.dependencies;
-    const tx = lifecycle.transaction(
-      [CLIENT_STATE_STORE, ROWS_STORE, OPERATIONS_STORE],
-      "readwrite",
-    );
-    try {
+    const stage = async (tx: IDBTransaction): Promise<MutationReceipt> => {
       const row = await rowStore.getRow(tx, this.tableName, rowKey);
       const mutationID = await clientState.allocateMutationID(tx);
       const version = await logicalClock.tick(tx);
-      const operation = operationFor({ clientId: this.dependencies.clientId, version }, row);
+      const clientId = this.dependencies.clientId;
+      const operation = operationFor({ clientId, version }, row);
       applyOperationToRow(row, operation);
       await Promise.all([
         rowStore.saveRow(tx, row),
         operationLog.saveLocalPendingOperation(tx, operation, mutationID),
       ]);
+      return { clientId, mutationID };
+    };
+    const scope = this.dependencies.writeScope;
+    if (scope) {
+      return scope.run(async () => {
+        const receipt = await stage(scope.transaction);
+        scope.changed.add(this.tableName);
+        return receipt;
+      });
+    }
+    const tx = lifecycle.transaction(
+      [CLIENT_STATE_STORE, ROWS_STORE, OPERATIONS_STORE],
+      "readwrite",
+    );
+    try {
+      const receipt = await stage(tx);
       await lifecycle.commit(tx);
       this.dependencies.tableSubscriptions.notify(this.tableName, "local");
+      return receipt;
     } catch (error) {
       abortFailedTransaction(tx);
       throw error;

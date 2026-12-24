@@ -8,21 +8,19 @@ import {
 
 describe("upstream-subscribe helpers", () => {
   it("builds subscribe URL from sync URL", () => {
-    expect(
-      subscribeUrlFromSyncUrl("http://localhost:3001/v3/sync", "golf", "cid-1"),
-    ).to.equal("http://localhost:3001/subscribe/golf?clientId=cid-1");
-    expect(
-      subscribeUrlFromSyncUrl("http://localhost:3001/sync", "golf", "cid-2"),
-    ).to.equal("http://localhost:3001/subscribe/golf?clientId=cid-2");
-    expect(
-      subscribeUrlFromSyncUrl("https://sync.example/sync/", "golf", "a b"),
-    ).to.equal("https://sync.example/subscribe/golf?clientId=a+b");
+    expect(subscribeUrlFromSyncUrl("http://localhost:3001/v4/sync", "golf", "cid-1")).to.equal(
+      "http://localhost:3001/subscribe/golf?clientId=cid-1",
+    );
+    expect(subscribeUrlFromSyncUrl("http://localhost:3001/sync", "golf", "cid-2")).to.equal(
+      "http://localhost:3001/subscribe/golf?clientId=cid-2",
+    );
+    expect(subscribeUrlFromSyncUrl("https://sync.example/sync/", "golf", "a b")).to.equal(
+      "https://sync.example/subscribe/golf?clientId=a+b",
+    );
   });
 
   it("parses named SSE events and ignores comments", () => {
-    expect(parseSseEventName("event: upstreamChange\ndata: {}")).to.equal(
-      "upstreamChange",
-    );
+    expect(parseSseEventName("event: upstreamChange\ndata: {}")).to.equal("upstreamChange");
     expect(parseSseEventName(": keepalive\n")).to.equal("message");
     expect(parseSseEventName("data: {}\n")).to.equal("message");
   });
@@ -75,29 +73,35 @@ describe("runUpstreamSubscription", () => {
     expect(wakeUps.length).to.be.at.least(2);
   });
 
-  it("calls onUnauthorized on 401 and stops when it returns false", async () => {
-    let unauthorizedCalls = 0;
-    const abort = new AbortController();
+  it("distinguishes expired credentials from membership denial and stops", async () => {
+    for (const status of [401, 403]) {
+      const outcomes: string[] = [];
+      const abort = new AbortController();
+      globalThis.fetch = (async () =>
+        new Response(JSON.stringify({ error: "nope" }), {
+          status,
+          headers: { "Content-Type": "application/json" },
+        })) as typeof fetch;
 
-    globalThis.fetch = (async () =>
-      new Response(JSON.stringify({ error: "nope" }), {
-        status: 401,
-        headers: { "Content-Type": "application/json" },
-      })) as typeof fetch;
+      await runUpstreamSubscription({
+        url: "http://example.test/subscribe/golf?clientId=c1",
+        getToken: async () => "tok",
+        onUpstreamChange: async () => {},
+        onUnauthorized: async () => {
+          outcomes.push("expired credentials");
+          return false;
+        },
+        onDenied: () => {
+          outcomes.push("membership denied");
+        },
+        signal: abort.signal,
+        reconnectDelayMs: 10,
+      });
 
-    await runUpstreamSubscription({
-      url: "http://example.test/subscribe/golf?clientId=c1",
-      getToken: async () => "tok",
-      onUpstreamChange: async () => {},
-      onUnauthorized: async () => {
-        unauthorizedCalls += 1;
-        return false;
-      },
-      signal: abort.signal,
-      reconnectDelayMs: 10,
-    });
-
-    expect(unauthorizedCalls).to.equal(1);
+      expect(outcomes).to.deep.equal([
+        status === 401 ? "expired credentials" : "membership denied",
+      ]);
+    }
   });
 
   it("waits before retrying after a 401 even when onUnauthorized returns true", async () => {

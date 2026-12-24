@@ -3,97 +3,56 @@
 #app {
   display: contents;
 }
-
 body {
   padding-top: var(--menu-height);
 }
 
-/* ---------- Persistent top menu (matches apps/site PageLayout) ---------- */
-
+/* App-specific navigation stays in Golf; settings live in the shared menu. */
 .main-menu {
-  overflow: visible;
+  display: flex;
   align-items: center;
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: max-content;
-  scroll-behavior: smooth;
+  gap: var(--size-2);
   background: var(--color-background);
-
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  justify-content: space-between;
   padding-inline: var(--size-2);
   position: fixed;
-  width: 100%;
-  top: 0;
-  min-height: var(--menu-height);
-  gap: var(--size-fluid-2);
-  border-bottom: var(--border);
+  inline-size: 100%;
+  inset: 0 0 auto;
+  min-block-size: var(--menu-height);
+  border-block-end: var(--border);
   z-index: 10;
 
-  /* Collapse navigation before its controls can overflow the menu. */
-  @media (width <= 960px) {
-    grid-template-columns: minmax(0, 1fr) auto auto;
-    justify-content: initial;
-
-    & > .menu-icons {
-      grid-column: 2;
-      order: 2;
-    }
-
-    & > .mobile-menu-button {
-      grid-column: 3;
-      order: 3;
-    }
-
-    & > m-notifications {
-      grid-column: 1;
-      order: 1;
-    }
+  > m-notifications {
+    inline-size: 0;
+    flex-basis: 0;
   }
 
-  & > nav {
+  > nav {
     display: flex;
     align-items: center;
     gap: var(--size-1);
-
+    margin-inline-end: auto;
+    min-inline-size: 0;
     a {
       color: var(--color-text-mid);
       text-decoration: none;
     }
-
     a:first-child {
       color: var(--color-text);
     }
-
     a:hover {
       color: var(--color-text-link);
     }
   }
 
-  /* Desktop theme button - add margin to match nav */
-  & > .desktop-theme {
-    margin-inline-end: var(--size-1);
-  }
-
-  /* Desktop-only items */
-  & > .desktop-nav,
-  & > .desktop-theme {
-    order: 1;
-    @media (width <= 960px) {
+  @media (width <= 960px) {
+    > nav a:not(:first-child) {
       display: none;
     }
   }
-
-  & > m-notifications {
-    order: 2;
-  }
-
-  & > .menu-icons {
-    order: 3;
-  }
-
-  & > .desktop-theme {
-    order: 4;
+  @media (width > 960px) {
+    m-app-menu [data-menu-nav] {
+      display: none;
+    }
   }
 }
 
@@ -103,8 +62,6 @@ body {
   gap: var(--size-1);
 }
 
-/* Icon buttons. The mute toggle shows a speaker while sound is on and a
-   crossed-out speaker while muted. */
 .command-palette-button,
 .sound-toggle {
   display: grid;
@@ -115,135 +72,18 @@ body {
   cursor: pointer;
   color: var(--color-text);
   border-radius: var(--radius-box);
-
-  & > svg {
+  > svg {
     grid-area: 1 / 1;
   }
-
   &[aria-pressed="true"] > .sound-on,
   &[aria-pressed="false"] > .sound-off {
     visibility: hidden;
   }
-}
-
-.command-palette-button:hover,
-.sound-toggle:hover {
-  background-color: var(--color-primary-fill-softer);
-}
-
-.command-palette-button:focus-visible,
-.sound-toggle:focus-visible {
-  outline: var(--outline);
-  outline-offset: 2px;
-}
-
-/* Mobile menu button */
-.mobile-menu-button {
-  background: none;
-  border: none;
-  cursor: pointer;
-  padding: 0;
-  font: var(--h3);
-  font-family: var(--ff-display);
-  color: var(--color-text);
-  border-radius: var(--radius-box);
-}
-
-.mobile-menu-button:hover {
-  background-color: var(--color-primary-fill-softer);
-}
-
-.mobile-menu-button:focus-visible {
-  outline: var(--outline);
-  outline-offset: 2px;
-}
-
-@media (width > 960px) {
-  .mobile-menu-button {
-    display: none;
+  &:hover {
+    background-color: var(--color-primary-fill-softer);
   }
-}
-
-/* Auth identity sits beside the sign-out control in the account menu. */
-.auth-account {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--size-2);
-  min-width: 0;
-}
-
-.auth-email {
-  max-width: min(42vw, 18rem);
-  overflow: hidden;
-  color: var(--color-text-weak);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--font-size-0);
-}
-
-/* Desktop theme button */
-.theme-menu-button {
-  background: none;
-  border: none;
-  cursor: pointer;
-  padding: 0;
-  font: var(--h3);
-  font-family: var(--ff-display);
-  color: var(--color-text);
-}
-
-.theme-menu-button:focus-visible {
-  outline: var(--outline);
-  outline-offset: 2px;
-}
-
-/* Popover menu sections */
-.menu-section {
-  display: flex;
-  flex-direction: column;
-  gap: var(--size-2);
-}
-
-.menu-section:not(:last-child) {
-  padding-bottom: var(--size-2);
-  border-bottom: var(--border);
-}
-
-.menu-title {
-  font: var(--h3);
-  font-family: var(--ff-display);
-  margin: 0;
-  color: var(--color-text-weak);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  font-size: var(--font-size-0);
-}
-
-.menu-nav {
-  display: flex;
-  flex-direction: column;
-  gap: var(--size-1);
-}
-
-.menu-nav a {
-  padding: var(--size-2);
-  border-radius: var(--radius-box);
-  color: var(--color-text-mid);
-  text-decoration: none;
-  font: var(--h3);
-  font-family: var(--ff-display);
-}
-
-.menu-nav a:first-child {
-  color: var(--color-text);
-}
-
-.menu-nav a:hover {
-  color: var(--color-text-link);
-  background-color: var(--color-surface);
-}
-
-.menu-nav a:focus-visible {
-  outline: var(--outline);
-  outline-offset: 2px;
+  &:focus-visible {
+    outline: var(--outline);
+    outline-offset: 2px;
+  }
 }

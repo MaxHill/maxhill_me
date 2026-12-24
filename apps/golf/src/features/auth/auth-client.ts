@@ -9,11 +9,8 @@
 
 import { createClient } from "@openauthjs/openauth/client";
 import { promisifyIDBRequest, promisifyIDBTransaction } from "@maxhill/stdx";
-import type {
-  Challenge,
-  Client as OpenAuthClient,
-  Tokens,
-} from "@openauthjs/openauth/client";
+import { rememberReturnPath } from "../../../../shared/tenant-data";
+import type { Challenge, Client as OpenAuthClient, Tokens } from "@openauthjs/openauth/client";
 
 const AUTH_URL = import.meta.env.VITE_AUTH_URL || "http://localhost:3002";
 const CLIENT_ID = "golf-app";
@@ -34,6 +31,13 @@ export class AuthClient {
   private openAuthClient: OpenAuthClient;
 
   constructor(openAuthClient?: OpenAuthClient) {
+    window.addEventListener("storage", (event) => {
+      if (event.key === "golf-auth-change") {
+        void this.getStoredUserID()
+          .then((id) => this.notifyListeners(!!id, false))
+          .catch((error) => console.warn("Could not refresh account state", error));
+      }
+    });
     this.openAuthClient =
       openAuthClient ??
       createClient({
@@ -48,6 +52,7 @@ export class AuthClient {
    * Initiates the OpenAuth PKCE authorization redirect flow.
    */
   async authorize(): Promise<void> {
+    rememberReturnPath();
     const result = await this.openAuthClient.authorize(REDIRECT_URI, "code", {
       pkce: true,
     });
@@ -186,11 +191,7 @@ export class AuthClient {
       }
 
       const result: unknown = await response.json();
-      if (
-        typeof result !== "object" ||
-        result === null ||
-        !("email" in result)
-      ) {
+      if (typeof result !== "object" || result === null || !("email" in result)) {
         return null;
       }
       return typeof result.email === "string" ? result.email : null;
@@ -222,7 +223,14 @@ export class AuthClient {
     return () => this.listeners.delete(cb);
   }
 
-  private notifyListeners(authenticated: boolean) {
+  private notifyListeners(authenticated: boolean, broadcast = true) {
+    if (broadcast) {
+      try {
+        window.localStorage.setItem("golf-auth-change", crypto.randomUUID());
+      } catch (error) {
+        console.warn("Could not notify other account tabs", error);
+      }
+    }
     for (const cb of this.listeners) {
       try {
         cb(authenticated);
@@ -310,10 +318,7 @@ function extractUserSubjects(subject: unknown): UserSubjects | null {
   if (candidate.type !== "user") {
     return null;
   }
-  if (
-    typeof candidate.properties !== "object" ||
-    candidate.properties === null
-  ) {
+  if (typeof candidate.properties !== "object" || candidate.properties === null) {
     return null;
   }
 

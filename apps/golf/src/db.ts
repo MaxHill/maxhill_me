@@ -1,207 +1,73 @@
-import { promisifyIDBRequest } from "@maxhill/stdx";
 import { authClient } from "./features/auth/auth-client";
-import { UserSettingsService } from "./features/user-settings/user-settings-service";
-import { reconcileDatabaseOwnership } from "./db-ownership";
-import {
-  createRequestSync,
-  onLocalWrite,
-  onSchedule,
-  onUpstreamChange,
-  type StopHandle,
-} from "./sync-strategies";
 import { DB_NAME, golfSchema } from "./schema";
+import { TenantData } from "../../shared/tenant-data";
+export { prepareLegacyReplica } from "../../shared/migrate-local";
+import { runUpstreamSubscription, subscribeUrlFromSyncUrl } from "./upstream-subscribe";
 
-const SYNC_URL = import.meta.env.VITE_SYNC_URL || "http://localhost:3001/v3/sync";
-/** Safety-net pull when SSE is quiet. */
-const SYNC_INTERVAL_MS = 120_000;
-/** Trailing debounce after local writes before pushing. */
-const LOCAL_SYNC_DEBOUNCE_MS = 1_000;
-const LOCAL_DB_NAME = "golf-v3";
-
+const SYNC_URL = (import.meta.env.VITE_SYNC_URL || "http://localhost:3001/v4/sync").replace(
+  /\/v3\/sync$/,
+  "/v4/sync",
+);
 export type DBInterface = ReturnType<ReturnType<typeof golfSchema>["build"]>;
 
-// Store the DB instance and promise on window to ensure it's truly a singleton
-declare global {
-  interface Window {
-    __appDB?: DBInterface;
-    __appDBPromise?: Promise<DBInterface>;
-    __appDBSyncStops?: StopHandle[];
-    __appDBSyncReset?: () => void;
-  }
-}
-
-let authResetHookRegistered = false;
-
-export async function get_DB(): Promise<DBInterface> {
-  resetDbSingletonOnAuthChange();
-
-  if (window.__appDB) {
-    return window.__appDB;
-  }
-  if (window.__appDBPromise) {
-    return window.__appDBPromise;
-  }
-
-  window.__appDBPromise = buildAndOpenDatabase().then((db) => withOwnershipEnforcement(db));
-  const currentPromise = window.__appDBPromise;
-
-  try {
-    const db = await currentPromise;
-
-    // This guard is to protect against the db
-    // being reset while the promise is in flight.
-    if (window.__appDBPromise !== currentPromise) {
-      await db.close().catch((error) => {
-        console.warn("Failed to close stale DB instance after auth transition", error);
+export const tenantData = new TenantData<DBInterface>({
+  auth: authClient,
+  dbName: DB_NAME,
+  eligible: [
+    "shot_types",
+    "clubs",
+    "shot_log",
+    "lag_putting_games",
+    "golf_rounds",
+    "golf_round_holes",
+  ],
+  guest: async () => {
+    // Keep an existing unowned guest copy. Never expose a previous account's
+    // legacy copy as anonymous data, and never delete it during initialization.
+    const legacy = await golfSchema().withLocalDatabaseName("golf-v3").build().open();
+    const owner = await legacy.table("user_settings").get("db_owner_user_id");
+    if (!owner?.value) {
+      return legacy;
+    }
+    await legacy.close();
+    return golfSchema().withLocalDatabaseName("golf-guest").build().open();
+  },
+  build: (name, scope, headers) =>
+    golfSchema()
+      .withLocalDatabaseName(name)
+      .withSyncRemote(SYNC_URL, { tenantId: scope.tenantId })
+      .withSyncHeaders(headers)
+      .withOnUnauthorized(async () => !!(await authClient.getToken({ forceRefresh: true })))
+      .build()
+      .open(),
+  subscribe: (db, scope, sync, denied) => {
+    const abort = new AbortController();
+    const url = new URL(subscribeUrlFromSyncUrl(SYNC_URL, DB_NAME, db.clientId));
+    url.searchParams.set("tenantId", scope.tenantId);
+    const key = `${scope.userId}:${scope.tenantId}:${DB_NAME}:upstream`;
+    void navigator.locks
+      .request(key, { signal: abort.signal }, () =>
+        runUpstreamSubscription({
+          url: url.toString(),
+          signal: abort.signal,
+          getToken: async () => {
+            const token = await authClient.getToken();
+            return (await authClient.getStoredUserID()) === scope.userId ? token : null;
+          },
+          onUpstreamChange: sync,
+          onCatchUp: sync,
+          onDenied: denied,
+          onUnauthorized: async () => !!(await authClient.getToken({ forceRefresh: true })),
+        }),
+      )
+      .catch((error) => {
+        if (!abort.signal.aborted) {console.warn("Subscription stopped", error);}
       });
-      return get_DB();
-    }
+    return () => abort.abort();
+  },
+});
 
-    window.__appDB = db;
-    startSyncStrategies(db);
-
-    return db;
-  } catch (error) {
-    delete window.__appDBPromise;
-    throw error;
-  }
-}
-
-async function withOwnershipEnforcement(db: DBInterface): Promise<DBInterface> {
-  // Local only: waiting on the auth server here would block every page.
-  const currentUserID = await authClient.getStoredUserID();
-  const settings = new UserSettingsService(db);
-  const storedOwnerUserID = await settings.getDatabaseOwnerUserID();
-
-  const result = await reconcileDatabaseOwnership({
-    context: db,
-    currentUserID,
-    storedOwnerUserID,
-    claimOwnerUserID: async (candidateDb, userID) => {
-      const ownerSettings = new UserSettingsService(candidateDb);
-      await ownerSettings.setDatabaseOwnerUserID(userID);
-    },
-    resetForNewOwner: async (candidateDb, userID) => {
-      await candidateDb.close();
-      await deleteLocalDatabase(LOCAL_DB_NAME);
-      const replacementDb = await buildAndOpenDatabase();
-      const replacementSettings = new UserSettingsService(replacementDb);
-      await replacementSettings.setDatabaseOwnerUserID(userID);
-      return replacementDb;
-    },
-  });
-
-  db = result.context;
-  return db;
-}
-
-function buildAndOpenDatabase(): Promise<DBInterface> {
-  return golfSchema()
-    .withLocalDatabaseName(LOCAL_DB_NAME)
-    .withSyncRemote(SYNC_URL)
-    .withSyncHeaders(async () => {
-      const token = await authClient.getToken();
-      if (!token) {
-        return {};
-      }
-      return { Authorization: `Bearer ${token}` };
-    })
-    .withOnUnauthorized(handleUnauthorized)
-    .build()
-    .open();
-}
-
-/** After a 401: get a new token and retry, or log out when there is none. */
-async function handleUnauthorized(): Promise<boolean> {
-  const token = await authClient.getToken({ forceRefresh: true });
-  if (token) {
-    return true;
-  }
-  await authClient.logout();
-  return false;
-}
-
-async function deleteLocalDatabase(name: string): Promise<void> {
-  const request = indexedDB.deleteDatabase(name);
-  request.onblocked = () => {
-    console.warn(`Close other Golf tabs to finish replacing local database '${name}'.`);
-  };
-  // A blocked delete is still queued. Wait for its actual result before opening a replacement.
-  await promisifyIDBRequest(request);
-}
-
-function resetDbSingletonOnAuthChange(): void {
-  if (authResetHookRegistered) {
-    return;
-  }
-  authResetHookRegistered = true;
-
-  authClient.onAuthChange((authenticated) => {
-    void (async () => {
-      try {
-        await resetDBSingleton();
-        // Login used to only tear down strategies and never reopen — no sync
-        // until a full navigation. Re-open when authenticated so triggers restart.
-        if (authenticated) {
-          await get_DB();
-        }
-      } catch (error) {
-        console.warn("Failed to reset DB singleton after auth change", error);
-      }
-    })();
-  });
-}
-
-//  ------------------------------------------------------------------
-//  Sync behavior
-//  ------------------------------------------------------------------
-function startSyncStrategies(db: DBInterface): void {
-  stopSyncStrategies();
-
-  const { requestSync, reset } = createRequestSync({
-    db,
-    getToken: () => authClient.getToken(),
-  });
-  window.__appDBSyncReset = reset;
-
-  window.__appDBSyncStops = [
-    onSchedule({ requestSync, intervalMs: SYNC_INTERVAL_MS }),
-    onLocalWrite({ db, requestSync, debounceMs: LOCAL_SYNC_DEBOUNCE_MS }),
-    onUpstreamChange({
-      db,
-      requestSync,
-      syncUrl: SYNC_URL,
-      dbName: DB_NAME,
-      getToken: () => authClient.getToken(),
-      onUnauthorized: handleUnauthorized,
-    }),
-  ];
-}
-
-function stopSyncStrategies(): void {
-  if (window.__appDBSyncStops) {
-    for (const handle of window.__appDBSyncStops) {
-      handle.stop();
-    }
-    delete window.__appDBSyncStops;
-  }
-  if (window.__appDBSyncReset) {
-    window.__appDBSyncReset();
-    delete window.__appDBSyncReset;
-  }
-}
-
-async function resetDBSingleton(): Promise<void> {
-  stopSyncStrategies();
-
-  // Detach first, so callers during the close get a fresh connection.
-  const db = window.__appDB;
-  delete window.__appDB;
-  delete window.__appDBPromise;
-
-  if (db) {
-    await db.close().catch((error) => {
-      console.warn("Failed to close DB instance during auth invalidation", error);
-    });
-  }
+/** App acquisition resolves the URL once; SDK synced handles always have a tenant. */
+export function get_DB(tenantId?: string): Promise<DBInterface> {
+  return tenantData.get(tenantId);
 }

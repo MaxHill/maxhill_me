@@ -4,6 +4,7 @@ import appCSS from "./main.css?inline";
 // command palette. Same entry point as golf, which also keeps their sources
 // out of this app's type-check.
 import "@maxhill/components/register-all";
+import "../../shared/app-menu";
 import { installPageSounds } from "@maxhill/button-sounds/page";
 import { installThemeSwitchers } from "@maxhill/web-component-utils/theme-switcher";
 import { authClient } from "./auth";

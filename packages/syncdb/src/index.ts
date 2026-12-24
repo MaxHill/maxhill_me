@@ -1,5 +1,6 @@
 export { CRDTDatabase } from "./crdtDatabase/index.ts";
 export { CRDTDatabaseBuilder, newDatabase } from "./crdtDatabase/builder.ts";
+export type { MutationReceipt, WriteContext } from "./writeTransaction.ts";
 export { Table } from "./table.ts";
 export { above, below, between, exact, Index, type QueryCondition } from "./indexes.ts";
 export { asc, desc, type Direction } from "./direction.ts";

@@ -20,9 +20,11 @@ export function getOrCreateUser(db: Database, email: string): string {
 
     if (createdUser) {
       const tenantID = crypto.randomUUID();
-      db.query(
-        "INSERT INTO tenants (id, name, created_at) VALUES (?, ?, ?)",
-      ).run(tenantID, "Personal", now);
+      db.query("INSERT INTO tenants (id, name, created_at) VALUES (?, ?, ?)").run(
+        tenantID,
+        "Personal",
+        now,
+      );
       db.query(
         `INSERT INTO memberships (tenant_id, user_id, role, created_at)
          VALUES (?, ?, 'owner', ?)`,
@@ -41,8 +43,8 @@ export function getOrCreateUser(db: Database, email: string): string {
 }
 
 /**
- * The sync tenant ID for a user: the token subject (`sub`) OpenAuth derives
- * from the subject properties, which the sync server keys each user's data by.
+ * Legacy user-keyed sync partition, derived from OpenAuth's token subject.
+ * Only for identifying existing data during migration, never a new tenant ID.
  */
 export async function tenantIDFor(userID: string): Promise<string> {
   const data = new TextEncoder().encode(JSON.stringify({ userID }));
@@ -78,8 +80,9 @@ export const routes = (
     },
     ...adminRoutes(db, auth, config, corsHeadersForOrigin),
     "/me/roles": {
+      OPTIONS: (request: Request) => handleMeOptions(request, corsHeadersForOrigin),
       GET: (request: Bun.BunRequest<"/me/roles">) =>
-        handleMeRoles(request, db, auth),
+        handleMeRoles(request, db, auth, corsHeadersForOrigin),
     },
   };
 };
@@ -101,7 +104,10 @@ function adminRoutes(
       const response =
         status === 200
           ? await handler(request)
-          : Response.json({ error: status === 401 ? "Unauthorized" : "Forbidden" }, { status });
+          : Response.json(
+              { error: status === 401 ? "Unauthorized" : "Forbidden" },
+              { status },
+            );
       corsHeadersForOrigin(request.headers.get("origin")).forEach((value, key) =>
         response.headers.set(key, value),
       );
@@ -173,9 +179,7 @@ async function handleMe(
     return Response.json({ error: "Forbidden" }, { status: 403 });
   }
 
-  const token = request.headers
-    .get("authorization")
-    ?.match(/^Bearer\s+(\S+)$/i)?.[1];
+  const token = request.headers.get("authorization")?.match(/^Bearer\s+(\S+)$/i)?.[1];
   if (!token) {
     return Response.json({ error: "Unauthorized" }, { status: 401, headers });
   }
@@ -215,21 +219,18 @@ async function adminStatus(
   return membership ? 200 : 403;
 }
 
-/** Every signed-up user, oldest first, with the tenant ID their sync data is under. */
-async function listUsers(db: Database) {
+/** Identity and membership are separate: users do not own an implicit sync partition. */
+function listUsers(db: Database) {
   const rows = db
     .query<{ id: string; email: string; created_at: number }, []>(
       "SELECT id, email, created_at FROM users ORDER BY created_at",
     )
     .all();
-  return await Promise.all(
-    rows.map(async ({ id, email, created_at }) => ({
-      id,
-      email,
-      createdAt: new Date(created_at).toISOString(),
-      tenantId: await tenantIDFor(id),
-    })),
-  );
+  return rows.map(({ id, email, created_at }) => ({
+    id,
+    email,
+    createdAt: new Date(created_at).toISOString(),
+  }));
 }
 
 async function readJSON(request: Request): Promise<Record<string, unknown>> {
@@ -301,30 +302,38 @@ export function setMembership(db: Database, tenantID: string, userID: string, ro
 }
 
 export function removeMembership(db: Database, tenantID: string, userID: string) {
-  db.query("DELETE FROM memberships WHERE tenant_id = ? AND user_id = ?").run(tenantID, userID);
+  db.query("DELETE FROM memberships WHERE tenant_id = ? AND user_id = ?").run(
+    tenantID,
+    userID,
+  );
 }
 
 async function handleMeRoles(
   request: Request,
   db: Database,
   auth: ReturnType<typeof createClient>,
+  corsHeadersForOrigin: (origin: string | null) => Headers,
 ): Promise<Response> {
-  const token = request.headers
-    .get("authorization")
-    ?.match(/^Bearer\s+(\S+)$/i)?.[1];
+  const origin = request.headers.get("origin");
+  const headers = corsHeadersForOrigin(origin);
+  headers.set("Cache-Control", "no-store");
+  if (origin && !headers.has("Access-Control-Allow-Origin")) {
+    return Response.json({ error: "Forbidden" }, { status: 403, headers });
+  }
+  const token = request.headers.get("authorization")?.match(/^Bearer\s+(\S+)$/i)?.[1];
 
   if (!token) {
-    return Response.json({ error: "Unauthorized" }, { status: 401 });
+    return Response.json({ error: "Unauthorized" }, { status: 401, headers });
   }
 
   const verified = await auth.verify(subjects, token);
   if (verified.err) {
-    return Response.json({ error: "Unauthorized" }, { status: 401 });
+    return Response.json({ error: "Unauthorized" }, { status: 401, headers });
   }
 
   const userID = verified.subject.properties.userID;
   const roles = db
-    .query<{ id: string; role: string }, [string]>(
+    .query<{ tenant_id: string; name: string; role: string }, [string]>(
       `
             SELECT tenants.id as tenant_id, tenants.name, memberships.role
             FROM users 
@@ -334,7 +343,7 @@ async function handleMeRoles(
     )
     .all(userID);
 
-  return Response.json(roles, { status: 200 });
+  return Response.json(roles, { status: 200, headers });
 }
 
 /** Keep the existing token subject ID format until the planned UUID migration. */

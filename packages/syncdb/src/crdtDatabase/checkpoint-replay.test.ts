@@ -66,7 +66,9 @@ async function openFixture() {
 }
 
 let fixture: Awaited<ReturnType<typeof openFixture>>;
-beforeEach(async () => { fixture = await openFixture(); });
+beforeEach(async () => {
+  fixture = await openFixture();
+});
 afterEach(async () => {
   await fixture.db.close();
   await new Promise<void>((resolve, reject) => {
@@ -85,10 +87,12 @@ describe("checkpoint replay", () => {
   it("persists contenders and includes them in a local delete's observed context", async () => {
     const transaction = fixture.lifecycle.transaction([ROWS_STORE], "readwrite");
     await new RowStore().saveRow(transaction, {
-      table_name: "users", row_key: "u1",
+      table_name: "users",
+      row_key: "u1",
       fields: {
         name: {
-          value: "B", dot: { clientId: "b", version: 1 },
+          value: "B",
+          dot: { clientId: "b", version: 1 },
           contenders: [{ value: "A", dot: { clientId: "a", version: 1 } }],
         },
       },
@@ -101,12 +105,16 @@ describe("checkpoint replay", () => {
     const pending = (await requestState()).mutations;
     expect(pending).toHaveLength(1);
     expect(pending[0].operation).toMatchObject({
-      type: "removeRow", versionVector: { a: 1, b: 1 },
+      type: "removeRow",
+      versionVector: { a: 1, b: 1 },
     });
   });
   it("applies checkpoint and overlap write", async () => {
     const incoming = response();
-    await expect(fixture.db.sync(incoming)).resolves.toBeUndefined();
+    await expect(fixture.db.sync(incoming)).resolves.toEqual({
+      clientId: "reader",
+      lastMutationID: 0,
+    });
     expect(await fixture.db.table("users").get("u1")).toEqual({
       _key: "u1",
       name: "Alice",

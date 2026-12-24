@@ -8,6 +8,7 @@
   simulator_coverage_test
   auth_test
   event_hub_test)
+ ; tenant transport exercises the public HTTP boundary with distinct identity JWTs.
  (modules
   server_test
   config_test
@@ -31,6 +32,11 @@
   yojson
   jose
   ptime.clock))
+
+(test
+ (name tenant_server_test)
+ (modules tenant_server_test)
+ (libraries sync eio_main caqti caqti-eio.unix caqti-driver-sqlite3 piaf uri yojson jose digestif unix))
 
 (test
  (name lint_test)

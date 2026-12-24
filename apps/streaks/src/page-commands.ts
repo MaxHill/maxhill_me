@@ -1,3 +1,5 @@
+import { scopedPath } from "../../shared/tenant-data";
+
 export type PageCommand = {
   /** Stable within the page, such as "next-hole". */
   id: string;
@@ -51,6 +53,6 @@ export class PageCommands {
 
 /** Show another page, the way the app's own links do. */
 export function goTo(path: string): void {
-  window.history.pushState({}, "", path);
+  window.history.pushState({}, "", scopedPath(path));
   window.dispatchEvent(new PopStateEvent("popstate"));
 }

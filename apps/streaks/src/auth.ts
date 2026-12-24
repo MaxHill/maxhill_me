@@ -3,6 +3,7 @@
  * localStorage, so every tab of this origin shares one session.
  */
 import { createClient, type Challenge, type Tokens } from "@openauthjs/openauth/client";
+import { rememberReturnPath } from "../../shared/tenant-data";
 
 const AUTH_URL = import.meta.env.VITE_AUTH_URL || "http://localhost:3002";
 // The sync server lists this ID in AUTH_AUDIENCE.
@@ -39,8 +40,15 @@ function notify(authenticated: boolean): void {
   }
 }
 
+window.addEventListener("storage", (event) => {
+  if (event.key === TOKENS_KEY) {
+    notify(readTokens() !== null);
+  }
+});
+
 export const authClient = {
   async authorize(): Promise<void> {
+    rememberReturnPath();
     const result = await client.authorize(REDIRECT_URI, "code", { pkce: true });
     sessionStorage.setItem(CHALLENGE_KEY, JSON.stringify(result.challenge));
     window.location.href = result.url;

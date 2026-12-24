@@ -1,12 +1,11 @@
 /**
- * Persistent main menu behavior: keeps the theme button label in sync,
- * and wires up the theme switcher radio forms in the popover menus.
- * Also renders auth status (sign in / sign out) into menu placeholders.
+ * Installs theme/CRT settings and renders auth status in the shared app menu.
  *
  * Shares theme behavior with the site app.
  */
 
 import { authClient } from "../auth/auth-client";
+import "../../../../shared/app-menu";
 import { installThemeSwitchers } from "@maxhill/web-component-utils/theme-switcher";
 import { installCrt } from "@maxhill/web-component-utils/crt";
 import { installPageSounds } from "@maxhill/button-sounds/page";

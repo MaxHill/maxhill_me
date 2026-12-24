@@ -9,6 +9,7 @@ type context = {
   checkpoint_threshold_operations : int option;
   checkpoint_threshold_bytes : int option;
   is_admin : string -> bool;
+  membership : tenant_id:string -> authorization:string -> Auth.membership;
       (** Whether this Authorization header belongs to a member of the admin tenant. *)
 }
 
@@ -43,7 +44,7 @@ let sync_error_response error =
       ("code", `String (Sync_engine.sync_error_code error));
       ("message", `String message)]) }
 
-let current_sync_path = "/v3/sync"
+let current_sync_path = "/v4/sync"
 
 let legacy_sync_response =
   {
@@ -52,13 +53,13 @@ let legacy_sync_response =
       Yojson.Safe.to_string
         (`Assoc
           [ ("code", `String "SYNC_ENDPOINT_RETIRED");
-            ("message", `String "POST /sync is retired; use POST /v3/sync") ]);
+            ("message", `String "Sync endpoint retired; use tenant-scoped POST /v4/sync") ]);
   }
 
 let route ~meth ~target =
   match (meth, target) with
   | `GET, "/health" -> ({ status = `OK; body = "ok" }, `Text)
-  | `POST, "/sync" | `POST, "/v2/sync" -> (legacy_sync_response, `Json)
+  | `POST, "/sync" | `POST, "/v2/sync" | `POST, "/v3/sync" -> (legacy_sync_response, `Json)
   | _ -> ({ status = `Not_found; body = "not found" }, `Text)
 
 let cors_headers =
@@ -70,6 +71,38 @@ let cors_headers =
 
 let json_error_body message =
   Yojson.Safe.to_string (`Assoc [ ("error", `String message) ])
+
+let membership_error = function
+  | Auth.Allowed -> None
+  | Auth.Denied -> Some { status = `Forbidden; body =
+      {|{"code":"TENANT_ACCESS_DENIED","message":"Tenant access denied"}|} }
+  | Auth.Unavailable -> Some { status = `Service_unavailable; body =
+      {|{"code":"AUTH_UNAVAILABLE","message":"Authorization temporarily unavailable"}|} }
+
+let scope_hash tenant_id packet_hash =
+  Digestif.SHA256.(to_hex (digest_string (tenant_id ^ "|" ^ packet_hash)))
+
+(* The v4 HTTP envelope scopes the unchanged v3 CRDT packet codec. *)
+let decode_tenant_request body =
+  let open Yojson.Safe.Util in
+  try
+    let json = Yojson.Safe.from_string body in
+    let tenant_id = json |> member "tenantId" |> to_string in
+    if tenant_id = "" || String.length tenant_id > 200 ||
+       json |> member "wireVersion" <> `Int 4 then Error "tenant-scoped wireVersion 4 required"
+    else
+      let* request = Sync_engine.decode_sync_request body in
+      if json |> member "scopeHash" <> `String (scope_hash tenant_id request.request_hash)
+      then Error "tenant scope hash mismatch"
+      else Ok (tenant_id, request)
+  with Yojson.Json_error msg | Yojson.Safe.Util.Type_error (msg, _) -> Error msg
+
+let encode_tenant_response tenant_id (response : Sync_engine.sync_response) =
+  match Yojson.Safe.from_string (Sync_engine.encode_sync_response response) with
+  | `Assoc fields -> Yojson.Safe.to_string (`Assoc
+      (("wireVersion", `Int 4) :: ("tenantId", `String tenant_id) ::
+       ("scopeHash", `String (scope_hash tenant_id response.response_hash)) :: fields))
+  | _ -> assert false
 
 let respond_with_content_type reqd ~content_type ({ status; body } : response) =
   let headers =
@@ -125,14 +158,20 @@ let write_sse_frame body_writer frame =
 
 let handle_subscribe (context : context) reqd request uri db_name =
   let authorization = Httpun.Headers.get request.Httpun.Request.headers "authorization" in
-  match Auth.validate_bearer context.auth authorization with
+  let tenant_id = Option.value (Uri.get_query_param uri "tenantId") ~default:"" in
+  let bearer = Option.value authorization ~default:"" in
+  if tenant_id = "" then respond_json reqd { status = `Bad_request;
+      body = json_error_body "explicit tenantId required" }
+  else match Auth.validate_bearer context.auth authorization with
   | Error err ->
       let msg = Auth.error_to_string err in
       Log.err (fun m -> m "subscribe auth error: %s" msg);
       respond_json reqd
         { status = `Unauthorized; body = json_error_body msg }
   | Ok user -> (
-      match Db_name.validate db_name with
+      match membership_error (context.membership ~tenant_id ~authorization:bearer) with
+      | Some error -> respond_json reqd error
+      | None -> match Db_name.validate db_name with
       | Error msg ->
           respond_json reqd { status = `Bad_request; body = json_error_body msg }
       | Ok db_name -> (
@@ -145,7 +184,7 @@ let handle_subscribe (context : context) reqd request uri db_name =
                 }
           | Some client_id -> (
               match
-                Event_hub.subscribe context.event_hub ~tenant_id:user.id ~db_name
+                Event_hub.subscribe context.event_hub ~tenant_id ~db_name
                   ~client_id
               with
               | Error `At_capacity ->
@@ -164,6 +203,7 @@ let handle_subscribe (context : context) reqd request uri db_name =
                       (cors_headers
                       @ [
                           ("content-type", "text/event-stream; charset=utf-8");
+                          ("transfer-encoding", "chunked");
                           ("cache-control", "no-cache");
                           ("connection", "keep-alive");
                         ])
@@ -178,7 +218,9 @@ let handle_subscribe (context : context) reqd request uri db_name =
                     Httpun.Body.Writer.close body_writer
                   in
                   let rec loop () =
-                    match
+                    if Result.is_error (Auth.validate_bearer context.auth authorization) ||
+                       context.membership ~tenant_id ~authorization:bearer <> Auth.Allowed
+                    then close_stream () else match
                       Eio.Fiber.first
                         (fun () -> `Hub (Event_hub.await sub))
                         (fun () ->
@@ -228,7 +270,7 @@ let handle_admin_databases (context : context) reqd request =
       | Ok (Ok databases) ->
           let database (usage : Repository.database_usage) =
             `Assoc
-              [ ("userId", `String usage.tenant_id);
+              [ ("tenantId", `String usage.tenant_id);
                 ("dbName", `String usage.db_name);
                 ("clients", `Int usage.clients) ]
           in
@@ -254,12 +296,12 @@ let request_handler (context : context) _client_addr reqd =
   let path = Uri.path uri in
   Log.info (fun m -> m "%s %s" (Httpun.Method.to_string meth) target);
   match (meth, path) with
-  | `OPTIONS, path when path = "/sync" || path = "/v2/sync" || path = current_sync_path ->
+  | `OPTIONS, path when path = "/sync" || path = "/v2/sync" || path = "/v3/sync" || path = current_sync_path ->
       respond_text reqd { status = `No_content; body = "" }
   | `OPTIONS, path when Option.is_some (subscribe_db_name path) || path = admin_databases_path ->
       respond_text reqd { status = `No_content; body = "" }
   | `GET, path when path = admin_databases_path -> handle_admin_databases context reqd request
-  | `POST, "/sync" | `POST, "/v2/sync" -> respond_json reqd legacy_sync_response
+  | `POST, "/sync" | `POST, "/v2/sync" | `POST, "/v3/sync" -> respond_json reqd legacy_sync_response
   | `POST, path when path = current_sync_path -> (
       let authorization = Httpun.Headers.get request.headers "authorization" in
       match Auth.validate_bearer context.auth authorization with
@@ -267,12 +309,16 @@ let request_handler (context : context) _client_addr reqd =
           let msg = Auth.error_to_string err in
           Log.err (fun m -> m "auth error: %s" msg);
           respond_text reqd { status = `Unauthorized; body = msg }
-      | Ok user ->
+      | Ok _ ->
           read_request_body reqd (fun body ->
               let result =
-                let* sync_request =
-                  Sync_engine.decode_sync_request body
+                let* tenant_id, sync_request =
+                  decode_tenant_request body
                   |> Result.map_error (fun msg -> `Decode msg)
+                in
+                let* () = match membership_error (context.membership ~tenant_id
+                    ~authorization:(Option.value authorization ~default:"")) with
+                  | None -> Ok () | Some response -> Error (`Membership response)
                 in
                 let* response_or_error =
                   Caqti_eio.Pool.use
@@ -281,7 +327,7 @@ let request_handler (context : context) _client_addr reqd =
                         (Sync_engine.process_sync_request_with_connection
                            ?checkpoint_threshold_operations:context.checkpoint_threshold_operations
                            ?checkpoint_threshold_bytes:context.checkpoint_threshold_bytes
-                           conn ~tenant_id:user.id ~db_name:sync_request.db_name
+                           conn ~tenant_id ~db_name:sync_request.db_name
                            sync_request))
                     context.db_pool
                   |> Result.map_error (fun err -> `Db err)
@@ -289,9 +335,10 @@ let request_handler (context : context) _client_addr reqd =
                 let* response =
                   response_or_error |> Result.map_error (fun err -> `Sync err)
                 in
-                Ok (sync_request, response)
+                Ok (tenant_id, sync_request, response)
               in
               match result with
+              | Error (`Membership response) -> respond_json reqd response
               | Error (`Decode msg) ->
                   Log.err (fun m -> m "sync decode error: %s" msg);
                   respond_json reqd { status = `Bad_request;
@@ -308,16 +355,16 @@ let request_handler (context : context) _client_addr reqd =
                   let msg = Sync_engine.sync_error_to_string err in
                   Log.err (fun m -> m "sync process error: %s" msg);
                   respond_json reqd (sync_error_response err)
-              | Ok (sync_request, response) ->
+              | Ok (tenant_id, sync_request, response) ->
                   if sync_request.mutations <> [] then
-                    Event_hub.publish context.event_hub ~tenant_id:user.id
+                    Event_hub.publish context.event_hub ~tenant_id
                       ~db_name:sync_request.db_name
                       ~exclude_client_id:sync_request.client_id
                       Event_hub.Upstream_change;
                   respond_json reqd
                     {
                       status = `OK;
-                      body = Sync_engine.encode_sync_response response;
+                      body = encode_tenant_response tenant_id response;
                     }))
   | `GET, path -> (
       match subscribe_db_name path with

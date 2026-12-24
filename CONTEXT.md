@@ -63,18 +63,21 @@ in `vps/sudoers.deploy` (hand-written), installed by bootstrap.
 
 ### Sync
 
-**Tenant**: Partition of one user's data for one named database.
-Identified by `userId` + `dbName`. The server op log and live
-subscriptions are both scoped to a tenant.
-_Avoid_: account, database (alone), user (alone).
+**Tenant**: Auth workspace identified by a tenant UUID. Members share read,
+write, and database-creation access. Signup-created tenants use the same rules.
+The signed-in person remains an independent identity.
 
-**Upstream change**: A wake-up that a tenant's server op log has
+**Database scope**: `tenantId` + `dbName`. The server operation log and live
+subscriptions use this partition. Authenticated local caches additionally use
+`userId`, isolating different accounts on the same browser.
+
+**Upstream change**: A wake-up that a database scope's server op log has
 advanced. It does not carry operations. The client still pulls ops
 with sync.
 _Avoid_: push notification, sync event, live update (ambiguous).
 
 **Client id**: Stable id of one local replica (one browser profile,
-device, or simulator instance). Distinct replicas of the same tenant
+device, or simulator instance). Distinct replicas of the same database scope
 must not share a client id.
 _Avoid_: device id, session id, user id.
 

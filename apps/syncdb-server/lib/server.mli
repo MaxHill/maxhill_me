@@ -10,6 +10,7 @@ type context = {
   checkpoint_threshold_operations : int option;
   checkpoint_threshold_bytes : int option;
   is_admin : string -> bool;
+  membership : tenant_id:string -> authorization:string -> Auth.membership;
       (** Whether this Authorization header belongs to a member of the admin tenant. *)
 }
 

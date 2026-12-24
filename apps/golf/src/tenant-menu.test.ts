@@ -1,0 +1,91 @@
+import { expect, fixture, html, nextFrame } from "@open-wc/testing";
+import "@maxhill/components/register-all";
+import { TenantControls } from "../../shared/tenant-ui";
+import { TenantData, type AppAuth } from "../../shared/tenant-data";
+
+const originalFetch = globalThis.fetch;
+const originalPath = location.pathname + location.search + location.hash;
+const first = "10000000-0000-4000-8000-000000000001";
+const second = "20000000-0000-4000-8000-000000000002";
+afterEach(() => {
+  globalThis.fetch = originalFetch;
+  history.replaceState({}, "", originalPath);
+});
+
+async function menuFixture(
+  tenants: { tenant_id: string; name: string; role: string }[],
+  path = "/",
+) {
+  history.replaceState({}, "", path);
+  globalThis.fetch = (async () => Response.json(tenants)) as typeof fetch;
+  const auth: AppAuth = {
+    getStoredUserID: () => "reviewer",
+    getToken: async () => "local-fixture",
+    onAuthChange: () => () => {},
+  };
+  const unopened = async (): Promise<never> => {
+    throw new Error("Navigation must not open data");
+  };
+  const data = new TenantData({
+    auth,
+    dbName: "work",
+    eligible: [],
+    guest: unopened,
+    build: unopened,
+  });
+  const root = await fixture<HTMLElement>(
+    html`<div><m-app-menu id="app-menu"></m-app-menu></div>`,
+  );
+  const prepared = await new TenantControls({ auth, data, issuer: location.origin }).prepare(
+    path,
+  );
+  root.append(prepared.controls);
+  return { root, controls: prepared.controls };
+}
+
+it("switches workspaces on Enter and returns focus to Menu", async () => {
+  const { root, controls } = await menuFixture([
+    { tenant_id: first, name: "Club", role: "owner" },
+    { tenant_id: second, name: "Club", role: "member" },
+  ]);
+  controls.querySelector<HTMLButtonElement>("button")!.click();
+  await nextFrame();
+  const list = root.querySelector<HTMLElement>('m-listbox[aria-label="Workspace"]')!;
+  expect(document.activeElement).to.equal(list);
+  expect(list.textContent).to.contain(first).and.to.contain(second);
+  list.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+  expect(location.pathname).to.equal("/");
+  list.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  expect(location.pathname).to.equal(`/t/${first}`);
+  expect(root.querySelector("m-popover-menu")!.matches(":popover-open")).to.equal(false);
+  expect(document.activeElement).to.equal(root.querySelector("[data-menu-trigger]"));
+});
+
+it("keeps selected and keyboard-focused workspaces visible in a constrained menu", async () => {
+  const tenants = Array.from({ length: 25 }, (_, index) => ({
+    tenant_id: `30000000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`,
+    name: `Workspace ${index + 1}`,
+    role: "member",
+  }));
+  const { root } = await menuFixture(tenants, `/t/${tenants[24]!.tenant_id}`);
+  const panel = root.querySelector<HTMLElement>("m-popover-menu")!;
+  panel.style.maxHeight = "180px";
+  root.querySelector<HTMLButtonElement>("[data-menu-trigger]")!.click();
+  root.querySelector<HTMLButtonElement>("[data-workspace-trigger]")!.click();
+  await nextFrame();
+  const list = root.querySelector<HTMLElement>('m-listbox[aria-label="Workspace"]')!;
+  const last = list.querySelector<HTMLElement>("m-option:last-child")!;
+  expect(last.getBoundingClientRect().bottom).to.be.at.most(
+    panel.getBoundingClientRect().bottom,
+  );
+  list.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true }));
+  await nextFrame();
+  const local = list.querySelector<HTMLElement>("m-option")!;
+  expect(local.getBoundingClientRect().top).to.be.at.least(panel.getBoundingClientRect().top);
+  list.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true }));
+  await nextFrame();
+  expect(last.getBoundingClientRect().bottom).to.be.at.most(
+    panel.getBoundingClientRect().bottom,
+  );
+  expect(location.pathname).to.equal(`/t/${tenants[24]!.tenant_id}`);
+});

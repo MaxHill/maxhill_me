@@ -1,0 +1,164 @@
+m-app-menu {
+  display: inline-flex;
+  align-items: center;
+  min-inline-size: 0;
+
+  .app-menu-trigger {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--size-2);
+    padding: var(--size-1) var(--size-2);
+    min-block-size: var(--size-7);
+    font: var(--p2);
+    font-family: var(--ff-display);
+    color: var(--color-text);
+    background: none;
+    border: none;
+    cursor: pointer;
+  }
+
+  m-popover-menu {
+    inline-size: min(calc(var(--size-content-1) + var(--size-8)), calc(100vw - var(--size-4)));
+    min-inline-size: 0;
+    max-inline-size: calc(100vw - var(--size-4));
+    max-block-size: calc(100dvh - var(--menu-height) - var(--size-4));
+  }
+
+  .menu-section {
+    display: flex;
+    flex-direction: column;
+    gap: var(--size-2);
+    min-inline-size: 0;
+    &:not(:last-child) {
+      padding-block-end: var(--size-2);
+      border-block-end: var(--border);
+    }
+  }
+
+  .menu-title {
+    margin: 0;
+    font: var(--p2);
+    font-family: var(--ff-display);
+    color: var(--color-text-weak);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+  }
+
+  .workspace-picker,
+  .menu-action,
+  .menu-nav a {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    inline-size: 100%;
+    padding: var(--size-2);
+    min-block-size: var(--size-7);
+    font: var(--p2);
+    text-align: start;
+    text-decoration: none;
+    color: var(--color-text);
+    background: none;
+    border: none;
+    cursor: pointer;
+  }
+
+  .workspace-picker {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--size-2);
+    overflow-wrap: anywhere;
+    border: var(--border);
+  }
+  .menu-action[data-destructive] {
+    color: var(--color-destructive-fill-loud);
+  }
+  .workspace-options m-listbox::part(input-wrapper) {
+    padding: 0;
+    border: none;
+    background: none;
+  }
+  .workspace-options m-option {
+    display: grid;
+    gap: var(--size-1);
+    padding: var(--size-2);
+    font: var(--p2);
+    overflow-wrap: anywhere;
+    & + m-option {
+      border-block-start: var(--border);
+    }
+    small {
+      color: var(--color-text-weak);
+      font: var(--p2);
+    }
+  }
+
+  .tenant-transfer {
+    display: grid;
+    gap: var(--size-2);
+    padding: var(--size-2);
+    font: var(--p2);
+    label {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      gap: var(--size-2);
+    }
+    select {
+      min-inline-size: 0;
+      inline-size: 100%;
+    }
+    p {
+      margin: 0;
+      color: var(--color-text-weak);
+    }
+  }
+
+  .tenant-menu-status:empty {
+    display: none;
+  }
+  .tenant-menu-status {
+    margin: 0;
+    font: var(--p2);
+    overflow-wrap: anywhere;
+  }
+  .auth-account {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--size-2);
+  }
+  .auth-email {
+    font: var(--p2);
+    color: var(--color-text-weak);
+    overflow-wrap: anywhere;
+  }
+  .menu-nav {
+    display: grid;
+  }
+
+  :is(button, a, select):focus-visible {
+    outline: var(--outline);
+    outline-offset: 2px;
+  }
+  @media (hover: hover) {
+    :is(.app-menu-trigger, .workspace-picker, .menu-action, .menu-nav a):hover {
+      background: var(--color-primary-fill-softer);
+    }
+  }
+
+  [hidden] {
+    display: none;
+  }
+}
+
+.tenant-notice:not([hidden]) {
+  display: grid;
+  gap: var(--size-3);
+  margin: var(--body-margin);
+  padding-block: var(--size-3);
+  p {
+    margin: 0;
+  }
+  button {
+    justify-self: start;
+  }
+}

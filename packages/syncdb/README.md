@@ -367,7 +367,7 @@ push local ops and pull remote ops.
 ```ts
 const db = await newDatabase("golf")
   .addTable("clubs", { byName: ["name"] })
-  .withSyncRemote("https://sync.example.com/v3/sync")
+  .withSyncRemote("https://sync.example.com/v4/sync", { tenantId: selectedTenantId })
   .withSyncHeaders(async () => {
     const token = await getAccessToken();
     if (!token) {
@@ -383,8 +383,16 @@ const db = await newDatabase("golf")
   .build()
   .open();
 
-await db.sync();
+const acknowledgement = await db.sync(); // { clientId, lastMutationID }
 ```
+
+Sync configuration requires an explicit tenant. The app selects it; SyncDB never
+fetches memberships or defaults to a personal tenant. Local-only databases remain
+usable without remote configuration, but calling `sync()` on one throws before
+network access. HTTP transport v4 wraps the existing v3 CRDT packet with
+`wireVersion: 4`, `tenantId`, and a `scopeHash` binding the tenant and packet hash.
+The server rejects retired `/sync`, `/v2/sync`, and `/v3/sync` clients explicitly.
+Identity JWTs are unchanged; authorization uses online tenant membership checks.
 
 Typical app pattern:
 
@@ -394,6 +402,50 @@ Typical app pattern:
 3. UI handlers with `source: "remote"` refresh lists after pull.
 
 Auth headers are optional. Without them the server rejects protected routes.
+
+### Consistent snapshots, atomic writes, and local metadata
+
+`snapshot(tableNames)` returns decoded, materialized objects from one readonly
+transaction. It omits deleted rows and CRDT metadata and does not load `include`
+relations. Capture finishes before destination writes begin; the app selects
+eligible tables and preserves stored relationship IDs.
+
+```ts
+const captured = await source.snapshot(["notes"]);
+const through = await destination.write(async (tx) => {
+  const previous = await tx.local.get<{ through: MutationReceipt | null }>(transferId);
+  if (previous) return previous.through;
+  let through: MutationReceipt | null = null;
+  for (const note of captured.notes) {
+    through = await tx.table("notes").set(note._key, note);
+  }
+  await tx.local.set(transferId, { through });
+  return through;
+});
+const ack = await destination.sync();
+const uploaded = through === null ||
+  (ack.clientId === through.clientId && ack.lastMutationID >= through.mutationID);
+// Keep source intact until upload confirmation. This example never deletes it.
+```
+
+Import `MutationReceipt` as a type from this package. The app persists a stable
+transfer ID and the selected snapshot/destination for retries. `tx.local` is a
+generic local-only key/value namespace inside `clientState`, not a replicated
+table. Its reads/writes share the transaction with object changes, operation
+log, clock and mutation IDs; keys cannot collide with engine state. Markers do
+not appear in snapshots or uploads. There is no guest, claim, import, or logout
+policy in the library.
+
+The callback must await only `tx.table(...).get/set/delete` and `tx.local`
+operations: no fetches, prompts, timers, hashing, or other database reads.
+IndexedDB can auto-commit across unrelated asynchronous work; the API does not
+provide a transaction keepalive or cross-database atomicity. Calls on the facade
+are serialized, notifications publish after commit, and aborted transactions
+roll back every staged mutation and local metadata write. Resolving `write()`
+means durable local enqueueing, not server acknowledgement. Same-database
+marker checks serialize competing tabs; independent device replicas are not a
+distributed lock. See [the tenant cutover runbook](../../docs/runbooks/tenant-sync-cutover.md)
+for the distinct one-off existing-data migration.
 
 Protocol notes:
 
@@ -453,7 +505,7 @@ sequenceDiagram
     Client->>Outbox: Store change payload atomically
     Note over Client,Outbox: Failed transaction means no write and no ID consumed
 
-    Client->>Server: POST /v3/sync: pending IDs and pull cursor
+    Client->>Server: POST /v4/sync: tenant, pending IDs and pull cursor
     Server->>Server: Check order and apply new mutations
     Server->>Server: Commit effects and mutation watermark atomically
     Server-->>Client: lastMutationID and pulled changes
@@ -515,7 +567,7 @@ async function main() {
       byUpdatedAt: ["updatedAt"],
       byTitle: ["title"],
     })
-    .withSyncRemote("https://sync.example.com/v3/sync")
+    .withSyncRemote("https://sync.example.com/v4/sync", { tenantId: selectedTenantId })
     .withSyncHeaders(async () => ({
       Authorization: `Bearer ${await getAccessToken()}`,
     }))

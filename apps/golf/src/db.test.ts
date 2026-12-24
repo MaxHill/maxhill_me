@@ -2,129 +2,33 @@ import { expect } from "@open-wc/testing";
 import { get_DB } from "./db";
 import { authClient } from "./features/auth/auth-client";
 
-// Suite registration keeps related cases together.
-// oxlint-disable-next-line max-lines-per-function
-describe("get_DB ownership bootstrap integration", () => {
-  afterEach(async () => {
-    await resetDBSingletonForTests();
-    await deleteDatabase("golf-v3");
-  });
-
-  it("preserves guest rows and claims ownership on first authenticated startup", async () => {
-    mockCurrentUser(null);
-
-    const db = await get_DB();
-    await db.table("shot_types").set("seed", { name: "Putt" });
-
-    const guestOwner = await db.table("user_settings").get("db_owner_user_id");
-    expect(guestOwner).to.equal(undefined);
-
-    await resetDBSingletonForTests();
-    mockCurrentUser("user-a");
-
-    const claimedDB = await get_DB();
-    const owner = await claimedDB
-      .table("user_settings")
-      .get("db_owner_user_id");
-    const claimedShotType = await claimedDB.table("shot_types").get("seed");
-
-    expect(owner?.value).to.equal("user-a");
-    expect(claimedShotType?.name).to.equal("Putt");
-
-    await resetDBSingletonForTests();
-    mockCurrentUser("user-a");
-
-    const sameUserDB = await get_DB();
-    const shotType = await sameUserDB.table("shot_types").get("seed");
-    expect(shotType?.name).to.equal("Putt");
-  });
-
-  it("keeps data stable across repeated startup for the same authenticated user", async () => {
-    mockCurrentUser("user-a");
-    const db = await get_DB();
-    await db.table("shot_types").set("seed", { name: "Putt" });
-    const owner = await db.table("user_settings").get("db_owner_user_id");
-    expect(owner?.value).to.equal("user-a");
-
-    await resetDBSingletonForTests();
-    mockCurrentUser("user-a");
-
-    const sameUserDB = await get_DB();
-    const shotType = await sameUserDB.table("shot_types").get("seed");
-    expect(shotType?.name).to.equal("Putt");
-  });
-
-  it("wipes local app database when authenticated owner changes", async () => {
-    mockCurrentUser("user-a");
-
-    const db = await get_DB();
-    await db.table("shot_types").set("seed", { name: "Putt" });
-    await resetDBSingletonForTests();
-
-    mockCurrentUser("user-b");
-
-    const switchedDB = await get_DB();
-    const shotType = await switchedDB.table("shot_types").get("seed");
-    const owner = await switchedDB
-      .table("user_settings")
-      .get("db_owner_user_id");
-
-    expect(shotType).to.equal(undefined);
-    expect(owner?.value).to.equal("user-b");
-  });
-
-  it("does not overwrite authenticated ownership when identity is guest", async () => {
-    mockCurrentUser("user-a");
-    const db = await get_DB();
-    await resetDBSingletonForTests();
-
-    mockCurrentUser(null);
-    const guestDB = await get_DB();
-
-    const owner = await guestDB.table("user_settings").get("db_owner_user_id");
-    expect(owner?.value).to.equal("user-a");
-
-    await db.close();
-    await guestDB.close();
+describe("Golf local-work acquisition", () => {
+  it("keeps local work anonymous through login and account changes", async () => {
+    const storedIdentity = authClient.getStoredUserID.bind(authClient);
+    const storedToken = authClient.getToken.bind(authClient);
+    let identity: string | null = null;
+    authClient.getStoredUserID = async () => identity;
+    authClient.getToken = async () => null;
+    const guest = await get_DB();
+    const key = crypto.randomUUID();
+    try {
+      await guest.table("shot_types").set(key, { name: "Local putt" });
+      await authClient.logout();
+      identity = "user-a";
+      const afterSignIn = await get_DB();
+      expect(await afterSignIn.table("user_settings").get("db_owner_user_id")).to.equal(
+        undefined,
+      );
+      expect((await afterSignIn.table("shot_types").get(key))?.name).to.equal("Local putt");
+      await authClient.logout();
+      identity = "user-b";
+      expect((await (await get_DB()).table("shot_types").get(key))?.name).to.equal(
+        "Local putt",
+      );
+    } finally {
+      authClient.getStoredUserID = storedIdentity;
+      authClient.getToken = storedToken;
+      await guest.close();
+    }
   });
 });
-
-function mockCurrentUser(userID: string | null): void {
-  (
-    authClient as unknown as { getStoredUserID: () => Promise<string | null> }
-  ).getStoredUserID = async () => userID;
-  (
-    authClient as unknown as { getToken: () => Promise<string | null> }
-  ).getToken = async () => null;
-}
-
-async function resetDBSingletonForTests(): Promise<void> {
-  const db = window.__appDB;
-  if (db) {
-    await db.close();
-  }
-
-  if (window.__appDBSyncStops) {
-    for (const handle of window.__appDBSyncStops) {
-      handle.stop();
-    }
-  }
-  if (window.__appDBSyncReset) {
-    window.__appDBSyncReset();
-  }
-
-  delete window.__appDB;
-  delete window.__appDBPromise;
-  delete window.__appDBSyncStops;
-  delete window.__appDBSyncReset;
-}
-
-async function deleteDatabase(name: string): Promise<void> {
-  await new Promise<void>((resolve, reject) => {
-    const request = indexedDB.deleteDatabase(name);
-    request.onsuccess = () => resolve();
-    request.onerror = () =>
-      reject(request.error ?? new Error(`Failed deleting ${name}`));
-    request.onblocked = () => reject(new Error(`Delete blocked for ${name}`));
-  });
-}
