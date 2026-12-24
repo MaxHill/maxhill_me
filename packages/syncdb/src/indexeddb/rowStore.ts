@@ -30,6 +30,33 @@ export class RowStore {
     return result ?? { [TABLE_NAME]: tableName, [ROW_KEY]: rowKey, fields: {} };
   }
 
+  /**
+   * The stored rows of `table` with these keys, in order, `undefined` where
+   * none is stored. All reads go out at once in `tx`.
+   */
+  getRows(tx: IDBTransaction, table: string, keys: ValidKey[]): Promise<(ORMapRow | undefined)[]> {
+    const store = tx.objectStore(ROWS_STORE);
+    return Promise.all(keys.map((key) => promisifyIDBRequest(store.get([table, key]))));
+  }
+
+  /**
+   * For each value, the rows of `table` whose index `indexName` holds exactly
+   * that value. All reads go out at once in `tx`.
+   */
+  getRowsByIndex(
+    tx: IDBTransaction,
+    table: string,
+    indexName: string,
+    values: IDBValidKey[],
+  ): Promise<ORMapRow[][]> {
+    const index = tx.objectStore(ROWS_STORE).index(createIndexName(table, indexName));
+    return Promise.all(
+      values.map((value) =>
+        promisifyIDBRequest(index.getAll(queryToIDBRange(table, { type: "exact", value }))),
+      ),
+    );
+  }
+
   // Preserve the existing positional public API for callers.
   // eslint-disable-next-line max-params
   query(

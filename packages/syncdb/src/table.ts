@@ -14,7 +14,7 @@ import {
 } from "./indexeddb/lifecycle.ts";
 import { RowStore } from "./indexeddb/rowStore.ts";
 import { OperationLog } from "./indexeddb/operationLog.ts";
-import { exact, Index, QueryCondition } from "./indexes.ts";
+import { Index, QueryCondition } from "./indexes.ts";
 import { asc, Direction, resolveQueryArgs } from "./direction.ts";
 import { PersistedLogicalClock } from "./persistedLogicalClock.ts";
 import { ClientState } from "./indexeddb/clientState.ts";
@@ -207,30 +207,47 @@ export class Table<
         decoded.push(result);
       }
     }
-    // Relations load in their own transactions. Awaiting those mid-scan
-    // would let the scan's transaction commit, so they wait for the scan.
-    for (const row of decoded) {
-      yield (await this.withRelations(row)) as WithRelations<TRow, TRelations, TInclude>;
+    // Relations load in their own transaction. Awaiting it mid-scan would
+    // let the scan's transaction commit, so it waits for the scan.
+    if (decoded.length > 0) {
+      yield* (await this.withRelations(decoded)) as WithRelations<TRow, TRelations, TInclude>[];
     }
   }
 
-  private async withRelations(row: AnyRow): Promise<AnyRow> {
-    const result: AnyRow = { ...row };
-    for (const name of this.included) {
-      const relation = this.dependencies.model.relations.get(name)!;
-      const related = this.dependencies.tableFor(relation.table);
-      if (relation.many) {
-        const rows = [];
-        for await (const child of related.index(relation.index).query(exact(row._key))) {
-          rows.push(child);
+  /**
+   * Copies of `rows` with the included relations embedded. Every relation of
+   * every row loads in one transaction whose reads all go out at once.
+   */
+  private async withRelations(rows: AnyRow[]): Promise<AnyRow[]> {
+    const { lifecycle, rowStore, model, tableFor } = this.dependencies;
+    const tx = lifecycle.transaction([ROWS_STORE], "readonly");
+    const results = rows.map((row) => ({ ...row }));
+    await Promise.all(
+      this.included.map(async (name) => {
+        const relation = model.relations.get(name)!;
+        const relatedModel = tableFor(relation.table).dependencies.model;
+        if (relation.many) {
+          const keys = rows.map((row) => row._key);
+          const children = await rowStore.getRowsByIndex(tx, relation.table, relation.index, keys);
+          results.forEach((result, i) => {
+            const decoded = children[i]!.map((child) => decodeStoredRow(child, relatedModel));
+            result[name] = decoded.filter((child) => child !== undefined);
+          });
+        } else {
+          // Many rows often point at the same parent; read each parent once.
+          const fields = rows.map((row) => row[relation.field]);
+          const keys = [...new Set(fields.filter((key) => typeof key === "string"))];
+          const parents = await rowStore.getRows(tx, relation.table, keys);
+          const byKey = new Map(
+            keys.map((key, i) => [key, parents[i] && decodeStoredRow(parents[i], relatedModel)]),
+          );
+          for (const result of results) {
+            result[name] = byKey.get(result[relation.field]);
+          }
         }
-        result[name] = rows;
-      } else {
-        const key = row[relation.field];
-        result[name] = typeof key === "string" ? await related.get(key) : undefined;
-      }
-    }
-    return result;
+      }),
+    );
+    return results;
   }
 
   /** Apply one local operation to its row and log it as a pending mutation, atomically. */
