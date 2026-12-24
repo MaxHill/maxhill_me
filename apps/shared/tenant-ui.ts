@@ -1,3 +1,4 @@
+import { AppMenu } from "./app-menu";
 import {
   contentPath,
   listTenants,
@@ -7,13 +8,20 @@ import {
   type TenantData,
 } from "./tenant-data";
 
-/** Ordinary app UI, outside SyncDB. Login and choosing a workspace never transfer data. */
+/** App-owned workspace selection and local-work actions inside the shared menu. */
 export class TenantControls {
+  private version = 0;
+
   constructor(
     private readonly options: { auth: AppAuth; issuer: string; data: TenantData<any> },
   ) {}
 
+  private get menu(): AppMenu {
+    return document.querySelector<AppMenu>(AppMenu.tagName)!;
+  }
+
   private navigate(path: string, replace = false): void {
+    this.menu.close();
     history[replace ? "replaceState" : "pushState"]({}, "", path);
     dispatchEvent(new PopStateEvent("popstate"));
   }
@@ -21,66 +29,113 @@ export class TenantControls {
   private button(label: string, action: () => void): HTMLButtonElement {
     const node = document.createElement("button");
     node.type = "button";
-    node.className = "button";
-    node.dataset.variant = "secondary";
+    node.className = "menu-action";
     node.textContent = label;
     node.addEventListener("click", action);
     return node;
   }
 
-  private panel(): HTMLElement {
-    const node = document.createElement("section");
-    node.className = "stack";
-    node.dataset.gap = "4";
-    node.style.padding = "var(--body-margin)";
-    return node;
+  private openWorkspace(): void {
+    this.menu.open();
+    const button = this.menu.querySelector<HTMLButtonElement>("[data-workspace-trigger]")!;
+    if (button.getAttribute("aria-expanded") !== "true") {
+      button.click();
+    }
   }
 
-  private renderChoices(node: HTMLElement, tenants: Tenant[]): void {
-    const title = document.createElement("h1");
-    title.textContent = "Choose a tenant";
-    node.append(title);
-    if (!tenants.length) {
-      node.append(
-        document.createTextNode("No tenant access. Ask an administrator to add you."),
-      );
+  private workspacePicker(tenants: Tenant[], tenantId?: string): HTMLElement[] {
+    const current = tenantId ?? "local";
+    const name = tenants.find((t) => t.id === tenantId)?.name ?? tenantId ?? "Local work";
+    const choices = document.createElement("div");
+    choices.id = `${this.menu.id}-workspaces`;
+    choices.className = "workspace-options";
+    choices.hidden = true;
+    choices.innerHTML = '<m-listbox mode="single-focus" aria-label="Workspace"></m-listbox>';
+    const list = choices.querySelector<HTMLElement>("m-listbox")!;
+    const entries = [
+      { id: "local", name: "Local work", detail: "Only on this device" },
+      ...tenants.map((t) => ({
+        ...t,
+        detail: tenants.filter((other) => other.name === t.name).length > 1 ? t.id : "",
+      })),
+    ];
+    for (const entry of entries) {
+      const option = document.createElement("m-option");
+      option.setAttribute("value", entry.id);
+      option.toggleAttribute("selected", entry.id === current);
+      option.append(document.createTextNode(entry.name));
+      if (entry.detail) {
+        const detail = document.createElement("small");
+        detail.textContent = entry.detail;
+        option.append(detail);
+      }
+      list.append(option);
     }
-    for (const tenant of tenants) {
-      node.append(
-        this.button(`${tenant.name} (${tenant.id})`, () =>
-          this.navigate(`/t/${encodeURIComponent(tenant.id)}`),
-        ),
-      );
-    }
+    list.addEventListener("m-listbox-focus-change", (event) => {
+      const option = (event as CustomEvent<{ option: HTMLElement | null }>).detail.option;
+      option?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    });
+    const button = this.button(name, () => {
+      choices.hidden = !choices.hidden;
+      button.setAttribute("aria-expanded", String(!choices.hidden));
+      if (!choices.hidden) {
+        list.focus();
+        const selected = list.querySelector<HTMLElement>("m-option[selected]");
+        if (selected) {
+          (list as HTMLElement & { setFocus(option: HTMLElement): void }).setFocus(selected);
+        }
+      }
+    });
+    button.className = "workspace-picker";
+    button.dataset.workspaceTrigger = "";
+    button.setAttribute("aria-label", `Switch workspace, current workspace ${name}`);
+    button.setAttribute("aria-expanded", "false");
+    button.setAttribute("aria-controls", choices.id);
+    button.insertAdjacentHTML("beforeend", '<span aria-hidden="true">▾</span>');
+    list.addEventListener("m-listbox-select", (event) => {
+      const value = (event as CustomEvent<{ option: { value: string } }>).detail.option.value;
+      this.navigate(value === "local" ? "/local" : `/t/${encodeURIComponent(value)}`);
+    });
+    choices.addEventListener(
+      "keydown",
+      (event) => {
+        if (event.key !== "Escape") {
+          return;
+        }
+        event.preventDefault();
+        event.stopPropagation();
+        choices.hidden = true;
+        button.setAttribute("aria-expanded", "false");
+        button.focus();
+      },
+      true,
+    );
+    return [button, choices];
   }
 
   private transferForm(tenants: Tenant[], status: HTMLElement): HTMLFormElement {
     const form = document.createElement("form");
-    form.className = "stack";
-    form.dataset.gap = "2";
+    form.className = "tenant-transfer";
     const label = document.createElement("label");
-    label.textContent = "Add local work to tenant";
-    label.style.display = "grid";
-    label.style.gap = "var(--size-2)";
-    label.style.gridTemplateColumns = "minmax(0, 1fr)";
+    label.textContent = "Destination workspace";
     const select = document.createElement("select");
     select.name = "tenantId";
     select.required = true;
-    select.style.maxInlineSize = "100%";
-    select.style.inlineSize = "100%";
-    select.style.minInlineSize = "0";
     for (const tenant of tenants) {
       const option = document.createElement("option");
       option.value = tenant.id;
-      option.textContent = `${tenant.name} (${tenant.id})`;
+      option.textContent = tenant.name;
+      if (tenants.filter((t) => t.name === tenant.name).length > 1) {
+        option.textContent += ` (${tenant.id})`;
+      }
       select.append(option);
     }
     select.value = tenantInPath() ?? tenants[0]!.id;
     label.append(select);
     const submit = document.createElement("button");
+    submit.textContent = "Add local work";
     submit.type = "submit";
     submit.className = "button";
-    submit.textContent = "Add local work";
     const hint = document.createElement("p");
     hint.textContent =
       "Copies saved objects; source remains separate. Later local edits are not included.";
@@ -104,65 +159,84 @@ export class TenantControls {
     return form;
   }
 
-  private async tools(tenants: Tenant[]): Promise<HTMLElement> {
-    const node = this.panel();
-    node.setAttribute("aria-label", "Workspace and local work");
-    const text = document.createElement("p"),
-      tenant = tenantInPath();
-    text.textContent = tenant
-      ? `Tenant: ${tenants.find((t) => t.id === tenant)?.name ?? tenant}`
-      : "Local work · only on this device";
-    const details = document.createElement("details"),
-      summary = document.createElement("summary");
-    summary.textContent = "Workspace and local work";
-    const actions = document.createElement("div");
-    actions.className = "stack";
-    actions.dataset.gap = "3";
-    actions.append(
-      this.button("Choose tenant", () => this.navigate("/")),
-      this.button("Open local work", () => this.navigate("/local")),
-    );
+  private updateMenu(tenants: Tenant[], signedIn: boolean, tenantId?: string): HTMLElement {
+    const controls = document.createElement("section");
+    controls.className = "tenant-notice";
+    const notice = document.createElement("p");
+    notice.setAttribute("role", "status");
+    controls.append(notice);
+    const title = document.createElement("h3");
+    title.className = "menu-title";
+    title.textContent = "Workspace";
+    this.menu
+      .querySelector("[data-workspace]")!
+      .replaceChildren(title, ...this.workspacePicker(tenants, tenantId));
     const status = document.createElement("p");
+    status.className = "tenant-menu-status";
     status.setAttribute("role", "status");
-    status.textContent = this.options.data.status;
     this.options.data.onStatus = (message) => {
-      status.textContent = message;
+      status.textContent = notice.textContent = message;
+      controls.hidden = !message && controls.childElementCount === 1;
     };
-    if ((await this.options.auth.getStoredUserID()) && tenants.length) {
-      actions.append(this.transferForm(tenants, status));
+    this.options.data.onStatus(this.options.data.status);
+    const local = this.menu.querySelector<HTMLElement>("[data-local-work]")!;
+    local.replaceChildren();
+    const localTitle = document.createElement("h3");
+    localTitle.className = "menu-title";
+    localTitle.textContent = "Local work";
+    local.append(localTitle);
+    if (signedIn && tenants.length) {
+      const form = this.transferForm(tenants, status);
+      form.hidden = true;
+      form.id = `${this.menu.id}-transfer`;
+      const add = this.button("Add local work…", () => {
+        form.hidden = !form.hidden;
+        add.setAttribute("aria-expanded", String(!form.hidden));
+        if (!form.hidden) {
+          form.querySelector("select")!.focus();
+        }
+      });
+      add.setAttribute("aria-expanded", "false");
+      add.setAttribute("aria-controls", form.id);
+      local.append(add, form);
     }
-    if (!tenant) {
-      actions.append(
-        this.button("Discard local work", () => {
-          if (
-            !confirm(
-              "Discard saved local work on this device? Never-uploaded work cannot be recovered.",
-            )
-          ) {
-            return;
-          }
-          void this.options.data
-            .discardLocalWork()
-            .then(() => {
-              status.textContent = "Local work discarded on this device.";
-            })
-            .catch((error) => {
-              status.textContent = String(error);
-            });
-        }),
-      );
+    if (!tenantId) {
+      local.append(this.discardButton(status));
     }
-    details.append(summary, actions);
-    node.append(text, details, status);
-    return node;
+    local.append(status);
+    local.hidden = local.childElementCount === 2 && !status.textContent;
+    return controls;
+  }
+
+  private discardButton(status: HTMLElement): HTMLButtonElement {
+    const button = this.button("Discard local work", () => {
+      if (
+        !confirm(
+          "Discard saved local work on this device? Never-uploaded work cannot be recovered.",
+        )
+      ) {
+        return;
+      }
+      void this.options.data
+        .discardLocalWork()
+        .then(() => {
+          status.textContent = "Local work discarded on this device.";
+        })
+        .catch((error) => {
+          status.textContent = String(error);
+        });
+    });
+    button.dataset.destructive = "";
+    return button;
   }
 
   async prepare(path: string): Promise<{ path: string | null; controls: HTMLElement }> {
+    const version = ++this.version;
     if (path === "/callback") {
       return { path, controls: document.createElement("span") };
     }
-    const tenantId = tenantInPath(path),
-      signedIn = await this.options.auth.getStoredUserID();
+    const tenantId = tenantInPath(path);
+    const signedIn = await this.options.auth.getStoredUserID();
     let tenants: Tenant[] = [],
       error: unknown;
     if (signedIn) {
@@ -172,37 +246,47 @@ export class TenantControls {
         error = failure;
       }
     }
+    if (version !== this.version) {
+      return { path: null, controls: document.createElement("span") };
+    }
+    const controls = this.updateMenu(tenants, !!signedIn, tenantId);
+    const message = (text: string) => {
+      const p = document.createElement("p");
+      p.textContent = text;
+      controls.append(p);
+      controls.hidden = false;
+    };
     if (signedIn && !tenantId && !path.startsWith("/local") && !error) {
       if (tenants.length === 1) {
         this.navigate(`/t/${encodeURIComponent(tenants[0]!.id)}`, true);
-        return { path: null, controls: document.createElement("span") };
+      } else {
+        message(
+          tenants.length
+            ? "Choose a workspace from the menu."
+            : "No tenant access. Ask an administrator to add you, or keep editing local work.",
+        );
+        const choose = this.button("Choose workspace", () => this.openWorkspace());
+        choose.className = "button";
+        controls.append(choose);
       }
-      const node = await this.tools(tenants);
-      this.renderChoices(node, tenants);
-      return { path: null, controls: node };
+      return { path: null, controls };
     }
-    const node = await this.tools(tenants);
     if (error) {
-      const message = document.createElement("p");
-      message.setAttribute("role", "status");
-      message.textContent = String(error);
-      node.append(
-        message,
-        this.button("Retry tenant list", () => dispatchEvent(new PopStateEvent("popstate"))),
+      message(String(error));
+      const retry = this.button("Retry tenant list", () =>
+        dispatchEvent(new PopStateEvent("popstate")),
       );
+      retry.className = "button";
+      controls.append(retry);
     }
     if (tenantId && !signedIn) {
-      node.append(
-        document.createTextNode("Sign in to open this tenant. You can still edit local work."),
-      );
-      return { path: null, controls: node };
+      message("Sign in to open this tenant. You can still edit local work.");
+      return { path: null, controls };
     }
     if (tenantId && !error && !tenants.some((t) => t.id === tenantId)) {
-      node.append(
-        document.createTextNode("Tenant access denied. Local data has not been deleted."),
-      );
-      return { path: null, controls: node };
+      message("Tenant access denied. Local data has not been deleted.");
+      return { path: null, controls };
     }
-    return { path: contentPath(path), controls: node };
+    return { path: contentPath(path), controls };
   }
 }

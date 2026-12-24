@@ -25,16 +25,6 @@
   </head>
   <body>
     <div class="main-menu">
-      <!-- Mobile menu button -->
-      <button
-        id="page-menu-trigger"
-        class="mobile-menu-button"
-        popovertarget="page-menu"
-        aria-label="Open menu"
-      >
-        Menu
-      </button>
-
       <!-- Desktop navigation -->
       <nav class="desktop-nav">
         <a href="/">maxhill.me</a>
@@ -55,69 +45,23 @@
         </button>
       </div>
 
-      <!-- Desktop theme button -->
-      <div class="desktop-theme">
-        <span id="auth-status-desktop" class="auth-status"></span>
-        <button
-          id="desktop-theme-trigger"
-          class="theme-menu-button"
-          popovertarget="desktop-theme-menu"
-          aria-label="Change theme"
-        >
-          <span id="theme-label">Theme: System</span>
-        </button>
-      </div>
+      <m-app-menu id="app-menu">
+        <template data-menu-navigation>
+          <nav class="menu-nav">
+            <a href="/">maxhill.me</a>
+            <a href="/rounds">/rounds</a>
+            <a href="/bag">/bag</a>
+            <a href="/lag-putting">/lag-putting</a>
+          </nav>
+        </template>
+        <template data-menu-extra>
+          <div class="menu-section">
+            <h3 class="menu-title">CRT</h3>
+            <input class="crt-slider" type="range" min="0" max="1" step="0.1" value="0" aria-label="CRT effect strength" />
+          </div>
+        </template>
+      </m-app-menu>
     </div>
-
-    <!-- Desktop theme popover menu -->
-    <m-popover-menu id="desktop-theme-menu" popover="auto" anchor="desktop-theme-trigger">
-      <div class="menu-section">
-        <h3 class="menu-title">Theme</h3>
-        <form class="theme-switcher" data-target="html" data-persist="true">
-          <m-listbox name="theme" aria-label="Theme">
-            <m-option value="system"><span class="theme-swatch" data-swatch="system" aria-hidden="true"></span>System</m-option>
-            <m-option value="light"><span class="theme-swatch" data-swatch="light" aria-hidden="true"></span>Light</m-option>
-            <m-option value="dark"><span class="theme-swatch" data-swatch="dark" aria-hidden="true"></span>Dark</m-option>
-          </m-listbox>
-        </form>
-      </div>
-      <div class="menu-section">
-        <h3 class="menu-title">CRT</h3>
-        <input class="crt-slider" type="range" min="0" max="1" step="0.1" value="0" aria-label="CRT effect strength" />
-      </div>
-    </m-popover-menu>
-
-    <!-- Mobile popover menu -->
-    <m-popover-menu id="page-menu" popover="auto" anchor="page-menu-trigger">
-      <div class="menu-section">
-        <h3 class="menu-title">Navigation</h3>
-        <nav class="menu-nav">
-          <a href="/">maxhill.me</a>
-          <a href="/rounds">/rounds</a>
-          <a href="/bag">/bag</a>
-          <a href="/lag-putting">/lag-putting</a>
-        </nav>
-      </div>
-
-      <div class="menu-section">
-        <h3 class="menu-title">Theme</h3>
-        <form class="theme-switcher" data-target="html" data-persist="true">
-          <m-listbox name="theme" aria-label="Theme">
-            <m-option value="system"><span class="theme-swatch" data-swatch="system" aria-hidden="true"></span>System</m-option>
-            <m-option value="light"><span class="theme-swatch" data-swatch="light" aria-hidden="true"></span>Light</m-option>
-            <m-option value="dark"><span class="theme-swatch" data-swatch="dark" aria-hidden="true"></span>Dark</m-option>
-          </m-listbox>
-        </form>
-      </div>
-      <div class="menu-section">
-        <h3 class="menu-title">Account</h3>
-        <div id="auth-status-mobile" class="auth-status"></div>
-      </div>
-      <div class="menu-section">
-        <h3 class="menu-title">CRT</h3>
-        <input class="crt-slider" type="range" min="0" max="1" step="0.1" value="0" aria-label="CRT effect strength" />
-      </div>
-    </m-popover-menu>
 
     <!-- One palette, opened with Cmd+K / Ctrl+K or the search button. -->
     <m-command-palette id="command-palette" placeholder="Search actions, pages, and settings…"></m-command-palette>
@@ -132,7 +76,7 @@
     <m-command command="click" commandfor='.theme-switcher m-option[value="light"]' data-group="Settings" data-label="Use light theme" data-keywords="theme appearance color mode"></m-command>
     <m-command command="click" commandfor='.theme-switcher m-option[value="dark"]' data-group="Settings" data-label="Use dark theme" data-keywords="theme appearance color mode"></m-command>
     <m-command command="click" commandfor=".sound-toggle" data-group="Settings" data-label="Mute or unmute sounds" data-keywords="sound audio click"></m-command>
-    <m-command id="command_account" command="click" commandfor="#auth-status-desktop button" data-group="Account" data-label="Sign in" data-keywords="account login logout sync"></m-command>
+    <m-command id="command_account" command="click" commandfor=".auth-status button" data-group="Account" data-label="Sign in" data-keywords="account login logout sync"></m-command>
 
     <main id="app">
       <!-- Router will inject page components here -->

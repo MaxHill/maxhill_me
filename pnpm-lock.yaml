@@ -131,6 +131,9 @@ importers:
       '@types/mocha':
         specifier: ^10.0.10
         version: 10.0.10
+      '@web/dev-server-core':
+        specifier: 0.7.5
+        version: 0.7.5
       '@web/dev-server-esbuild':
         specifier: ^1.0.4
         version: 1.0.4

@@ -1,8 +1,9 @@
 import { playwrightLauncher } from "@web/test-runner-playwright";
 import { esbuildPlugin } from "@web/dev-server-esbuild";
+import { getRequestFilePath } from "@web/dev-server-core";
 import { readFileSync } from "fs";
 import { fileURLToPath } from "url";
-import { dirname, resolve } from "path";
+import { dirname } from "path";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -11,21 +12,12 @@ const cssInlinePlugin = () => ({
   name: "css-inline",
   serve(context) {
     if (context.path.endsWith(".css")) {
-      const fullPath = resolve(__dirname, context.path.slice(1));
-
-      try {
-        const cssContent = readFileSync(fullPath, "utf-8");
-        return {
-          body: `export default ${JSON.stringify(cssContent)};`,
-          type: "js",
-        };
-      } catch (error) {
-        console.error(`Failed to read CSS file: ${fullPath}`, error);
-        return {
-          body: `export default '';`,
-          type: "js",
-        };
-      }
+      const fullPath = getRequestFilePath(context, __dirname);
+      const cssContent = readFileSync(fullPath, "utf-8");
+      return {
+        body: `export default ${JSON.stringify(cssContent)};`,
+        type: "js",
+      };
     }
   },
   resolveImport({ source }) {

@@ -74,37 +74,6 @@ body {
   }
 }
 
-.menu-button {
-  margin-inline-start: var(--size-1);
-  padding: 0;
-  font: var(--h3);
-  font-family: var(--ff-display);
-  color: var(--color-text);
-  background: none;
-  border: none;
-  cursor: pointer;
-}
-
-.menu-section {
-  display: flex;
-  flex-direction: column;
-  gap: var(--size-2);
-
-  &:not(:last-child) {
-    padding-bottom: var(--size-2);
-    border-bottom: var(--border);
-  }
-}
-
-.menu-title {
-  margin: 0;
-  font-family: var(--ff-display);
-  font-size: var(--font-size-0);
-  color: var(--color-text-weak);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-}
-
 /* ---------- Page ---------- */
 
 .page {
