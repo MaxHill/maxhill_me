@@ -183,7 +183,7 @@
   color: var(--color-destructive-text-colorful);
 }
 
-/* ---- Result keys: neutral keys, the result color only as an LED ---- */
+/* Flat square choices; result color stays in the LED. */
 
 .putt-card m-listbox {
   flex: 1;
@@ -192,50 +192,18 @@
 }
 
 .putt-card m-listbox::part(input-wrapper) {
-  padding: 0 var(--body-margin) var(--size-2);
-  gap: var(--size-1);
-  border: none;
-  border-radius: 0;
-  outline: none;
-  background: transparent;
+  display: grid;
   overflow-y: auto;
   height: 100%;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: repeat(11, minmax(2.5rem, 1fr));
   align-items: stretch;
 }
 
-.putt-card m-option {
+.putt-card m-option::part(content) {
   display: flex;
   align-items: center;
   gap: var(--size-2);
-  padding-inline: var(--size-3);
-  border: var(--border);
-  background: var(--color-background);
-  color: var(--color-text);
-  font: var(--p);
-  font-family: var(--ff-display);
-  cursor: pointer;
-}
-
-.putt-card m-option:hover {
-  border-color: var(--color-stroke-strong);
-}
-
-/* Only the pressed key lights up in its result color. */
-.putt-card m-option[aria-selected="true"] {
-  background: var(--result-fill);
-  border-color: var(--result-fill);
-  color: var(--result-text);
-}
-
-.putt-card m-option[aria-selected="true"]::after {
-  content: "✓";
-  margin-inline-start: var(--size-2);
-}
-
-m-listbox:focus-visible m-option[focused] {
-  outline: var(--outline);
-  outline-offset: -2px;
 }
 
 .led {
@@ -429,10 +397,6 @@ m-option[aria-selected="true"] .score-name {
   }
 
   .putt-header {
-    padding-inline: 0;
-  }
-
-  .putt-card m-listbox::part(input-wrapper) {
     padding-inline: 0;
   }
 

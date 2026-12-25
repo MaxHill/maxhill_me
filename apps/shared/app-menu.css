@@ -78,8 +78,6 @@ m-app-menu {
     background: none;
   }
   .workspace-options m-option {
-    display: grid;
-    gap: var(--size-1);
     padding: var(--size-2);
     font: var(--p2);
     overflow-wrap: anywhere;
@@ -87,6 +85,7 @@ m-app-menu {
       border-block-start: var(--border);
     }
     small {
+      display: block;
       color: var(--color-text-weak);
       font: var(--p2);
     }

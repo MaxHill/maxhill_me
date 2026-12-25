@@ -104,7 +104,8 @@ export class MOption extends MElement {
 
   render() {
     this.shadowRoot!.innerHTML = `
-            <slot></slot>
+            <span part="content"><slot></slot></span>
+            <span class="indicator" aria-hidden="true"></span>
         `;
   }
 }

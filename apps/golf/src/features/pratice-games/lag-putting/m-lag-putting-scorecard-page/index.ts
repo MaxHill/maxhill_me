@@ -383,6 +383,8 @@ export class MLagPuttingScorecardPage extends MElement {
 
   private renderResultPicker(putt: LagPuttingGame["putts"][0], index: number) {
     return html`<m-listbox
+      variant="tags"
+      aria-label="Putt result"
       data-putt-index="${index}"
       @m-listbox-change="${this.handleChange}"
     >

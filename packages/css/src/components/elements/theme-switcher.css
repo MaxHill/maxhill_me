@@ -12,11 +12,14 @@
 }
 
 .theme-switcher m-option {
-  display: flex;
-  gap: var(--size-2);
-  align-items: center;
   padding: var(--size-2);
   font: var(--p2);
+}
+
+.theme-switcher m-option::part(content) {
+  display: flex;
+  align-items: center;
+  gap: var(--size-2);
 }
 
 .theme-switcher m-option + m-option {
@@ -56,6 +59,12 @@
 .theme-switcher:not(m-popover-menu .theme-switcher) {
   m-listbox::part(input-wrapper) {
     display: flex;
+    flex-wrap: wrap;
+  }
+
+  m-option {
+    flex: none;
+    white-space: nowrap;
   }
 
   m-option + m-option {

@@ -31,7 +31,7 @@ export function picker({ id, label, trigger, options, onPick }: {
       >${trigger}<span aria-hidden="true">▾</span></button>
     <m-popover-menu id=${menuId} popover anchor=${id} role="dialog" aria-label=${label}
       @toggle=${focusList}>
-      <m-listbox mode="single-focus" aria-label=${label} @m-listbox-select=${pick}>
+      <m-listbox variant="simple" mode="single-focus" aria-label=${label} @m-listbox-select=${pick}>
         ${options.map((option) => html`
           <m-option value=${option.value} ?selected=${option.selected}>${option.label}</m-option>`)}
       </m-listbox>

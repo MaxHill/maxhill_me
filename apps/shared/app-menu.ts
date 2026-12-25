@@ -31,7 +31,7 @@ export class AppMenu extends HTMLElement {
         <div class="menu-section">
           <h3 class="menu-title">Theme</h3>
           <form class="theme-switcher" data-target="html" data-persist="true">
-            <m-listbox name="theme" aria-label="Theme">
+            <m-listbox variant="simple" name="theme" aria-label="Theme">
               <m-option value="system">
                 <span class="theme-swatch" data-swatch="system" aria-hidden="true"></span>System
               </m-option>

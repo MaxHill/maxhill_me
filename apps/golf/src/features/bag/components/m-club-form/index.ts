@@ -315,6 +315,7 @@ export class MClubForm extends MElement {
       <m-listbox
         ${reference(this.clubTypeCombobox)}
         class="club-type"
+        variant="tags"
         required
         name="clubType"
         @change=${this.handleAutosave}

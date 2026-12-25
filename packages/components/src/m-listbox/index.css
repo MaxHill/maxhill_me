@@ -1,27 +1,12 @@
 :host {
     display: grid;
-    grid-template-columns: 1fr;
-    grid-column: span 1;
-    row-gap: var(--size-1);
-    align-items: var(--listbox-align, start);
-}
-
-/* Hide default focus outline on host element - always */
-:host {
+    min-width: 0;
+    gap: var(--size-1);
+    /* Page-wide focus rules must not add a second, group-sized ring. */
     outline: none !important;
 }
 
-:host(:focus) {
-    outline: none !important;
-}
-
-:host(:focus-visible) {
-    outline: none !important;
-}
-
-* {
-    box-sizing: border-box;
-}
+* { box-sizing: border-box; }
 
 label {
     color: var(--color-text-mid);
@@ -29,47 +14,109 @@ label {
 }
 
 .input-wrapper {
-    /* Shape */
-    corner-shape: squircle;
-    border-radius: var(--radius-input);
-
-    /* Color */
-    background: var(--color-input-fill);
-    border: var(--border-width) solid var(--color-input-stroke);
-    color: var(--color-input-text);
-    outline: var(--outline-size) var(--outline-style) var(--outline-color);
-    outline-width: var(--outline-size);
-    outline-style: var(--outline-style);
-    outline-color: transparent;
-
-    /* Layout */
     display: grid;
     gap: var(--size-1);
     padding: var(--size-2);
-    overflow: clip;
-    max-width: 100%;
     min-width: 0;
+    background: var(--color-input-fill);
+    border: var(--border);
 }
 
-/* Show outline when host component is focused */
-:host(:focus-within) .input-wrapper {
-    outline: var(--outline);
-    outline-offset: calc(var(--outline-size) * -1);
+::slotted(m-option) {
+    --option-indicator-display: grid;
+    --radius-option-indicator: var(--radius-radio);
+    --option-indicator-mark: "";
+    --option-indicator-dot-size: var(--size-1);
+    --option-indicator-dot-fill: currentColor;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--size-3);
+    min-height: var(--size-8);
+    font: var(--p2);
+    background: transparent;
 }
 
-/* Hide default focus outline on host element */
-:host(:focus) {
-    outline: none;
+:host([mode="multiple"]) ::slotted(m-option) {
+    --radius-option-indicator: 0;
+    --option-indicator-mark: "✓";
+    --option-indicator-dot-size: auto;
+    --option-indicator-dot-fill: transparent;
 }
 
-:host(:focus-visible) {
-    outline: none;
+::slotted(m-option[selected]) {
+    background: var(--color-neutral-fill-soft);
+    color: var(--color-neutral-text-on-soft);
 }
 
-:host([disabled]) {
-    opacity: .5;
+/* The ring stays inside one option, including in scrollable housings. */
+:host(:focus-visible) ::slotted(m-option[focused]) {
+    outline: var(--outline-size) solid var(--color-text);
+    outline-offset: calc(-1 * var(--outline-size) - var(--size-1));
 }
 
-:host([readonly]) {
-    opacity: .7;
+:host([variant="simple"]) .input-wrapper {
+    padding: 0;
+    border: none;
+    background: none;
 }
+
+:host([variant="simple"]) ::slotted(m-option) {
+    --option-indicator-order: -1;
+    grid-template-columns: auto minmax(0, 1fr);
+}
+
+:host([variant="simple"]) ::slotted(m-option[selected]) {
+    background: transparent;
+    color: var(--color-text);
+}
+
+:host([variant="keys"]) .input-wrapper {
+    grid-template-columns: repeat(auto-fit, minmax(6.5rem, 1fr));
+    gap: var(--size-2);
+}
+
+:host([variant="keys"]) ::slotted(m-option) {
+    border: var(--border);
+    border-bottom: var(--size-1) solid var(--color-stroke-strong);
+    background: var(--color-background);
+    padding: var(--size-2) var(--size-3);
+}
+
+:host([variant="keys"]) ::slotted(m-option[selected]) {
+    background: var(--color-neutral-fill-soft);
+    color: var(--color-neutral-text-on-soft);
+    border-bottom-width: var(--border-width);
+    transform: translateY(var(--border-width));
+}
+
+:host([variant="tags"]) .input-wrapper {
+    display: flex;
+    flex-wrap: wrap;
+    padding: 0;
+    gap: var(--size-2);
+    border: none;
+    background: none;
+}
+
+:host([variant="tags"]) ::slotted(m-option) {
+    border: var(--border);
+    padding: var(--size-2) var(--size-3);
+}
+
+@media (hover: hover) {
+    ::slotted(m-option:not([disabled]):hover) {
+        background: var(--color-neutral-fill-softer);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    :host([variant="keys"]) ::slotted(m-option[selected]) { transform: none; }
+}
+
+@media (forced-colors: active) {
+    :host(:focus-visible) ::slotted(m-option[focused]) { outline-color: Highlight; }
+}
+
+:host([disabled]) { opacity: .5; }
+:host([readonly]) { opacity: .7; }

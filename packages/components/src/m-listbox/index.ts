@@ -42,6 +42,8 @@ baseStyleSheet.replaceSync(styles);
  * @attr {string} label - Accessible label (also sets aria-label)
  * @attr {string} mode - Selection mode: "single-select" | "single-focus" | "multiple" (default:
  * "single-select")
+ * @attr {string} variant - Layout: "inset" (default), "keys", "tags", or "simple".
+ * Styling only; mode continues to determine selection and keyboard behavior.
  * @attr {boolean} disabled - Whether the listbox is disabled (inherited from base)
  * @attr {boolean} required - Whether selection is required for form validation (inherited from
  * base)
@@ -102,6 +104,9 @@ export class MListbox extends MFormAssociatedElement {
 
   @BindAttribute()
   mode: "single-select" | "single-focus" | "multiple" = "single-select";
+
+  @BindAttribute()
+  variant: "inset" | "keys" | "tags" | "simple" = "inset";
 
   @BindAttribute()
   skip?: string;

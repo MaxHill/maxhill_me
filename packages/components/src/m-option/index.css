@@ -15,3 +15,35 @@
     background: var(--color-primary-fill-mid);
     color: var(--color-primary-text-on-mid);
 }
+
+[part="content"] {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.indicator {
+    display: var(--option-indicator-display, none);
+    order: var(--option-indicator-order, 0);
+    width: 1rem;
+    height: 1rem;
+    box-sizing: border-box;
+    border: var(--border-width) solid var(--color-text);
+    border-radius: var(--radius-option-indicator);
+    place-items: center;
+    font: var(--p2);
+    line-height: 1;
+    color: transparent;
+}
+
+:host([selected]) .indicator {
+    color: var(--color-background);
+    background: var(--color-text);
+}
+
+.indicator::after {
+    content: var(--option-indicator-mark, "");
+    width: var(--option-indicator-dot-size, auto);
+    height: var(--option-indicator-dot-size, auto);
+    border-radius: var(--radius-option-indicator);
+    background: var(--option-indicator-dot-fill, transparent);
+}

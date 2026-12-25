@@ -51,7 +51,7 @@ export class TenantControls {
     choices.id = `${this.menu.id}-workspaces`;
     choices.className = "workspace-options";
     choices.hidden = true;
-    choices.innerHTML = '<m-listbox mode="single-focus" aria-label="Workspace"></m-listbox>';
+    choices.innerHTML = '<m-listbox variant="simple" mode="single-focus" aria-label="Workspace"></m-listbox>';
     const list = choices.querySelector<HTMLElement>("m-listbox")!;
     const entries = [
       ...(!signedIn ? [{ id: "local", name: "Local work", detail: "Only on this device" }] : []),

@@ -84,48 +84,6 @@
   gap: var(--size-3);
 }
 
-/* The listboxes drop their box; hairlines above and below group the options. */
-m-listbox::part(input-wrapper) {
-  padding: var(--size-1) 0;
-  background: none;
-  border: none;
-  border-block: var(--border);
-}
-
-m-listbox m-option {
-  padding: var(--size-1) var(--size-2);
-}
-
-/* Club type is a row of keys, like the par keys on the scorecard. */
-.club-type::part(input-wrapper) {
-  /* As many keys per row as fit without breaking a word. */
-  grid-template-columns: repeat(auto-fill, minmax(6.5rem, 1fr));
-  gap: var(--size-2);
-  padding: 0;
-  border: none;
-  /* Keep the focus ring clear of the keys. */
-  outline-offset: var(--size-1);
-}
-
-.club-type m-option {
-  display: grid;
-  white-space: nowrap;
-  place-items: center;
-  min-height: 2.75rem;
-  padding: var(--size-1);
-  font-family: var(--ff-display);
-  color: var(--color-text);
-  background: var(--color-background);
-  border: 1px solid var(--color-stroke);
-}
-
-/* The same selected color as the shot types below. */
-.club-type m-option[aria-selected="true"] {
-  color: var(--color-primary-text-on-mid);
-  background: var(--color-primary-fill-mid);
-  border-color: var(--color-primary-fill-mid);
-}
-
 .shot-type .name {
   font-family: var(--ff-display);
 }

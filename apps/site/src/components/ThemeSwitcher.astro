@@ -22,7 +22,7 @@ const {
   data-unset-option={unsetOption}
   {...attrs}
 >
-  <m-listbox name="theme" aria-label="Theme">
+  <m-listbox variant="simple" name="theme" aria-label="Theme">
     {
       [unsetOption, "light", "dark"].map((value) => (
         <m-option value={value}>

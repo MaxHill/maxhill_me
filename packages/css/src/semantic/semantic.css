@@ -277,6 +277,8 @@
     --color-input-text-focus-error: var(--color-destructive-text-on-soft);
 
     --radius-input: 0;
+    /* Single-selection indicators are circles; control surfaces stay square. */
+    --radius-radio: 50%;
 
     /*  ------------------------------------------------------------------------
         /*  Box                                                                     
