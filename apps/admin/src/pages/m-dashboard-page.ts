@@ -37,8 +37,8 @@ async function loadUsage(token: string): Promise<Usage> {
   return { users, databases, ...tenants };
 }
 
-/** Database scopes reachable through a user's memberships, with device counts. */
-function apps(databases: Database[]): TemplateResult {
+/** Database scopes reachable through a user's memberships, with historical replica counts. */
+function apps(databases: Database[], tenants: Tenant[]): TemplateResult {
   if (databases.length === 0) {
     return html`<span class="muted">No apps yet</span>`;
   }
@@ -46,7 +46,8 @@ function apps(databases: Database[]): TemplateResult {
     (database, index) =>
       html`${index > 0 ? html`<span class="muted"> · </span>` : ""}<span
           title=${database.tenantId}
-          >${database.dbName}</span
+          >${tenants.find((tenant) => tenant.id === database.tenantId)?.name ??
+          `Unknown tenant (${database.tenantId})`} / ${database.dbName}</span
         ><span class="muted"> ×${database.clients}</span>`,
   )}`;
 }
@@ -182,6 +183,10 @@ export class MDashboardPage extends MElement {
     return html`
       <section class="section">
         <h2>Users</h2>
+        <p class="muted">
+          × counts historical sync replica records for that tenant/database scope,
+          not online devices or only this user's clients.
+        </p>
         <ul class="rows">
           ${users.map(
             (user) => html`
@@ -190,7 +195,7 @@ export class MDashboardPage extends MElement {
                 <span class="user-joined muted"
                   >${joined.format(new Date(user.createdAt))}</span
                 >
-                <span class="user-apps">${apps(userDatabases(user.id))}</span>
+                <span class="user-apps">${apps(userDatabases(user.id), tenants)}</span>
               </li>
             `,
           )}
@@ -201,7 +206,7 @@ export class MDashboardPage extends MElement {
                   >Unknown tenant · ${tenantId}</span
                 >
                 <span></span>
-                <span class="user-apps">${apps(databasesOf(tenantId))}</span>
+                <span class="user-apps">${apps(databasesOf(tenantId), tenants)}</span>
               </li>
             `,
           )}
