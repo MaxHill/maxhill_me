@@ -63,3 +63,28 @@ describe("Sync headers provider", () => {
     });
   });
 });
+
+it.each([
+  ["text/plain; charset=utf-8", "token audience mismatch", "token audience mismatch"],
+  ["application/json", '{"error":"missing authorization header"}', "missing authorization header"],
+  ["text/html", "<html>Proxy error</html>", "Unknown error"],
+])("reports a %s authentication failure", async (contentType, body, message) => {
+  const sync = new Sync(new ClientState(), new RowStore(), new OperationLog());
+  const mockFetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(body, {
+    status: 401,
+    headers: { "Content-Type": contentType },
+  }));
+  try {
+    await expect(sync.sendSyncRequest("https://sync.invalid/v4/sync", {
+      protocolVersion: 3,
+      clientId: "client-1",
+      dbName: "projects",
+      clientLastMutationID: 0,
+      mutations: [],
+      lastSeenServerVersion: 0,
+      requestHash: "hash",
+    })).rejects.toThrow(`Sync failed (401): ${message}`);
+  } finally {
+    mockFetch.mockRestore();
+  }
+});

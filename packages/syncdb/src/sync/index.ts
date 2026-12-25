@@ -54,9 +54,13 @@ export type OnUnauthorizedHandler = () => Promise<boolean>;
 async function readServerError(response: Response): Promise<Error> {
   let data: unknown;
   const fallback = `Sync failed (${response.status}): ${response.statusText || "Unknown error"}`;
+  const body = await response.text();
   try {
-    data = await response.json();
+    data = JSON.parse(body);
   } catch (cause) {
+    if (response.headers.get("Content-Type")?.startsWith("text/plain") && body.trim()) {
+      return new Error(`Sync failed (${response.status}): ${body.trim()}`);
+    }
     return new Error(fallback, { cause });
   }
   if (isSyncError(data)) {
