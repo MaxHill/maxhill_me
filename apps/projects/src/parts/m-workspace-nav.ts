@@ -47,11 +47,6 @@ export class MWorkspaceNav extends MElement {
     this.querySelector<HTMLDialogElement>("dialog")?.showModal();
     this.toggle?.setAttribute("aria-expanded", "true");
     document.documentElement.classList.add("navigation-open");
-    if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      this.querySelector("dialog")?.animate([
-        { transform: "translateX(-100%)" }, { transform: "translateX(0)" },
-      ], { duration: 180, easing: "ease-out" });
-    }
   };
   private close = (restore = true) => {
     const dialog = this.querySelector<HTMLDialogElement>("dialog");

@@ -86,7 +86,7 @@ afterAll(async () => {
 
 it("opens mobile navigation as a modal drawer and restores focus on dismissal", async () => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 },
-    hasTouch: true, isMobile: true, reducedMotion: "reduce" });
+    hasTouch: true, isMobile: true, reducedMotion: "no-preference" });
   const page = await context.newPage();
   try {
     await page.goto(url);
@@ -97,12 +97,15 @@ it("opens mobile navigation as a modal drawer and restores focus on dismissal", 
     await toggle.tap();
     expect(await toggle.getAttribute("aria-expanded")).toBe("true");
     expect(await drawer.evaluate((el) => el.matches(":modal"))).toBe(true);
+    expect(await drawer.evaluate((el) => el.getAnimations({ subtree: true }).length)).toBe(0);
     expect(await page.getByRole("button", { name: "Close navigation" })
       .evaluate((el) => el === document.activeElement)).toBe(true);
     await page.keyboard.press("Shift+Tab");
     expect(await drawer.evaluate((el) => el.contains(document.activeElement))).toBe(true);
     await page.keyboard.press("Escape");
     expect(await drawer.isVisible()).toBe(false);
+    expect(await page.locator(".navigation-drawer")
+      .evaluate((el) => el.getAnimations({ subtree: true }).length)).toBe(0);
     expect(await toggle.evaluate((el) => el === document.activeElement)).toBe(true);
     await toggle.tap();
     await page.mouse.click(370, 400);
@@ -117,7 +120,7 @@ it("opens mobile navigation as a modal drawer and restores focus on dismissal", 
     expect(await page.getByLabel("New task title").inputValue()).toBe("Keep this draft");
     expect(await page.locator("m-task-add").count()).toBe(1);
     await page.setViewportSize({ width: 1280, height: 800 });
-    expect(await drawer.isVisible()).toBe(true);
+    await expect.poll(() => drawer.isVisible()).toBe(true);
     expect(await drawer.evaluate((el) => el.matches(":modal"))).toBe(false);
   } finally { await context.close(); }
 });
