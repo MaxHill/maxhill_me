@@ -160,7 +160,8 @@ export class MTaskAdd extends MElement {
         } })}
       <div class="task-add-readout">
         <span>${project?.title ?? (this.projectId ? "Unavailable project" : "Global task")}</span>
-        <span class="save-status" role="status">${this.message}</span>
+        <span class="save-status" role="status" data-error=${this.message.startsWith("Could not")
+          || this.message.startsWith("Choose")}>${this.message}</span>
       </div>
       <m-command data-label="New task" data-group="Tasks" data-keywords="add create"></m-command>
     </section>`, this);

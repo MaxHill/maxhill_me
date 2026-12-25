@@ -22,10 +22,13 @@ it("organizes project tasks and preserves global tasks and project metadata", as
     await page.getByRole("button", { name: "Add task" }).click();
     await page.getByRole("link", { name: "Projects", exact: true }).click();
     await page.getByLabel("Project title (required)").fill("Website launch");
+    await page.getByText("Add description", { exact: true }).click();
     await page.getByLabel("Project description (optional)").fill("Prepare the next release");
     await page.getByRole("button", { name: "Create project" }).click();
     await page.getByRole("heading", { name: "Website launch", exact: true }).waitFor();
     const projectPath = new URL(page.url()).pathname;
+    expect(await page.locator("#app h1").count()).toBe(1);
+    await page.getByText("Project details", { exact: true }).click();
     await page.getByLabel("Project title (required)").fill("Website relaunch");
     await page.getByLabel("Project description (optional)").fill("Updated scope");
     await page.getByRole("heading", { name: "Website relaunch", exact: true }).waitFor();
@@ -41,12 +44,13 @@ it("organizes project tasks and preserves global tasks and project metadata", as
       .selectOption({ label: "Website relaunch" });
     await page.goto(new URL(projectPath, url).href);
     await page.getByRole("link", { name: "Global note", exact: true }).waitFor();
+    await page.getByText("Project details", { exact: true }).click();
     expect(await page.getByLabel("Project description (optional)").inputValue())
       .toBe("Updated scope");
     await page.getByRole("link", { name: "Global note", exact: true }).click();
     await page.locator("m-task-page").getByLabel("Project", { exact: true })
       .selectOption({ label: "Global task" });
-    await page.getByRole("link", { name: "All tasks" }).click();
+    await page.getByRole("link", { name: "Global tasks" }).click();
     await page.getByRole("button", { name: "Mark Global note done" }).click();
     await page.locator('[data-status="done"] .task-link').waitFor();
     await page.reload();
@@ -63,6 +67,134 @@ beforeAll(async () => {
 afterAll(async () => {
   await browser?.close();
   await server?.close();
+});
+
+it("makes project creation progressive and keeps navigation and editing clear", async () => {
+  const context = await browser.newContext({ viewport: { width: 320, height: 640 } });
+  const page = await context.newPage();
+  page.setDefaultTimeout(5_000);
+  try {
+    await page.goto(new URL("/projects", url).href);
+    const title = page.getByLabel("Project title (required)");
+    expect(await page.getByLabel("Project description (optional)").isVisible()).toBe(false);
+    await title.fill("   ");
+    await title.press("Enter");
+    expect(await title.evaluate((input) => (input as HTMLInputElement).validationMessage))
+      .toBe("Enter a project title.");
+    await title.fill("Launch");
+    await title.press("Enter");
+    await page.getByRole("heading", { name: "Launch", exact: true }).waitFor();
+    expect(await page.locator("#app h1").count()).toBe(1);
+    expect(await title.isVisible()).toBe(false);
+    await page.getByText("Project details", { exact: true }).click();
+    await title.fill("Launch revised");
+    await title.press("Enter");
+    await page.getByRole("heading", { name: "Launch revised", exact: true }).waitFor();
+    expect(await page.title()).toBe("Launch revised · Projects");
+    await title.fill("");
+    await page.getByLabel("Project description (optional)").focus();
+    await expect.poll(() => page.locator("m-projects-page > .page > .save-status").textContent())
+      .toContain("previous title is retained");
+    await page.reload();
+    await page.getByText("Project details", { exact: true }).click();
+    expect(await title.inputValue()).toBe("Launch revised");
+    await page.getByRole("link", { name: "Global tasks", exact: true }).click();
+    await expect.poll(() => page.locator("#app h1").evaluate((h1) =>
+      h1 === document.activeElement && h1.textContent === "Global tasks")).toBe(true);
+    await page.goBack();
+    await expect.poll(() => page.locator("#app h1").evaluate((h1) =>
+      h1 === document.activeElement && h1.textContent === "Launch revised")).toBe(true);
+    await page.getByRole("link", { name: "Projects", exact: true }).click();
+    const add = page.getByRole("button", { name: "New project", exact: true });
+    expect(await add.getAttribute("aria-expanded")).toBe("false");
+    await add.click();
+    expect(await title.evaluate((input) => input === document.activeElement)).toBe(true);
+    await title.fill("Project draft");
+    await page.getByRole("button", { name: "Close", exact: true }).click();
+    expect(await add.evaluate((button) => button === document.activeElement)).toBe(true);
+    expect(await title.isVisible()).toBe(false);
+    await add.click();
+    expect(await title.inputValue()).toBe("Project draft");
+    await page.getByRole("button", { name: "Close", exact: true }).click();
+    expect(await page.locator("m-task-add").count()).toBe(1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+      .toBe(true);
+  } finally { await context.close(); }
+}, 30_000);
+
+it("keeps failed task edits and restores unsaved status and project choices", async () => {
+  const context = await browser.newContext();
+  await context.addInitScript(() => {
+    const probe = globalThis as typeof globalThis & { failNextWrite: boolean };
+    probe.failNextWrite = false;
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (this: IDBObjectStore,
+      ...parameters: Parameters<IDBObjectStore["put"]>) {
+      if (probe.failNextWrite) {
+        probe.failNextWrite = false;
+        throw new DOMException("Storage is full", "QuotaExceededError");
+      }
+      return put.apply(this, parameters);
+    };
+  });
+  const page = await context.newPage();
+  const fail = () => page.evaluate(() => {
+    (globalThis as typeof globalThis & { failNextWrite: boolean }).failNextWrite = true;
+  });
+  try {
+    await page.goto(new URL("/projects", url).href);
+    await page.getByLabel("Project title (required)").fill("Safe project");
+    await page.getByRole("button", { name: "Create project" }).click();
+    await page.getByRole("heading", { name: "Safe project", exact: true }).waitFor();
+    await page.getByLabel("New task title").fill("Safe task");
+    await page.getByRole("button", { name: "Add task", exact: true }).click();
+    await page.getByRole("link", { name: "Safe task", exact: true }).click();
+    const status = page.locator("m-task-page .save-status");
+    const project = page.locator("m-task-page").getByLabel("Project", { exact: true });
+    const key = await project.inputValue();
+    await fail();
+    await selectStatus(page, "Done");
+    await expect.poll(() => status.textContent()).toContain("Could not change status");
+    expect(await page.locator("m-task-page m-combobox input").inputValue()).toBe("Todo");
+    await fail();
+    await project.selectOption({ label: "Global task" });
+    await expect.poll(() => status.textContent()).toContain("Could not move task");
+    expect(await project.inputValue()).toBe(key);
+    const title = page.getByLabel("Title (required)");
+    await fail();
+    await title.fill("Unsaved draft");
+    await expect.poll(() => status.textContent()).toContain("Your edit is still in the form");
+    expect(await title.inputValue()).toBe("Unsaved draft");
+    await title.fill("Retried draft");
+    await expect.poll(() => status.textContent()).toContain("Saved on this device");
+    await page.reload();
+    expect(await title.inputValue()).toBe("Retried draft");
+    expect(await project.inputValue()).toBe(key);
+    expect(await page.locator("m-task-page m-combobox input").inputValue()).toBe("Todo");
+  } finally { await context.close(); }
+}, 30_000);
+
+it.each([
+  ["/", "Reload tasks"], ["/projects", "Reload projects"], ["/tasks/missing", "Reload task"],
+])("recovers from unavailable storage on %s", async (path, reloadLabel) => {
+  const context = await browser.newContext();
+  await context.addInitScript(() => {
+    if (sessionStorage.getItem("allow-storage")) { return; }
+    indexedDB.open = () => { throw new DOMException("Storage unavailable", "SecurityError"); };
+  });
+  const page = await context.newPage();
+  try {
+    await page.goto(new URL(path, url).href);
+    const reload = page.getByRole("button", { name: reloadLabel, exact: true });
+    await reload.waitFor();
+    const content = page.locator("m-task-page,m-tasks-page,m-projects-page").first();
+    expect(await content.textContent()).toContain("Your local data has not been changed");
+    expect(await content.textContent()).not.toContain("Opening");
+    await page.evaluate(() => sessionStorage.setItem("allow-storage", "true"));
+    await reload.click();
+    await page.locator("m-task-add button[type=submit]:not([disabled])").waitFor();
+    expect(await reload.count()).toBe(0);
+  } finally { await context.close(); }
 });
 
 it("keeps one add bar, preserves drafts and creates selected-project or global tasks", async () => {
@@ -111,7 +243,7 @@ it("keeps one add bar, preserves drafts and creates selected-project or global t
     expect(await page.getByRole("link", { name: "Selected project task" }).count()).toBe(0);
     await page.getByRole("link", { name: "Global from project" }).click();
     expect(await page.locator("m-task-page textarea").inputValue()).toBe("First line\nSecond line");
-    await page.getByRole("link", { name: "All tasks" }).click();
+    await page.getByRole("link", { name: "Global tasks" }).click();
     await page.getByRole("link", { name: "Projects", exact: true }).click();
     await page.getByRole("link", { name: "Next release", exact: false }).click();
     await page.getByRole("link", { name: "Selected project task", exact: true }).waitFor();
@@ -256,7 +388,7 @@ it("creates, edits and reopens tasks with both statuses using durable local data
       .toContain("Saved");
     await selectStatus(page, "Todo");
     await page.locator("textarea[name=description]:visible").fill("");
-    await page.getByRole("link", { name: "All tasks" }).click();
+    await page.getByRole("link", { name: "Global tasks" }).click();
     await page.locator('[data-status="todo"] .task-link').waitFor();
     expect(await page.locator(".task-link").textContent()).toContain("Review revised");
     expect(await page.locator(".task-description").count()).toBe(0);
@@ -267,12 +399,12 @@ it("creates, edits and reopens tasks with both statuses using durable local data
     await editTitle.fill("");
     await page.locator("textarea[name=description]:visible")
       .fill("Description without replacing title");
-    await page.getByRole("link", { name: "All tasks" }).click();
+    await page.getByRole("link", { name: "Global tasks" }).click();
     await page.getByRole("link", { name: "Review revised launch notes" }).click();
     expect(await editTitle.inputValue()).toBe("Review revised launch notes");
     expect(await page.locator("textarea[name=description]:visible").inputValue())
       .toBe("Description without replacing title");
-    await page.getByRole("link", { name: "All tasks" }).click();
+    await page.getByRole("link", { name: "Global tasks" }).click();
     await page.getByRole("button", { name: "Mark Review revised launch notes done" }).click();
     await page.locator('[data-status="done"] .task-link').waitFor();
     await page.getByRole("button", { name: "Task details", exact: true }).click();

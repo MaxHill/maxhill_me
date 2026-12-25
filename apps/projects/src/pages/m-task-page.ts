@@ -19,6 +19,8 @@ export class MTaskPage extends MElement {
   private loaded = false;
   private message = "";
   private projects: Project[] = [];
+  private failed = false;
+  private error = false;
 
   async connectedCallback() {
     this.render();
@@ -28,6 +30,7 @@ export class MTaskPage extends MElement {
       this.unsubscribe = this.db.subscribe(() => void this.load());
       await this.load();
     } catch (error) {
+      this.failed = this.error = true;
       this.message = `Could not open task: ${String(error)}`;
       this.render();
     }
@@ -41,6 +44,7 @@ export class MTaskPage extends MElement {
     this.task = undefined;
     this.loaded = false;
     this.message = "";
+    this.failed = this.error = false;
     this.render();
     void this.load();
   }
@@ -71,16 +75,19 @@ export class MTaskPage extends MElement {
     if (value === this.task?.[field] && this.drafts[field] === undefined) { return; }
     this.drafts[field] = value;
     clearTimeout(this.timer);
-    this.setMessage(field === "title" && !value.trim()
-      ? "A title is required. Your previous title is retained." : "Saving on this device…");
+    const invalid = field === "title" && !value.trim();
+    this.setMessage(invalid
+      ? "A title is required. Your previous title is retained."
+      : "Saving on this device…", invalid);
     if (immediate) { void this.save(); }
     else { this.timer = window.setTimeout(() => void this.save(), 400); }
   };
 
-  private setMessage(message: string) {
+  private setMessage(message: string, error = false) {
     this.message = message;
+    this.error = error;
     const status = this.querySelector(".save-status");
-    if (status) { status.textContent = message; }
+    if (status) { status.textContent = message; status.setAttribute("data-error", String(error)); }
   }
 
   private async save() {
@@ -101,12 +108,13 @@ export class MTaskPage extends MElement {
           delete this.drafts[field];
         }
       }
-      this.setMessage(this.drafts.title !== undefined && !this.drafts.title.trim()
+      const invalid = this.drafts.title !== undefined && !this.drafts.title.trim();
+      this.setMessage(invalid
         ? "A title is required. Your previous title is retained."
-        : "Saved on this device. Changes sync when connected.");
+        : "Saved on this device. Changes sync when connected.", invalid);
     } catch (error) {
       if (this.task?._key === task._key) {
-        this.setMessage(`Could not save: ${String(error)}. Edit again to retry.`);
+        this.setMessage(`Could not save: ${String(error)}. Your edit is still in the form.`, true);
       }
     }
   }
@@ -122,13 +130,21 @@ export class MTaskPage extends MElement {
       if (completed) { playCompletionReward(); }
       this.setMessage("Saved on this device. Changes sync when connected.");
     } catch (error) {
-      if (this.task === task) { task.status = previous; }
-      this.setMessage(`Could not change status: ${String(error)}`);
+      if (this.task === task) {
+        task.status = previous;
+        const picker = this.querySelector<HTMLElement & { select(option: HTMLElement): void }>(
+          "m-combobox");
+        const option = picker?.querySelector<HTMLElement>(`m-option[value="${previous}"]`);
+        if (option) { picker?.select(option); }
+      }
+      this.setMessage(`Could not change status: ${String(error)}. Try again.`, true);
     }
   };
 
   private render() {
     const task = this.task;
+    const project = this.projects.find((item) => item._key === task?.projectId);
+    if (task && this.isConnected) { document.title = `${task.title} · Projects`; }
     this.commands.set(task ? [
       { id: "edit-title", label: "Edit title", group: "Task",
         run: () => this.querySelector<HTMLInputElement>("input[name=title]")?.focus() },
@@ -138,11 +154,17 @@ export class MTaskPage extends MElement {
         run: () => void this.status(task.status === "todo" ? "done" : "todo") },
     ] : []);
     render(page({
-      title: task ? "Task" : this.loaded ? "Task not found" : "Opening task…",
+      title: task?.title ?? (this.failed ? "Could not open task"
+        : this.loaded ? "Task not found" : "Opening task…"),
       back: { href: task?.projectId ? `/projects/${task.projectId}` : "/",
-        label: task?.projectId ? "Project" : "All tasks" },
+        label: task?.projectId ? project?.title ?? "Project" : "Global tasks" },
       content: html`
         <p class="save-status" role="status"></p>
+        ${this.failed ? html`<p>Your local data has not been changed.</p>
+          <button type="button" class="button" data-variant="secondary"
+            @click=${() => location.reload()}>Reload task</button>` : ""}
+        ${task ? taskForm({ task, onChange: this.change,
+          onStatus: (status) => void this.status(status) }) : ""}
         ${task ? html`<label class="field">Project
           <select aria-label="Project" .value=${task.projectId ?? ""}
             @change=${async (event: Event) => {
@@ -150,8 +172,12 @@ export class MTaskPage extends MElement {
             try {
               await this.db.table("tasks").set(task._key, { projectId });
               await this.load();
-              this.setMessage("Project association saved on this device.");
-            } catch (error) { this.setMessage(String(error)); }
+              const name = this.projects.find((item) => item._key === projectId)?.title;
+              this.setMessage(`Moved to ${name ?? "Global tasks"}. Saved on this device.`);
+            } catch (error) {
+              (event.target as HTMLSelectElement).value = task.projectId ?? "";
+              this.setMessage(`Could not move task: ${String(error)}. Try again.`, true);
+            }
           }}>
             <option value="" ?selected=${!task.projectId}>Global task</option>
             ${task.projectId && !this.projects.some((item) => item._key === task.projectId)
@@ -159,13 +185,11 @@ export class MTaskPage extends MElement {
             ${this.projects.map((item) => html`<option value=${item._key}
               ?selected=${task.projectId === item._key}>${item.title}</option>`)}
           </select></label>` : ""}
-        ${task ? taskForm({ task, onChange: this.change,
-            onStatus: (status) => void this.status(status) })
-          : this.loaded ? html`<m-empty-state title="$ projects --show"
+        ${!task && this.loaded ? html`<m-empty-state title="$ projects --show"
               message="This task does not exist in this workspace."></m-empty-state>` : html``}`,
     }), this);
     // This status is updated without rerendering the focused text controls.
     this.setMessage(this.message ||
-      (task ? "Text saves after a short pause. Status saves immediately." : ""));
+      (task ? "Text saves after a short pause. Status saves immediately." : ""), this.error);
   }
 }

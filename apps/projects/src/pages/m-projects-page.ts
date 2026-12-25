@@ -15,15 +15,23 @@ export class MProjectsPage extends MElement {
   private message = "";
   private loaded = false;
   private creating = false;
+  private adding = false;
+  private failed = false;
+  private error = false;
   private loadVersion = 0;
   attributeChangedCallback() { if (this.db) { void this.load(); } }
   async connectedCallback() {
+    this.render();
     try {
       this.db = await getDB();
       if (!this.isConnected) { return; }
       this.unsubscribe = this.db.subscribe(() => void this.load());
       await this.load();
-    } catch (error) { this.message = String(error); this.render(); }
+    } catch (error) {
+      this.failed = this.error = true;
+      this.message = `Could not open projects: ${String(error)}`;
+      this.render();
+    }
   }
   disconnectedCallback() { this.unsubscribe?.(); this.commands.clear(); }
   private async load() {
@@ -33,7 +41,7 @@ export class MProjectsPage extends MElement {
       projects.push(project);
     }
     if (!this.isConnected || version !== this.loadVersion) { return; }
-    this.projects = projects;
+    this.projects = projects.sort((a, b) => a.title.localeCompare(b.title));
     this.loaded = true;
     this.render();
   }
@@ -41,74 +49,127 @@ export class MProjectsPage extends MElement {
     event.preventDefault();
     const form = event.currentTarget as HTMLFormElement;
     const data = new FormData(form);
-    const title = String(data.get("title")).trim();
-    if (!title) { form.querySelector<HTMLInputElement>("input")!.focus(); return; }
+    const input = form.querySelector<HTMLInputElement>("input")!;
+    const title = input.value.trim();
+    input.setCustomValidity(title ? "" : "Enter a project title.");
+    if (!form.reportValidity()) { return; }
     if (this.creating) { return; }
     this.creating = true;
-    const button = form.querySelector<HTMLButtonElement>("button")!;
-    button.disabled = true;
+    this.error = false;
+    this.message = "Creating project on this device…";
+    this.render();
     const key = crypto.randomUUID();
     try {
       await this.db.table("projects").set(key, { title,
         description: String(data.get("description")), createdAt: new Date().toISOString() });
       goTo(`/projects/${key}`);
-    } catch (error) { this.message = String(error); this.render(); }
-    finally { this.creating = false; button.disabled = false; }
+    } catch (error) {
+      this.error = true;
+      this.message = `Could not create project: ${String(error)}. Your draft is kept here.`;
+    } finally {
+      this.creating = false;
+      if (this.isConnected) { this.render(); }
+    }
   };
   private edit = async (project: Project, field: "title" | "description", event: Event) => {
     const input = event.target as HTMLInputElement;
     const value = field === "title" ? input.value.trim() : input.value;
     if (field === "title" && !value) {
+      input.setCustomValidity("Enter a project title.");
+      this.error = true;
       this.message = "A title is required. The previous title is retained.";
       this.render(); return;
     }
+    this.error = false;
+    this.message = "Saving project on this device…";
+    this.render();
     try {
       await this.db.table("projects").set(project._key, { [field]: value });
-      this.message = "Project saved on this device.";
-    } catch (error) { this.message = String(error); }
+      this.message = "Project saved on this device. Changes sync when connected.";
+    } catch (error) {
+      this.error = true;
+      this.message = `Could not save project: ${String(error)}. Edit again to retry.`;
+    }
     this.render();
   };
+
+  private openCreate = () => {
+    this.adding = true;
+    this.render();
+    this.querySelector<HTMLInputElement>(".project-form input")?.focus();
+  };
+
+  private form(project?: Project) {
+    const description = html`<label class="field">Project description (optional)
+      <textarea name="description" rows="3" .value=${project?.description ?? ""}
+        @change=${(event: Event) => project && void this.edit(project, "description", event)}
+      ></textarea></label>`;
+    return html`<form class="project-form stack" data-gap="3" aria-label=${project
+      ? "Edit project" : "New project"}
+      @submit=${(event: SubmitEvent) => {
+        if (!project) { void this.create(event); return; }
+        event.preventDefault();
+        (event.currentTarget as HTMLFormElement).querySelector("input")
+          ?.dispatchEvent(new Event("change", { bubbles: true }));
+      }}>
+      <label class="field">Project title (required)
+        <input name="title" required .value=${project?.title ?? ""} autocomplete="off"
+          @input=${(event: Event) => (event.target as HTMLInputElement).setCustomValidity("")}
+          @change=${(event: Event) => project && void this.edit(project, "title", event)}>
+      </label>
+      ${project ? description : html`<details class="disclosure">
+        <summary>Add description</summary>${description}</details>`}
+      ${project ? "" : html`<div class="form-actions">
+        <button type="submit" class="button" data-variant="secondary" ?disabled=${this.creating}>
+          ${this.creating ? "Creating…" : "Create project"}</button>
+        ${this.projects.length ? html`<button type="button" class="button" data-variant="secondary"
+          ?disabled=${this.creating} @click=${() => {
+            this.adding = false; this.render();
+            this.querySelector<HTMLButtonElement>("[data-new-project]")?.focus();
+          }}>Close</button>` : ""}
+      </div>`}
+    </form>`;
+  }
+
   private render() {
     const key = this.getAttribute("project-key");
     const project = this.projects.find((item) => item._key === key);
+    if (project && this.isConnected) { document.title = `${project.title} · Projects`; }
     this.commands.set([
-      { id: "global", label: "Global tasks", group: "Pages", run: () => goTo("/") },
-      { id: "projects", label: "All projects", group: "Pages", run: () => goTo("/projects") },
+      ...(!key && this.loaded ? [{ id: "new-project", label: "New project", group: "Projects",
+        run: this.openCreate }] : []),
       ...this.projects.map((item) => ({ id: item._key, label: `Open ${item.title}`,
         group: "Projects", run: () => goTo(`/projects/${item._key}`) })),
     ]);
-    render(page({ title: key ? project?.title ?? "Project not found" : "Projects",
+    render(page({ title: key ? project?.title ?? (this.loaded ? "Project not found"
+      : "Opening project…") : "Projects",
+      actions: !key && this.loaded && this.projects.length ? html`<button type="button"
+        class="button" data-variant="secondary" data-new-project aria-expanded=${this.adding}
+        aria-controls="new-project-form" @click=${this.openCreate}>New project</button>` : html``,
       content: html`
-        <nav class="workspace-nav"><a href="/projects" aria-current="page">Projects</a>
+        <nav class="workspace-nav" aria-label="Workspace pages">
+          <a href="/projects" aria-current="page">Projects</a>
           <a href="/">Global tasks</a></nav>
-        <p role="status">${this.message}</p>
-        ${key ? project ? html`
-          <section class="project-details">
-            <label class="field">Project title (required)<input required .value=${project.title}
-              @change=${(event: Event) => void this.edit(project, "title", event)}></label>
-            <label class="field">Project description (optional)
-              <textarea rows="3" .value=${project.description}
-                @change=${(event: Event) => void this.edit(project, "description", event)}
-              ></textarea>
-            </label>
-          </section>
+        <p class="save-status" role="status" data-error=${this.error}>${this.message}</p>
+        ${this.failed ? html`<p>Your local data has not been changed.</p>
+          <button type="button" class="button" data-variant="secondary"
+            @click=${() => location.reload()}>Reload projects</button>`
+          : !this.loaded ? html`<p role="status">Opening projects…</p>` : key ? project ? html`
+          ${project.description ? html`<p class="project-summary">${project.description}</p>` : ""}
+          <details class="disclosure"><summary>Project details</summary>
+            <p class="save-status">Text saves when you leave a field.</p>
+            ${this.form(project)}</details>
           <m-tasks-page project-key=${project._key}></m-tasks-page>`
-          : html`<p>${this.loaded
-            ? "This project does not exist in this workspace." : "Opening…"}</p>`
+          : html`<p>This project does not exist in this workspace.</p>`
           : html`
             <ul class="project-list">${this.projects.map((item) => html`<li>
               <a href=${`/projects/${item._key}`}><strong>${item.title}</strong>
                 <span>${item.description}</span></a></li>`)}</ul>
             ${this.projects.length ? "" : html`<m-empty-state title="$ projects --list"
-              message="No projects yet. Give your work a place to grow."></m-empty-state>`}
-            <section class="project-details"><h2>New project</h2>
-              <form class="stack" data-gap="4" @submit=${this.create}>
-                <label class="field">Project title (required)<input name="title" required></label>
-                <label class="field">Project description (optional)
-                  <textarea name="description" rows="3"></textarea></label>
-                <button class="button">Create project</button>
-              </form>
-            </section>`}
+              message="Create a project for related tasks, or keep tasks global."></m-empty-state>`}
+            <section id="new-project-form" class="project-details" aria-label="New project"
+              ?hidden=${this.projects.length > 0 && !this.adding}><h2>New project</h2>
+              ${this.form()}</section>`}
       `,
     }), this);
   }

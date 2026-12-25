@@ -16,6 +16,7 @@ export class MTasksPage extends MElement {
   private commands = new PageCommands();
   private message = "";
   private loaded = false;
+  private failed = false;
 
   async connectedCallback() {
     this.render();
@@ -25,6 +26,7 @@ export class MTasksPage extends MElement {
       this.unsubscribe = this.db.subscribe(() => void this.load());
       await this.load();
     } catch (error) {
+      this.failed = true;
       this.message = `Could not open tasks: ${String(error)}`;
       this.render();
     }
@@ -97,16 +99,22 @@ export class MTasksPage extends MElement {
           group: "Status", run: () => void this.toggle(task) },
       ]),
     ] : []);
-    render(page({
-      title: "Tasks",
-      content: html`
-        ${this.hasAttribute("project-key") ? "" : html`<nav class="workspace-nav">
+    const content = html`
+        ${this.hasAttribute("project-key") ? "" : html`<nav class="workspace-nav"
+          aria-label="Workspace pages">
           <a href="/projects">Projects</a><a href="/" aria-current="page">Global tasks</a></nav>`}
-        <p class="save-status" role="status">${this.message}</p>
-        ${!this.loaded ? html`<p>Opening tasks…</p>` : this.tasks.length
-          ? html`${this.group("todo")}${this.group("done")}`
+        <p class="save-status" role="status" data-error=${this.failed
+          || this.message.startsWith("Could not")}>${this.message}</p>
+        ${this.failed ? html`<p>Your local data has not been changed.</p>
+          <button type="button" class="button" data-variant="secondary"
+            @click=${() => location.reload()}>Reload tasks</button>`
+          : !this.loaded ? html`<p role="status">Opening tasks…</p>` : this.tasks.length
+          ? html`${this.group("todo")}${this.tasks.some((task) => task.status === "done")
+              ? this.group("done") : ""}`
           : html`<m-empty-state title="$ projects --list"
-              message="No tasks yet. Use the bottom bar to add one."></m-empty-state>`}`,
-    }), this);
+              message="No tasks yet. Use the bottom bar to add one."></m-empty-state>`}`;
+    render(this.hasAttribute("project-key") ? html`<section class="project-tasks"
+      aria-label="Project tasks">${content}</section>`
+      : page({ title: "Global tasks", content }), this);
   }
 }

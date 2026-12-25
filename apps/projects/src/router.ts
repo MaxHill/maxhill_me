@@ -38,7 +38,7 @@ const router = new UniversalRouter<TemplateResult>([
   {
     path: "",
     action: () => {
-      document.title = "Tasks · Projects";
+      document.title = "Global tasks · Projects";
       return html`<m-tasks-page></m-tasks-page>`;
     },
   },
@@ -55,7 +55,7 @@ const router = new UniversalRouter<TemplateResult>([
       document.title = "Not found · Projects";
       return page({
         title: "Page not found",
-        back: { href: "/", label: "All tasks" },
+        back: { href: "/", label: "Global tasks" },
         content: html``,
       });
     },
@@ -69,9 +69,11 @@ const tenantUI = new TenantControls({
 });
 let routeVersion = 0;
 let previousScope = "";
+let previousPath = "";
 installScopedLinks(document.getElementById("app")!);
 
-async function show(pathname = window.location.pathname): Promise<TemplateResult> {
+async function show(pathname = window.location.pathname,
+  scrollToTop = true): Promise<TemplateResult> {
   const version = ++routeVersion;
   const prepared = await tenantUI.prepare(pathname);
   const template =
@@ -90,13 +92,25 @@ async function show(pathname = window.location.pathname): Promise<TemplateResult
   const projectKey = prepared.path?.match(/^\/projects\/([^/]+)$/)?.[1] ?? "";
   render(html`${prepared.controls}${template}${prepared.path === null ? html``
     : html`<m-task-add project-key=${projectKey}></m-task-add>`}`, app);
+  if (previousPath && previousPath !== pathname) {
+    if (scrollToTop) { window.scrollTo(0, 0); }
+    requestAnimationFrame(() => {
+      if (version === routeVersion) {
+        app.querySelector<HTMLElement>("h1")?.focus({ preventScroll: true });
+      }
+    });
+  }
+  previousPath = pathname;
   return template;
 }
 
 // Same-origin links navigate without reloading the page.
 document.addEventListener("click", (event) => {
   const link = (event.target as Element).closest?.("a");
-  if (!link || link.origin !== window.location.origin || event.metaKey || event.ctrlKey) {
+  if (!link || link.origin !== window.location.origin || event.defaultPrevented
+    || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey
+    || link.hasAttribute("download")
+    || (link.target && link.target !== "_self") || link.hash) {
     return;
   }
   event.preventDefault();
@@ -104,7 +118,8 @@ document.addEventListener("click", (event) => {
   void show();
 });
 
-window.addEventListener("popstate", () => void show());
+window.addEventListener("popstate", (event) =>
+  void show(window.location.pathname, !event.isTrusted));
 
 // Signing in or out replaces the database. Remount the page so it opens the
 // new one, after every auth listener has run.
