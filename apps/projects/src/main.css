@@ -1,0 +1,134 @@
+@import "@maxhill/css";
+
+body { padding-top: var(--menu-height); }
+.main-menu {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--size-2);
+  min-height: var(--menu-height);
+  padding-inline: var(--size-2);
+  background: var(--color-background);
+  border-bottom: var(--border);
+  nav { display: flex; gap: var(--size-1); }
+  a { color: var(--color-text-mid); text-decoration: none; }
+  a:last-child { color: var(--color-text); }
+  a:hover { color: var(--color-text-link); }
+}
+.menu-icons { display: flex; align-items: center; gap: var(--size-1); }
+.icon-button {
+  display: grid;
+  place-items: center;
+  padding: var(--size-1);
+  color: var(--color-text);
+  background: none;
+  border: none;
+  cursor: pointer;
+  & > svg { grid-area: 1 / 1; }
+  &[aria-pressed="true"] > .sound-on,
+  &[aria-pressed="false"] > .sound-off { visibility: hidden; }
+  &:hover { background: var(--color-primary-fill-softer); }
+  &:active { background: var(--color-primary-fill-soft); }
+}
+button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visible {
+  outline: var(--outline);
+  outline-offset: 2px;
+}
+.page {
+  max-width: var(--size-content-3);
+  margin-inline: auto;
+  padding: var(--size-6) var(--body-margin) var(--size-8);
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4);
+}
+.page-header {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: var(--size-3);
+  padding-bottom: var(--size-4);
+  border-bottom: var(--border);
+  h1 { margin: 0; font: var(--h1); }
+}
+.page-label, .page-back, .task-state, .count {
+  font: var(--p2);
+  font-family: var(--ff-display);
+  color: var(--color-text-softer);
+}
+.page-label { margin: 0 0 var(--size-2); }
+.page-back { text-decoration: none; text-transform: uppercase; align-self: start; }
+.save-status { font: var(--p2); color: var(--color-text-softer); margin: 0; min-height: var(--size-3); }
+.task-group h2 {
+  display: flex;
+  align-items: center;
+  gap: var(--size-2);
+  font: var(--h2);
+  margin: 0 0 var(--size-2);
+}
+.task-list { padding: 0; margin: 0; list-style: none; }
+.task-row {
+  display: flex;
+  align-items: center;
+  gap: var(--size-2);
+  border-bottom: var(--border);
+  &:first-child { border-top: var(--border); }
+  &[data-status="done"] .task-title { color: var(--color-text-softer); }
+  &[data-status="done"] .task-status { color: var(--color-constructive-text-colorful); }
+}
+.task-status { flex: none; min-width: var(--size-7); min-height: var(--size-7); font: var(--h2); }
+.task-link {
+  flex: 1;
+  min-width: 0;
+  padding-block: var(--size-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-1);
+  color: var(--color-text);
+  text-decoration: none;
+  &:hover .task-title { color: var(--color-text-link); }
+}
+.task-title { overflow-wrap: anywhere; }
+.task-description { font: var(--p2); color: var(--color-text-softer); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.task-state { padding-inline-end: var(--size-2); }
+.group-empty { font: var(--p2); color: var(--color-text-softer); }
+.task-form { max-width: var(--size-content-2); width: 100%; }
+.field { display: flex; flex-direction: column; gap: var(--size-2); }
+.field input, .field textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: var(--size-7);
+  padding: var(--size-2);
+  font: var(--p);
+  color: var(--color-text);
+  background: var(--color-background);
+  border: var(--border);
+  border-radius: var(--radius-input);
+}
+.field textarea { resize: vertical; }
+.field input:user-invalid { border-color: var(--color-destructive-text-colorful); }
+.task-status-picker m-option {
+  display: block;
+  padding: var(--size-3) var(--size-2);
+  border-bottom: var(--border);
+  &:first-child { border-top: var(--border); }
+  &[selected]::after { content: "✓"; float: inline-end; margin-inline-start: var(--size-3); }
+}
+.form-actions { display: flex; flex-wrap: wrap; gap: var(--size-2); }
+.dialog {
+  width: min(var(--size-content-2), calc(100vw - var(--size-4) * 2));
+  box-sizing: border-box;
+  padding: var(--size-4);
+  color: var(--color-text);
+  background: var(--color-background);
+  border: var(--border);
+  h2 { font: var(--h2); margin: 0 0 var(--size-3); }
+  &::backdrop { background: oklch(0% 0 0 / 0.5); }
+}
+@media (max-width: 40rem) {
+  .page { padding-top: var(--size-4); }
+  .task-state { display: none; }
+}

@@ -1,0 +1,148 @@
+import { MElement } from "@maxhill/web-component-utils";
+import { html, render } from "lit-html";
+import { getDB, type DB, type Task } from "../db";
+import { page } from "../parts/page";
+import { taskForm } from "../parts/task-form";
+import { PageCommands } from "../page-commands";
+import { playCompletionReward } from "@maxhill/button-sounds/reward";
+
+export class MTaskPage extends MElement {
+  static tagName = "m-task-page";
+  static observedAttributes = ["task-key"];
+  private db!: DB;
+  private task: Task | undefined;
+  private unsubscribe?: () => void;
+  private commands = new PageCommands();
+  private drafts: Partial<Pick<Task, "title" | "description">> = {};
+  private timer: number | undefined;
+  private version = 0;
+  private loaded = false;
+  private message = "";
+
+  async connectedCallback() {
+    this.render();
+    try {
+      this.db = await getDB();
+      if (!this.isConnected) { return; }
+      this.unsubscribe = this.db.subscribe(() => void this.load());
+      await this.load();
+    } catch (error) {
+      this.message = `Could not open task: ${String(error)}`;
+      this.render();
+    }
+  }
+
+  attributeChangedCallback() {
+    if (!this.db) { return; }
+    clearTimeout(this.timer);
+    void this.save();
+    this.drafts = {};
+    this.task = undefined;
+    this.loaded = false;
+    this.message = "";
+    this.render();
+    void this.load();
+  }
+
+  disconnectedCallback() {
+    clearTimeout(this.timer);
+    void this.save();
+    this.unsubscribe?.();
+    this.commands.clear();
+    this.version++;
+  }
+
+  private async load() {
+    const version = ++this.version;
+    const task = await this.db.table("tasks").get(this.getAttribute("task-key")!);
+    if (!this.isConnected || version !== this.version) { return; }
+    this.task = task ? { ...task, ...this.drafts } : undefined;
+    this.loaded = true;
+    this.render();
+  }
+
+  private change = (field: "title" | "description", value: string, immediate: boolean) => {
+    if (value === this.task?.[field] && this.drafts[field] === undefined) { return; }
+    this.drafts[field] = value;
+    clearTimeout(this.timer);
+    this.setMessage(field === "title" && !value.trim()
+      ? "A title is required. Your previous title is retained." : "Saving on this device…");
+    if (immediate) { void this.save(); }
+    else { this.timer = window.setTimeout(() => void this.save(), 400); }
+  };
+
+  private setMessage(message: string) {
+    this.message = message;
+    const status = this.querySelector(".save-status");
+    if (status) { status.textContent = message; }
+  }
+
+  private async save() {
+    if (!this.task || !this.db) { return; }
+    const task = this.task;
+    const captured = { ...this.drafts };
+    const changes = { ...captured };
+    if (changes.title !== undefined) {
+      if (!changes.title.trim()) { delete changes.title; }
+      else { changes.title = changes.title.trim(); }
+    }
+    if (!Object.keys(changes).length) { return; }
+    try {
+      await this.db.table("tasks").set(task._key, changes);
+      if (this.task?._key !== task._key) { return; }
+      for (const field of ["title", "description"] as const) {
+        if (changes[field] !== undefined && this.drafts[field] === captured[field]) {
+          delete this.drafts[field];
+        }
+      }
+      this.setMessage(this.drafts.title !== undefined && !this.drafts.title.trim()
+        ? "A title is required. Your previous title is retained."
+        : "Saved on this device. Changes sync when connected.");
+    } catch (error) {
+      if (this.task?._key === task._key) {
+        this.setMessage(`Could not save: ${String(error)}. Edit again to retry.`);
+      }
+    }
+  }
+
+  private status = async (status: Task["status"]) => {
+    if (!this.task || this.task.status === status) { return; }
+    const completed = this.task.status !== "done" && status === "done";
+    const task = this.task;
+    const previous = task.status;
+    task.status = status;
+    try {
+      await this.db.table("tasks").set(task._key, { status });
+      if (completed) { playCompletionReward(); }
+      this.setMessage("Saved on this device. Changes sync when connected.");
+    } catch (error) {
+      if (this.task === task) { task.status = previous; }
+      this.setMessage(`Could not change status: ${String(error)}`);
+    }
+  };
+
+  private render() {
+    const task = this.task;
+    this.commands.set(task ? [
+      { id: "edit-title", label: "Edit title", group: "Task",
+        run: () => this.querySelector<HTMLInputElement>("input[name=title]")?.focus() },
+      { id: "edit-description", label: "Edit description", group: "Task",
+        run: () => this.querySelector<HTMLTextAreaElement>("textarea")?.focus() },
+      { id: "status", label: `Mark ${task.status === "todo" ? "done" : "todo"}`, group: "Task",
+        run: () => void this.status(task.status === "todo" ? "done" : "todo") },
+    ] : []);
+    render(page({
+      title: task ? "Task" : this.loaded ? "Task not found" : "Opening task…",
+      back: { href: "/", label: "All tasks" },
+      content: html`
+        <p class="save-status" role="status"></p>
+        ${task ? taskForm({ task, onChange: this.change,
+            onStatus: (status) => void this.status(status) })
+          : this.loaded ? html`<m-empty-state title="$ projects --show"
+              message="This task does not exist in this workspace."></m-empty-state>` : html``}`,
+    }), this);
+    // This status is updated without rerendering the focused text controls.
+    this.setMessage(this.message ||
+      (task ? "Text saves after a short pause. Status saves immediately." : ""));
+  }
+}

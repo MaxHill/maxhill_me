@@ -49,8 +49,8 @@ function syncToggles(): void {
 }
 
 /**
- * Play `name` when a control in SOUND_TARGETS is pressed, including controls
- * added later and controls in open shadow roots. Every `.sound-toggle` button
+ * Play `name` on pointer and keyboard presses, including controls added later,
+ * listbox navigation, and controls in open shadow roots. Every `.sound-toggle` button
  * mutes and unmutes, clicking only when it turns sound on; its `aria-pressed`
  * is true while muted. The setting persists in localStorage and syncs across
  * tabs.
@@ -74,6 +74,30 @@ export function installPageSounds(
     play(press);
     window.addEventListener('pointerup', () => play(release), { once: true });
   });
+
+  // Native controls activate from the keyboard without pointer events. Listbox
+  // navigation stops bubbling, so listen in capture before its own handler.
+  document.addEventListener('keydown', (event) => {
+    if (event.repeat || event.isComposing || event.metaKey || event.ctrlKey || event.altKey) {
+      return;
+    }
+    const target = pressedControl(event) ?? event.composedPath().find(
+      (node): node is Element => node instanceof Element &&
+        node.matches('[role="listbox"], [role="combobox"]'),
+    );
+    if (!target || target.matches(':disabled, [aria-disabled="true"], .sound-toggle')) {
+      return;
+    }
+    const navigation = target.matches('[role="listbox"], [role="combobox"]') &&
+      ['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key);
+    const activation = event.key === 'Enter' ||
+      (event.key === ' ' && !target.matches('a[href]'));
+    if (!activation && !navigation) {
+      return;
+    }
+    play(press);
+    window.addEventListener('keyup', () => play(release), { once: true, capture: true });
+  }, true);
 
   document.addEventListener('click', (event) => {
     if (!pressedControl(event)?.matches('.sound-toggle')) {

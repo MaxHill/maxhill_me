@@ -22,7 +22,8 @@ interface Props {
 
 const { entries, start = 1 } = Astro.props;
 
-// Wide screens put up to five panels in one row. Medium screens use rows of
+// Wide screens keep up to five panels in one row, then use balanced rows.
+// Medium screens use rows of
 // three (or two, when three would leave one panel alone) on a 6-column grid,
 // and the panels of a shorter last row stretch to fill it, so no row ends
 // with a lone panel or an empty cell.
@@ -32,7 +33,7 @@ const lastRow = n % perRow || perRow;
 const span = (i: number) => 6 / (i >= n - lastRow ? lastRow : perRow);
 ---
 
-<div class="index" style={`--cols-wide: ${Math.min(n, 5)}`}>
+<div class="index" style={`--cols-wide: ${n > 5 ? perRow : n}`}>
   {
     entries.map((entry, i) => (
       <a

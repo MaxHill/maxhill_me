@@ -1,0 +1,9 @@
+projects.maxhill.me {
+    root * /opt/projects/current
+    try_files {path} /index.html
+    file_server
+    encode zstd gzip
+    # PWA: never cache the service worker, the page shell, or the manifest.
+    @nocache path /service-worker.js /index.html /manifest.webmanifest
+    header @nocache Cache-Control "no-store, no-cache, must-revalidate"
+}

@@ -171,6 +171,8 @@ await $`install -m 644 ${`${V}/golf/golf.caddy`} /etc/caddy/sites/golf.caddy`;
 
 await $`install -m 644 ${`${V}/streaks/streaks.caddy`} /etc/caddy/sites/streaks.caddy`;
 
+await $`install -m 644 ${`${V}/projects/projects.caddy`} /etc/caddy/sites/projects.caddy`;
+
 await $`install -m 644 ${`${V}/admin/admin.caddy`} /etc/caddy/sites/admin.caddy`;
 
 await $`install -m 644 ${`${V}/alert-on-failure/alert-on-failure@.service`} \
@@ -178,7 +180,9 @@ await $`install -m 644 ${`${V}/alert-on-failure/alert-on-failure@.service`} \
 await $`install -D -m 644 ${`${V}/litestream/litestream.override.service`} \
   /etc/systemd/system/litestream.service.d/override.conf`;
 
-const apps = ["syncdb-server", "auth", "site", "golf", "streaks", "admin", "alert-on-failure"];
+const apps = [
+  "syncdb-server", "auth", "site", "golf", "streaks", "projects", "admin", "alert-on-failure",
+];
 for (const app of apps) {
   await $`mkdir -p /opt/${app} /etc/${app}`;
   await $`chown deploy:deploy /opt/${app} /etc/${app}`;
