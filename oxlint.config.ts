@@ -32,6 +32,12 @@ export default defineConfig({
       files: ['scripts/dither-svg/index.ts'],
       rules: { 'maxhill/assertions-per-function': 'off' },
     },
+    {
+      // Each check function asserts its inputs and outputs; its filter and map
+      // callbacks are one-line predicates that own no invariants of their own.
+      files: ['scripts/check-repo/*.ts'],
+      rules: { 'maxhill/assertions-per-function': 'off' },
+    },
   ],
   ignorePatterns: [
     // Apps and packages run lint with their own configs and type-aware settings.

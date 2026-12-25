@@ -1,10 +1,17 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
-const apps = ["syncdb-server", "alert-on-failure", "auth", "litestream"];
+// Every app with an encrypted env file decrypts it on the box with this one command.
+const apps: string[] = [];
+for (const entry of await readdir(new URL("./", import.meta.url), { recursive: true })) {
+	if (entry.endsWith(".prod.enc.env")) {
+		apps.push(entry.split("/")[0]);
+	}
+}
+assert(apps.length >= 4, "Expected encrypted env files under vps/");
 
 async function checkSopsCommand(app: string, directory: string): Promise<void> {
 	assert(apps.includes(app));

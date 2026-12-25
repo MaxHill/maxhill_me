@@ -9,7 +9,7 @@ It also contains the tools that provision and deploy one OVHcloud VPS.
 
 **App**: A deployable unit with source at `/apps/<name>/`. Today:
 `site` (Astro), `golf` (PWA), `streaks` (habit tracker), `projects` (tasks), `admin` (user and tenant overview),
-`syncdb-server` (OCaml, serves `sync`), `auth` (Bun-compiled). _Avoid_: service (ambiguous — see below),
+`syncdb-server` (OCaml, serves sync.maxhill.me), `auth` (Bun-compiled). _Avoid_: service (ambiguous — see below),
 project, package.
 
 **Service app**: An app whose deploy artifact is an executable binary,

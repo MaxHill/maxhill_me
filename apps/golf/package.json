@@ -3,9 +3,6 @@
   "version": "1.0.0",
   "description": "",
   "type": "module",
-  "scripts": {
-    "test:unit": "vitest run"
-  },
   "dependencies": {
     "@maxhill/stdx": "workspace:*",
     "@maxhill/button-sounds": "workspace:*",

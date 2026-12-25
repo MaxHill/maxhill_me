@@ -64,9 +64,10 @@ description = "Run root and workspace checks."
 depends = ["test:root", "//apps/...:test", "//packages/...:test"]
 
 [tasks."test:root"]
-description = "Lint root scripts and test the deployment commands locally."
+description = "Lint root scripts, check repository rules, and test the deployment commands locally."
 run = """
 pnpm exec oxlint oxlint.config.ts scripts vps
+pnpm exec tsx scripts/check-repo/index.ts
 pnpm exec tsx vps/deploy-commands.test.ts
 """
 
