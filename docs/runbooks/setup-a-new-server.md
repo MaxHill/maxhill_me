@@ -148,7 +148,6 @@ ssh deploy@$VPS_HOST 'journalctl -u litestream -n 30 --no-pager'
 
 For `deploy:sync`, first run can take 5 to 10 minutes.
 Apple Silicon uses amd64 emulation.
-See ADR 0003.
 
 For sync binary, expect `ELF 64-bit ... x86-64 ...`.
 For litestream, look for recurring `replica sync` logs.

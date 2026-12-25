@@ -1,7 +1,6 @@
 /**
  * Subscribe to server upstream-change wake-ups (SSE) and invoke a callback.
  * Uses fetch + Bearer auth (EventSource cannot set Authorization).
- * See docs/adr/0004-sse-upstream-change-wakeups.md.
  */
 
 export type UpstreamSubscribeOptions = {

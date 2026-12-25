@@ -43,11 +43,10 @@ sudo rm -rf /var/lib/<name>
 ## 3. Remove app references in the repo
 
 1. Delete `vps/<name>/`.
-2. Remove app `install` lines from `vps/bootstrap-remote.ts`.
-3. Remove `<name>` from the app loop in `vps/bootstrap-remote.ts`.
-4. Remove app lines from `vps/sudoers.deploy` for service apps.
-5. Remove the app task from `mise.toml`.
-6. Delete `apps/<name>/` if product code is retired.
+2. Delete `apps/<name>/` if product code is retired.
+3. Run `mise run test:root`. It lists every leftover reference, such as
+   the bootstrap `apps` entry, install lines, sudo grants, mise tasks, and
+   the `CONTEXT.md` app lists. Remove each one until it passes.
 
 ## 4. Remove DNS
 

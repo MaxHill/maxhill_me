@@ -1,4 +1,4 @@
-(** Process-local fan-out of tenant wake-ups (see ADR 0004). *)
+(** Process-local fan-out of tenant wake-ups. *)
 
 type event = Upstream_change
 

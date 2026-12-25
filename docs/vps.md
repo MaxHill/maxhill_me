@@ -9,17 +9,16 @@ from `*-remote.ts` files.
 
 - **One VPS** (OVHcloud). Ubuntu. Caddy for TLS. systemd for process
   management. No Docker runtime on the box.
-- **Four apps** — `syncdb-server` and `auth` are long-running services
-  (OCaml and Bun-compiled binaries). `site` and `golf` are static
-  (Astro and a PWA).
+- **Service apps and static apps** — `CONTEXT.md` lists today's apps of
+  each kind; `mise run test:root` keeps that list equal to `vps/`.
 - **One helper**, `alert-on-failure`.
   It is a systemd `@.service` template.
   It sends email through Resend when a service fails.
   Bootstrap installs the unit template.
   `vps/alert-on-failure/deploy.ts` ships the binary and env file.
 - **Three users on the box**: `ubuntu` (SSH access), `root` (bootstrap), and
-  `deploy` (runs every deploy, with narrow sudo grants to restart the two
-  services and reload Caddy — nothing else).
+  `deploy` (runs every deploy, with narrow sudo grants to restart each
+  service app and reload Caddy — nothing else).
 
 ---
 
@@ -33,30 +32,20 @@ from `*-remote.ts` files.
   Caddyfile                        → /etc/caddy/Caddyfile
   journald-retention.conf          → /etc/systemd/journald.conf.d/retention.conf
   sudoers.deploy                   → /etc/sudoers.d/deploy  (hand-written)
-  alert-on-failure/
-    alert-on-failure@.service      → /etc/systemd/system/
-    alert-on-failure.ts            compiled to on-box binary
-    alert-on-failure.prod.enc.env  decrypted on box to /etc/alert-on-failure/
+  <app>/
     deploy.ts                      local deploy orchestrator
     deploy-remote.ts               compiled Linux binary, runs on VPS
-  syncdb-server/
-    syncdb-server.service          → /etc/systemd/system/
-    sync.caddy                     → /etc/caddy/sites/
-    syncdb-server.prod.enc.env     decrypted to /etc/syncdb-server/syncdb-server.prod.env
-    (syncdb-server.dev.env — gitignored, plaintext)
-    deploy.ts                      local deploy orchestrator
-    deploy-remote.ts               compiled Linux binary, runs on VPS
-  auth/                            same shape as syncdb-server
-  site/
-    site.caddy                     → /etc/caddy/sites/
-    deploy.ts
-    deploy-remote.ts
-  golf/
-    golf.caddy                     → /etc/caddy/sites/
-    golf.build.env                 build-time VITE_* vars (public URLs, plaintext)
-    deploy.ts
-    deploy-remote.ts
+    <site>.caddy                   → /etc/caddy/sites/
+    <app>.service                  → /etc/systemd/system/   (service apps)
+    <app>.prod.enc.env             decrypted to /etc/<app>/<app>.prod.env (apps with secrets)
+    <app>.dev.env                  gitignored, plaintext (apps with secrets)
+    <app>.build.env                build-time VITE_* vars, plaintext (static apps)
 ```
+
+`alert-on-failure/` and `litestream/` are on-box helpers with the same
+shape but no `/apps/` source. `mise run test:root` checks that bootstrap
+installs every unit and Caddy file, that each app has its directories,
+sudo grant, and deploy tasks, and that units follow the conventions below.
 
 `bootstrap.ts` rsyncs `vps/`.
 It compiles and ships `bootstrap-remote.ts`.
@@ -75,11 +64,10 @@ Deploy uses one symlink swap at `/opt/<app>/current`.
   `vps/syncdb-server/deploy.ts` builds the image on first run. It caches opam state
   in a named volume (`maxhill-sync-opam-cache`). Docker must run on the
   machine that runs `mise run deploy:sync`. On Apple Silicon, the build is
-  emulated. Rationale: ADR 0003.
+  emulated.
 - **`auth`** (Bun) — `bun build --compile --target=bun-linux-x64` on the
   host. No container.
-- **`site`** (Astro) and **`golf`** (Vite/PWA) — static builds on the host,
-  then rsync.
+- **Static apps** (Astro or Vite) — static builds on the host, then rsync.
 
 ---
 
@@ -96,8 +84,8 @@ Deploy uses one symlink swap at `/opt/<app>/current`.
 | Remove an app                 | `docs/runbooks/remove-app.md`         |
 | Edit secrets and config       | `docs/runbooks/edit-secrets.md`       |
 
-`mise run deploy` deploys the four apps sequentially: sync, auth, site,
-then golf. GitHub Actions runs this same task after each push to `main` and
+`mise run deploy` deploys every app, one at a time, in the order its task
+lists them. GitHub Actions runs this same task after each push to `main` and
 also supports manual runs from the Actions tab. Deploys are serialized.
 Configure the repository secrets `VPS_SSH_KEY` and `VPS_SSH_KNOWN_HOSTS`.
 Bootstrap installs the public key in `vps/deploy.authorized_keys` for the
@@ -132,7 +120,7 @@ For dev, `mise` auto-loads `vps/<app>/<app>.dev.env` from `[env]._.file`.
 Run `mise run run` in `apps/<app>/`.
 Or run `mise --cd apps/<app> run run` from the repo root.
 
-**Static apps with build-time env** (`golf`): Vite inlines `VITE_*` vars
+**Static apps with build-time env** (`golf`, `streaks`, `admin`): Vite inlines `VITE_*` vars
 into the built bundle. Prod values live in `vps/<app>/<app>.build.env` —
 plaintext, committed, no secrets. Build-time env for static apps is public
 URLs by construction. The deploy script sources the file before
@@ -253,7 +241,6 @@ actually happens.
   `apps/syncdb-server` cross-builds in a Docker image from
   `vps/syncdb-server/Dockerfile.builder`.
   This avoids Mac-to-Linux OCaml cross-compile limits.
-  See ADR 0003.
   The VPS still runs plain ELF binaries under systemd.
 - **No manifest, no `kind` enum, no per-kind dispatch code** — each app has
   a hand-written deploy pair (`deploy.ts` + `deploy-remote.ts`).

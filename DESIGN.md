@@ -5,7 +5,8 @@ a monospace screen, and keys that click. The style is cassette futurism,
 built on a strict token system and the modern web platform.
 
 This file describes the look the apps share today and the direction new
-work should take. The site (`apps/site`), golf (`apps/golf`), streaks
+work should take. `mise run test:root` enforces its token, corner, color,
+and motion rules for CSS. The site (`apps/site`), golf (`apps/golf`), streaks
 (`apps/streaks`), admin (`apps/admin`), and the sign-in pages
 (`apps/auth`) all use it, through `@maxhill/css` and
 `@maxhill/components`.
@@ -159,10 +160,10 @@ Golf's `public/icon.svg` and `favicon.svg` are the templates.
 
 ## Known gaps
 
-Places where the code does not match this file yet:
+Places where the code does not match this file yet. CSS gaps, such as
+tokens that are used but never defined, are listed with reasons in
+`scripts/check-repo/known.ts`. Other gaps:
 
-- **`--h3` is used but not defined.** Golf and streaks style labels with
-  `font: var(--h3)`, which falls back to default text styling.
 - **Some edit forms have a Save button** instead of saving as you edit:
   golf's club form and golf's lag putting game form.
 - **Streaks has no CRT slider** in its menu; the site and golf do.

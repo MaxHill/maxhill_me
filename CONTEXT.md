@@ -28,38 +28,25 @@ Its source is in `/vps/alert-on-failure/`.
 
 ### VPS
 
-**/vps/**: Top-level directory for VPS operations.
-It contains `bootstrap.ts` and `bootstrap-remote.ts`.
-It contains box-wide config files, such as Caddyfile and sudoers.
-It contains the `alert-on-failure` helper.
-It contains one directory per app with unit files, Caddy config,
-encrypted config, `deploy.ts`, and `deploy-remote.ts`.
+**/vps/**: Top-level directory for VPS operations: bootstrap, box-wide
+config such as the Caddyfile and sudoers, and one directory per app with its
+units, Caddy site, encrypted config, and deploy scripts. Nothing under
+`/apps/` knows about the VPS. See `docs/vps.md`.
 _Avoid_: cicd/, ops/, infra/, deploy/.
 
-**Bootstrap**: Prepare a fresh Ubuntu box for this repo.
-You can also use it to align an existing box with repo changes.
-Run `mise run bootstrap`.
-This command rsyncs `/vps/`, compiles and ships `bootstrap-remote.ts`,
-and runs it as root.
-Bootstrap is idempotent.
-Bootstrap only adds or updates files. It does not remove files.
+**Bootstrap**: Prepare a fresh Ubuntu box, or align an existing one with
+the repo, with `mise run bootstrap`. Idempotent; it adds and updates files
+but never removes them.
 
-**Deploy**: Ship one app to the VPS.
-Each app has `vps/<app>/deploy.ts`.
-Run one app with `mise run deploy:<app>` or every app with
-`mise run deploy`. GitHub Actions runs the all-app task after pushes to main.
-The deploy script compiles and ships `deploy-remote.ts` with app files.
-Then it runs the remote binary as user `deploy` on the box.
-Deploy has three steps.
-Build local files.
-Rsync the artifact, encrypted config for service apps, and remote runner.
-Swap the `current` symlink atomically on the box.
-For service apps, decrypt config and restart the unit.
+**Deploy**: Ship one app to the VPS with `mise run deploy:<app>`, or every
+app with `mise run deploy`, which CI runs after pushes to main. A release
+is a new directory under `/opt/<app>/releases/` and an atomic swap of the
+`current` symlink.
 
-**Narrow sudo**: The `deploy` user's only sudo grants:
-`systemctl restart <app>.service` per registered service app, plus
-`systemctl reload caddy`. No wrapper, no `ALL`, no wildcards. Lives
-in `vps/sudoers.deploy` (hand-written), installed by bootstrap.
+**Narrow sudo**: The `deploy` user's only sudo grants are exact commands,
+such as `systemctl restart <app>.service` per service app and
+`systemctl reload caddy`. No wrapper, no `ALL`, no wildcards. Lives in
+`vps/sudoers.deploy`, installed by bootstrap.
 
 ### Sync
 

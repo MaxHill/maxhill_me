@@ -2,9 +2,8 @@
 
 Change a small set of files.
 Run two commands.
-This runbook stays manual on purpose.
-At four apps, this cost is small.
-If this hurts at eight or more apps, revisit this approach.
+This runbook stays manual on purpose; `mise run test:root`
+checks that the files agree.
 
 Pick a pattern:
 
@@ -81,43 +80,29 @@ Create three files:
   Keep the release symlink swap.
   Adjust paths for `<name>`.
 
-## 3. `vps/bootstrap-remote.ts`
+## 3. Wire it into bootstrap and the deploy tasks
 
-Add install lines next to the existing `syncdb-server` or `auth` block
-(service apps) or the `site` or `golf` block (static apps):
+Run:
 
 ```bash
-install -m 644 "$V/<name>/<name>.service" /etc/systemd/system/<name>.service   # service only
-install -m 644 "$V/<name>/<name>.caddy"   /etc/caddy/sites/<name>.caddy
+mise run test:root
 ```
 
-Add `<name>` to the per-app loop that creates `/opt/<app>/` and
-`/etc/<app>/`.
+It lists each missing piece with the line to add: the `install` lines and
+the `apps` entry in `vps/bootstrap-remote.ts`, the `systemctl enable` entry
+and the `vps/sudoers.deploy` restart grant for a service app, the `deploy`
+task in `apps/<name>/mise.toml`, and the `deploy:<name>` task in the root
+`mise.toml` and its place in the root `deploy` task. Repeat until it passes.
 
-## 4. `vps/sudoers.deploy` — service apps only
+Also add `<name>` to the matching "Today:" lists in `CONTEXT.md`; the same
+check compares them with `vps/`.
 
-Add:
-
-```
-deploy ALL=(root) NOPASSWD: /bin/systemctl restart <name>.service
-```
-
-## 5. `mise.toml`
-
-Add a task:
-
-```toml
-[tasks."deploy:<name>"]
-description = "Deploy <name>."
-depends = ["//apps/<name>:deploy"]
-```
-
-## 6. DNS
+## 4. DNS
 
 Point `<name>.maxhill.me` (or the hostname in `<name>.caddy`) at the VPS
 IP.
 
-## 7. Run it
+## 5. Run it
 
 ```bash
 mise run bootstrap        # installs the new unit and caddy site, chowns dirs

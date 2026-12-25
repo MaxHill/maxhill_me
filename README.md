@@ -7,7 +7,7 @@ Personal-site monorepo and tooling for the apps, packages, and VPS that run maxh
 - `apps/` — deployable apps (Astro site, Golf PWA, auth service, and sync server) plus the Zig compaction experiment.
 - `packages/` — shared web components, CSS, sync client, and development utilities.
 - `vps/` — bootstrap, per-app deploy scripts, systemd/Caddy configuration, and encrypted production settings.
-- `docs/adr/` — accepted architectural decisions; `docs/runbooks/` — operational procedures.
+- `docs/runbooks/` — operational procedures.
 - `scripts/integrate.ts` — local test/fuzz-and-merge workflow.
 
 The repository vocabulary and deploy model are defined in [`CONTEXT.md`](CONTEXT.md). VPS operations are described in [`docs/vps.md`](docs/vps.md).
