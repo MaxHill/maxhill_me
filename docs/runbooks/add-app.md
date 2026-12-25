@@ -94,9 +94,6 @@ and the `vps/sudoers.deploy` restart grant for a service app, the `deploy`
 task in `apps/<name>/mise.toml`, and the `deploy:<name>` task in the root
 `mise.toml` and its place in the root `deploy` task. Repeat until it passes.
 
-Also add `<name>` to the matching "Today:" lists in `CONTEXT.md`; the same
-check compares them with `vps/`.
-
 ## 4. DNS
 
 Point `<name>.maxhill.me` (or the hostname in `<name>.caddy`) at the VPS

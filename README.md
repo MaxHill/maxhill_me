@@ -10,7 +10,7 @@ Personal-site monorepo and tooling for the apps, packages, and VPS that run maxh
 - `docs/runbooks/` — operational procedures.
 - `scripts/integrate.ts` — local test/fuzz-and-merge workflow.
 
-The repository vocabulary and deploy model are defined in [`CONTEXT.md`](CONTEXT.md). VPS operations are described in [`docs/vps.md`](docs/vps.md).
+The repository vocabulary is defined in [`CONTEXT.md`](CONTEXT.md). VPS operations are described in [`docs/vps.md`](docs/vps.md).
 
 ## Prerequisites
 

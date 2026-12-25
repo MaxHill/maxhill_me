@@ -118,33 +118,6 @@ function checkLeftovers(repo: Repo): Violation[] {
 	return found;
 }
 
-/** CONTEXT.md names today's apps by kind; keep those lists equal to what vps/ deploys. */
-export function checkContextAppLists(repo: Repo): Violation[] {
-	if (!repo.has("CONTEXT.md")) {
-		return [];
-	}
-	const apps = vpsApps(repo);
-	const context = repo.read("CONTEXT.md");
-	const expected: [string, string[]][] = [
-		["App", [...apps.service, ...apps.static]],
-		["Service app", apps.service],
-		["Static app", apps.static],
-	];
-	const found: Violation[] = [];
-	for (const [term, names] of expected) {
-		const paragraph = context.split(/\n\n/u).find((text) => text.startsWith(`**${term}**`)) ?? "";
-		const today = paragraph.split("Today:")[1]?.split(/\.\s/u)[0] ?? "";
-		const listed = [...today.matchAll(/`([\w-]+)`/gu)].map((match) => match[1]).sort();
-		if (listed.join() !== [...names].sort().join()) {
-			found.push(violation("context-app-lists", term, `CONTEXT.md "${term}" lists today's apps `
-				+ `as [${listed.join(", ")}], but vps/ deploys [${[...names].sort().join(", ")}].`));
-		}
-	}
-	assert(expected.length === 3);
-	assert(found.length <= expected.length);
-	return found;
-}
-
 export function checkVpsWiring(repo: Repo): Violation[] {
 	const apps = vpsApps(repo);
 	const found = [

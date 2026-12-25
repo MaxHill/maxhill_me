@@ -45,8 +45,8 @@ sudo rm -rf /var/lib/<name>
 1. Delete `vps/<name>/`.
 2. Delete `apps/<name>/` if product code is retired.
 3. Run `mise run test:root`. It lists every leftover reference, such as
-   the bootstrap `apps` entry, install lines, sudo grants, mise tasks, and
-   the `CONTEXT.md` app lists. Remove each one until it passes.
+   the bootstrap `apps` entry, install lines, sudo grants, and mise tasks.
+   Remove each one until it passes.
 
 ## 4. Remove DNS
 

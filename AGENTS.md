@@ -3,7 +3,8 @@
 `CONTEXT.md` defines this repo's domain terms. Use them, and avoid the
 terms it lists under _Avoid_, in code, docs, and messages.
 
-Read `DESIGN.md` before you change anything people see.
+`DESIGN.md` describes the shared look and feel; consult it for UI work
+that has no existing component or page to follow.
 
 Run `mise run test:root` after any change, plus `mise run test` in each
 project you touched. `test:root` enforces the repo's conventions for

@@ -5,7 +5,7 @@ import { checkDesign } from "./design.ts";
 import { KNOWN } from "./known.ts";
 import { Repo, type Violation } from "./repo.ts";
 import { checkUnits } from "./units.ts";
-import { checkContextAppLists, checkVpsWiring } from "./vps.ts";
+import { checkVpsWiring } from "./vps.ts";
 import { checkWorkspace } from "./workspace.ts";
 
 // Usage: tsx scripts/check-repo/index.ts [--root <checkout>] [--json] [--all]
@@ -21,7 +21,6 @@ function runChecks(repo: Repo): Violation[] {
 	const found = [
 		...checkWorkspace(repo),
 		...checkVpsWiring(repo),
-		...checkContextAppLists(repo),
 		...checkUnits(repo),
 		...checkDesign(repo),
 	];

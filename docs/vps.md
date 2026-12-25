@@ -9,8 +9,8 @@ from `*-remote.ts` files.
 
 - **One VPS** (OVHcloud). Ubuntu. Caddy for TLS. systemd for process
   management. No Docker runtime on the box.
-- **Service apps and static apps** — `CONTEXT.md` lists today's apps of
-  each kind; `mise run test:root` keeps that list equal to `vps/`.
+- **Service apps and static apps** — a service app's `vps/<app>/` has a
+  systemd unit; a static app's has only a Caddy site.
 - **One helper**, `alert-on-failure`.
   It is a systemd `@.service` template.
   It sends email through Resend when a service fails.
