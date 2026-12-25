@@ -1,10 +1,8 @@
 import { MElement } from "@maxhill/web-component-utils";
 import { html, render } from "lit-html";
-import { createRef, "ref" as reference } from "lit-html/directives/ref.js";
 import { repeat } from "lit-html/directives/repeat.js";
 import { getDB, type DB, type Task } from "../db";
 import { page } from "../parts/page";
-import { taskForm, type TaskInput } from "../parts/task-form";
 import { goTo, PageCommands } from "../page-commands";
 import { playCompletionReward } from "@maxhill/button-sounds/reward";
 
@@ -15,10 +13,8 @@ export class MTasksPage extends MElement {
   private db!: DB;
   private unsubscribe?: () => void;
   private tasks: Task[] = [];
-  private dialog = createRef<HTMLDialogElement>();
   private commands = new PageCommands();
   private message = "";
-  private busy = false;
   private loaded = false;
 
   async connectedCallback() {
@@ -51,36 +47,6 @@ export class MTasksPage extends MElement {
     this.loaded = true;
     this.render();
   }
-
-  private openDialog = () => {
-    this.dialog.value?.querySelector("form")?.reset();
-    // The shared combobox resets its value and clears selection separately.
-    // Select through its public API so both the visible default and FormData agree.
-    this.dialog.value?.querySelector<HTMLElement & { selectFirst(): void }>("m-combobox")
-      ?.selectFirst();
-    this.dialog.value?.showModal();
-  };
-
-  private create = async (input: TaskInput) => {
-    if (this.busy || !input.title.trim()) { return; }
-    this.busy = true;
-    this.render();
-    try {
-      await this.db.table("tasks").set(crypto.randomUUID(), {
-        ...input, createdAt: new Date().toISOString(),
-        ...(this.getAttribute("project-key")
-          ? { projectId: this.getAttribute("project-key")! } : {}),
-      });
-      if (input.status === "done") { playCompletionReward(); }
-      this.dialog.value?.close();
-      this.message = "Task created on this device.";
-    } catch (error) {
-      this.message = `Could not create task: ${String(error)}`;
-    } finally {
-      this.busy = false;
-      this.render();
-    }
-  };
 
   private toggle = async (task: Task) => {
     try {
@@ -122,8 +88,6 @@ export class MTasksPage extends MElement {
 
   private render() {
     this.commands.set(this.loaded ? [
-      { id: "new-task", label: "New task", group: "Tasks",
-        keywords: "add create", run: this.openDialog },
       ...this.tasks.flatMap((task) => [
         { id: `open-${task._key}`, label: `Open ${task.title}`, group: "Tasks",
           keywords: "edit description",
@@ -135,9 +99,6 @@ export class MTasksPage extends MElement {
     ] : []);
     render(page({
       title: "Tasks",
-      actions: this.loaded && this.tasks.length
-        ? html`<button type="button" class="button" @click=${this.openDialog}>New task</button>`
-        : html``,
       content: html`
         ${this.hasAttribute("project-key") ? "" : html`<nav class="workspace-nav">
           <a href="/projects">Projects</a><a href="/" aria-current="page">Global tasks</a></nav>`}
@@ -145,15 +106,7 @@ export class MTasksPage extends MElement {
         ${!this.loaded ? html`<p>Opening tasks…</p>` : this.tasks.length
           ? html`${this.group("todo")}${this.group("done")}`
           : html`<m-empty-state title="$ projects --list"
-              message="No tasks yet. Start with a title; add context when you need it.">
-              <button slot="action" type="button" class="button"
-                @click=${this.openDialog}>New task</button>
-            </m-empty-state>`}
-        <dialog class="dialog" aria-labelledby="new-task-title" ${reference(this.dialog)}>
-          <h2 id="new-task-title">New task</h2>
-          ${taskForm({ onSubmit: (input) => void this.create(input), busy: this.busy,
-            onCancel: () => this.dialog.value?.close() })}
-        </dialog>`,
+              message="No tasks yet. Use the bottom bar to add one."></m-empty-state>`}`,
     }), this);
   }
 }

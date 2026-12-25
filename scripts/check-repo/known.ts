@@ -39,7 +39,6 @@ export const KNOWN: Record<string, Record<string, string>> = {
 			+ ":background:oklch(0% 0 0 / 0.5)"]: SCRIM,
 		"apps/golf/src/features/rounds/m-rounds-listing-page/index.css:background:oklch(0% 0 0 / 0.5)":
 			SCRIM,
-		"apps/projects/src/main.css:background:oklch(0% 0 0 / 0.5)": SCRIM,
 		"apps/site/src/components/layouts/ComponentsLayout.astro:background:oklch(0 0 0 / 0.5)": SCRIM,
 		"apps/streaks/src/main.css:background:oklch(0% 0 0 / 0.5)": SCRIM,
 		"packages/components/src/m-command-palette/index.css:background:oklch(0 0 0 / 0.45)": SCRIM,

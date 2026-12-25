@@ -1,6 +1,10 @@
 @import "@maxhill/css";
 
-body { padding-top: var(--menu-height); }
+html { scroll-padding-bottom: calc(var(--task-add-height, 0px) + var(--task-add-offset, 0px)); }
+body {
+  padding-top: var(--menu-height);
+  padding-bottom: calc(var(--task-add-height, 0px) + var(--task-add-offset, 0px));
+}
 .main-menu {
   position: fixed;
   inset: 0 0 auto;
@@ -33,7 +37,8 @@ body { padding-top: var(--menu-height); }
   &:hover { background: var(--color-primary-fill-softer); }
   &:active { background: var(--color-primary-fill-soft); }
 }
-button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visible {
+button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visible,
+select:focus-visible {
   outline: var(--outline);
   outline-offset: 2px;
 }
@@ -117,17 +122,59 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   &:first-child { border-top: var(--border); }
   &[selected]::after { content: "✓"; float: inline-end; margin-inline-start: var(--size-3); }
 }
-.form-actions { display: flex; flex-wrap: wrap; gap: var(--size-2); }
-.dialog {
-  width: min(var(--size-content-2), calc(100vw - var(--size-4) * 2));
+m-task-add {
+  position: fixed;
+  inset: auto 0 var(--task-add-offset, 0px);
+  z-index: 9;
+  display: flex;
+  flex-direction: column;
   box-sizing: border-box;
-  padding: var(--size-4);
-  color: var(--color-text);
+  overflow: hidden;
+  max-height: calc(var(--task-add-viewport, 100dvh) - var(--menu-height) - var(--size-4));
+  padding: var(--size-2) max(var(--body-margin), env(safe-area-inset-right))
+    max(var(--size-2), env(safe-area-inset-bottom))
+    max(var(--body-margin), env(safe-area-inset-left));
   background: var(--color-background);
-  border: var(--border);
-  h2 { font: var(--h2); margin: 0 0 var(--size-3); }
-  &::backdrop { background: oklch(0% 0 0 / 0.5); }
+  border-top: var(--border);
+  &[keyboard-open] { padding-bottom: var(--size-2); }
+  .task-form {
+    max-width: none;
+    min-height: 0;
+    flex-wrap: nowrap;
+    gap: var(--size-3);
+  }
+  .task-title-field { flex: 1; min-width: 0; }
+  .task-title-field > span { position: absolute; clip-path: inset(50%); }
+  .task-title-field input { min-width: 0; }
 }
+.task-add-shell {
+  width: 100%;
+  max-width: var(--size-content-3);
+  min-height: 0;
+  margin-inline: auto;
+  display: flex;
+  flex-direction: column;
+}
+.task-add-row { display: flex; align-items: center; gap: var(--size-2); flex-shrink: 0; }
+.task-add-row > button { flex-shrink: 0; min-height: var(--size-7); }
+.task-add-details { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.task-add-readout {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--size-2);
+  padding-top: var(--size-1);
+  font: var(--p2);
+  color: var(--color-text-softer);
+  overflow-wrap: anywhere;
+  flex-shrink: 0;
+}
+.task-add-readout > span:first-child {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.task-add-readout .save-status { flex: 1; }
 @media (max-width: 40rem) {
   .page { padding-top: var(--size-4); }
   .task-state { display: none; }

@@ -1,7 +1,7 @@
-import { html, nothing } from "lit-html";
-import type { Task } from "../db";
+import { html } from "lit-html";
+import type { Project, Task } from "../db";
 
-export type TaskInput = Pick<Task, "title" | "description" | "status">;
+export type TaskInput = Pick<Task, "title" | "description" | "status" | "projectId">;
 
 /** Native controls share the app tokens and keep form validation and keyboard semantics. */
 export function taskForm(options: {
@@ -9,8 +9,13 @@ export function taskForm(options: {
   onSubmit?: (input: TaskInput) => void;
   onChange?: (field: "title" | "description", value: string, immediate: boolean) => void;
   onStatus?: (status: Task["status"]) => void;
-  onCancel?: () => void;
+  onClear?: () => void;
   busy?: boolean;
+  add?: { expanded: boolean;
+    projects: Project[]; projectId: string;
+    onToggle: () => void;
+    onProject: (projectId: string) => void;
+  };
 }) {
   const submit = (event: SubmitEvent) => {
     event.preventDefault();
@@ -21,7 +26,8 @@ export function taskForm(options: {
     const data = new FormData(form);
     options.onSubmit?.({ title: title.value.trim(),
       description: String(data.get("description") ?? ""),
-      status: data.get("status") === "done" ? "done" : "todo" });
+      status: data.get("status") === "done" ? "done" : "todo",
+      ...(options.add?.projectId ? { projectId: options.add.projectId } : {}) });
   };
   const change = (event: Event) => {
     const input = event.target as HTMLInputElement | HTMLTextAreaElement;
@@ -32,36 +38,62 @@ export function taskForm(options: {
       options.onChange?.(input.name, input.value, event.type === "focusout");
     }
   };
+  const title = html`<label class="field task-title-field">
+        <span>${options.add ? "New task title" : "Title (required)"}</span>
+        <input name="title" required .value=${options.task?.title ?? ""}
+          placeholder="What needs to happen?" autocomplete="off" enterkeyhint="done">
+      </label>`;
   return html`
     <form class="task-form stack" data-gap="4" aria-label=${options.task ? "Edit task" : "New task"}
       @submit=${submit} @input=${change} @focusout=${change}>
-      <label class="field">Title (required)
-        <input name="title" required .value=${options.task?.title ?? ""}
-          placeholder="What needs to happen?" autocomplete="off">
-      </label>
-      <label class="field">Description (optional)
-        <textarea name="description" rows="5" .value=${options.task?.description ?? ""}
-          placeholder="Add a little context…"></textarea>
-      </label>
-      <m-combobox class="task-status-picker" name="status" label="Status" clearable="false"
-        value=${options.task?.status ?? "todo"} required
-        @m-combobox-select=${(event: CustomEvent<{ option: { value: string } }>) => {
-          const status = event.detail.option.value;
-          if (status === "todo" || status === "done") { options.onStatus?.(status); }
-        }}>
-        <span slot="after" aria-hidden="true">▾</span>
-        <!-- Keep both choices available when the input displays the current status. -->
-        ${(["todo", "done"] as const).map((status) => html`
-          <m-option value=${status} data-keywords="todo done"
-            aria-label=${status === "todo" ? "Todo" : "Done"}
-            ?selected=${(options.task?.status ?? "todo") === status}>
-            ${status === "todo" ? "Todo" : "Done"}
-          </m-option>`)}
-      </m-combobox>
-      ${options.onSubmit ? html`<div class="form-actions">
-        <button type="submit" class="button" ?disabled=${options.busy}>Create task</button>
+      ${options.add ? html`<div class="task-add-row">
+        ${title}
         <button type="button" class="button" data-variant="secondary"
-          @click=${options.onCancel}>Cancel</button>
-      </div>` : nothing}
+          aria-label="Task details" aria-expanded=${options.add.expanded}
+          aria-controls="task-add-details" @click=${options.add.onToggle}>
+          <span aria-hidden="true">${options.add.expanded ? "↓" : "↑"}</span>
+        </button>
+        <button type="submit" class="button" ?disabled=${options.busy}>Add task</button>
+      </div>
+      <div id="task-add-details" class="task-add-details" ?hidden=${!options.add.expanded}
+        ?inert=${!options.add.expanded}>
+        <div class="stack" data-gap="3">
+          ${taskDetails(options.task, options.onStatus, true)}
+          <label class="field">Project
+            <select name="projectId" aria-label="Project" .value=${options.add.projectId}
+              @change=${(event: Event) => options.add?.onProject(
+                (event.target as HTMLSelectElement).value)}>
+              <option value="" ?selected=${!options.add.projectId}>Global task</option>
+              ${options.add.projects.map((project) => html`<option value=${project._key}
+                ?selected=${options.add?.projectId === project._key}>${project.title}</option>`)}
+            </select>
+          </label>
+          <button type="button" class="button" data-variant="secondary"
+            @click=${options.onClear} ?disabled=${options.busy}>Clear draft</button>
+        </div>
+      </div>` : html`${title}${taskDetails(options.task, options.onStatus)}`}
     </form>`;
+}
+
+function taskDetails(task?: TaskInput, onStatus?: (status: Task["status"]) => void,
+  compact = false) {
+  return html`<label class="field">Description (optional)
+    <textarea name="description" rows=${compact ? "3" : "5"} .value=${task?.description ?? ""}
+      placeholder="Add a little context…"></textarea>
+    </label>
+    <m-combobox class="task-status-picker" name="status" label="Status" clearable="false"
+      value=${task?.status ?? "todo"} required
+      @m-combobox-select=${(event: CustomEvent<{ option: { value: string } }>) => {
+        const status = event.detail.option.value;
+        if (status === "todo" || status === "done") { onStatus?.(status); }
+      }}>
+      <span slot="after" aria-hidden="true">▾</span>
+      <!-- Keep both choices available when the input displays the current status. -->
+      ${(["todo", "done"] as const).map((status) => html`
+        <m-option value=${status} data-keywords="todo done"
+          aria-label=${status === "todo" ? "Todo" : "Done"}
+          ?selected=${(task?.status ?? "todo") === status}>
+          ${status === "todo" ? "Todo" : "Done"}
+        </m-option>`)}
+    </m-combobox>`;
 }

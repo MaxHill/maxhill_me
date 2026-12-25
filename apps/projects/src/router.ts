@@ -4,6 +4,7 @@ import { authClient } from "./auth";
 import { page } from "./parts/page";
 import { tenantData } from "./db";
 import { TenantControls } from "../../shared/tenant-ui";
+import { MTaskAdd } from "./parts/m-task-add";
 import {
   installScopedLinks,
   scopedPath,
@@ -60,6 +61,7 @@ const router = new UniversalRouter<TemplateResult>([
     },
   },
 ]);
+MTaskAdd.define();
 const tenantUI = new TenantControls({
   auth: authClient,
   data: tenantData,
@@ -85,7 +87,9 @@ async function show(pathname = window.location.pathname): Promise<TemplateResult
     render(html``, app);
   }
   previousScope = scope;
-  render(html`${prepared.controls}${template}`, app);
+  const projectKey = prepared.path?.match(/^\/projects\/([^/]+)$/)?.[1] ?? "";
+  render(html`${prepared.controls}${template}${prepared.path === null ? html``
+    : html`<m-task-add project-key=${projectKey}></m-task-add>`}`, app);
   return template;
 }
 
