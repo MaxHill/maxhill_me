@@ -4,7 +4,7 @@
  * shows its number, kind, an optional small drawing, a title, and a line of
  * text. Panels in one row share row tracks, so their titles line up.
  */
-export type Art = "tones" | "grid" | "nodes" | "target" | "week";
+export type Art = "tones" | "grid" | "nodes" | "target" | "week" | "tasks";
 
 export interface Entry {
   href: string;
@@ -52,6 +52,12 @@ const span = (i: number) => 6 / (i >= n - lastRow ? lastRow : perRow);
           </span>
         </span>
         <span class="art" aria-hidden="true">
+          {entry.art === "tasks" && (
+            <svg viewBox="0 0 120 60">
+              <path d="M14 9h12v12H14z M14 25h12v12H14z M14 41h12v12H14z" />
+              <path d="m16 14 3 3 5-6 M36 15h70 M36 31h54 M36 47h62" />
+            </svg>
+          )}
           {entry.art === "week" &&
             [3, 5, 2, 6, 4, 7, 1].map((h) => <i style={`--h: ${h}`} />)}
           {entry.art === "nodes" && (
@@ -230,6 +236,7 @@ const span = (i: number) => 6 / (i >= n - lastRow ? lastRow : perRow);
     }
   }
 
+  [data-art="tasks"] .art svg,
   [data-art="nodes"] .art svg {
     width: var(--size-12);
     fill: none;
