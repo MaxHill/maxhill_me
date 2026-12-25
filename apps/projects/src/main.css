@@ -165,18 +165,20 @@ m-workspace-nav { position: fixed; inset: var(--menu-height) auto 0 0;
   width: var(--size-13); background: color-mix(in oklch, var(--color-background) 97%,
     var(--color-text)); z-index: 8; overflow-y: auto; }
 .workspace-rail { display: flex; flex-direction: column; gap: var(--size-8);
-  padding: var(--size-9) var(--size-3); min-height: 100%; box-sizing: border-box; }
+  padding: var(--size-6) var(--size-3); min-height: 100%; box-sizing: border-box; }
 .rail-label { display: flex; justify-content: space-between; font: var(--p2);
   color: var(--color-text-softer); margin: 0; }
 .workspace-tabs, .rail-project-list { display: grid; gap: var(--size-1); }
 .workspace-rail a { display: flex; align-items: center; gap: var(--size-2);
-  padding: var(--size-2) var(--size-3); min-height: var(--size-8); box-sizing: border-box;
+  padding: var(--size-2) var(--size-3); min-height: var(--size-7); box-sizing: border-box;
   color: var(--color-text); text-decoration: none; font: var(--p2); }
 .workspace-rail a > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.workspace-rail a:hover { background: var(--color-primary-fill-softer); }
-.workspace-rail a[aria-current="page"] { background: var(--color-primary-fill-softer);
-  color: var(--color-primary-text-colorful); font-weight: 600;
-  box-shadow: inset var(--size-1) 0 var(--color-primary-text-colorful); }
+.workspace-rail a:hover { background: color-mix(in oklch, var(--color-text) 4%, transparent); }
+.workspace-rail a:focus-visible, .workspace-rail button:focus-visible,
+.workspace-rail summary:focus-visible { outline-color: var(--color-text-softer); }
+.workspace-rail a[aria-current="page"] {
+  background: color-mix(in oklch, var(--color-text) 7%, transparent);
+  color: var(--color-text); font-weight: 600; }
 .rail-projects summary { cursor: pointer; padding: var(--size-2) var(--size-3); }
 .rail-project-list { padding-left: var(--size-2); }
 .workspace-rail .manage-projects { color: var(--color-text-softer); margin-top: var(--size-3); }
@@ -193,6 +195,7 @@ m-workspace-nav { position: fixed; inset: var(--menu-height) auto 0 0;
   .navigation-drawer::backdrop { background: color-mix(in oklch, var(--color-text) 30%, transparent); }
   .navigation-drawer .workspace-rail { padding: max(var(--size-3), env(safe-area-inset-top))
     var(--size-3) max(var(--size-3), env(safe-area-inset-bottom)); gap: var(--size-5); }
+  .navigation-drawer .workspace-rail a { min-height: var(--size-8); }
   .page { padding: var(--size-5) var(--size-3) var(--size-8); }
   .page-header { align-items: start; }
   .page-header h1 { font: var(--h2); }
