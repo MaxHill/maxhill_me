@@ -10,6 +10,8 @@ import { playCompletionReward } from "@maxhill/button-sounds/reward";
 
 export class MTasksPage extends MElement {
   static tagName = "m-tasks-page";
+  static observedAttributes = ["project-key"];
+  attributeChangedCallback() { if (this.db) { void this.load(); } }
   private db!: DB;
   private unsubscribe?: () => void;
   private tasks: Task[] = [];
@@ -40,7 +42,8 @@ export class MTasksPage extends MElement {
   private async load() {
     const tasks: Task[] = [];
     for await (const task of this.db.table("tasks").index("byCreatedAt").query()) {
-      tasks.push(task);
+      const projectId = this.getAttribute("project-key");
+      if (projectId ? task.projectId === projectId : !task.projectId) { tasks.push(task); }
     }
     if (!this.isConnected) { return; }
     this.tasks = tasks.sort((a, b) =>
@@ -65,6 +68,8 @@ export class MTasksPage extends MElement {
     try {
       await this.db.table("tasks").set(crypto.randomUUID(), {
         ...input, createdAt: new Date().toISOString(),
+        ...(this.getAttribute("project-key")
+          ? { projectId: this.getAttribute("project-key")! } : {}),
       });
       if (input.status === "done") { playCompletionReward(); }
       this.dialog.value?.close();
@@ -134,6 +139,8 @@ export class MTasksPage extends MElement {
         ? html`<button type="button" class="button" @click=${this.openDialog}>New task</button>`
         : html``,
       content: html`
+        ${this.hasAttribute("project-key") ? "" : html`<nav class="workspace-nav">
+          <a href="/projects">Projects</a><a href="/" aria-current="page">Global tasks</a></nav>`}
         <p class="save-status" role="status">${this.message}</p>
         ${!this.loaded ? html`<p>Opening tasks…</p>` : this.tasks.length
           ? html`${this.group("todo")}${this.group("done")}`

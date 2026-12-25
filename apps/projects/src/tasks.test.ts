@@ -12,6 +12,48 @@ async function selectStatus(page: Page, value: "Todo" | "Done") {
   await page.locator("input[name=title]").focus();
 }
 
+it("organizes project tasks and preserves global tasks and project metadata", async () => {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  page.setDefaultTimeout(5_000);
+  try {
+    await page.goto(url);
+    await page.getByRole("button", { name: "New task", exact: true }).click();
+    await page.getByLabel("Title (required)", { exact: true }).fill("Global note");
+    await page.getByRole("button", { name: "Create task" }).click();
+    await page.getByRole("link", { name: "Projects", exact: true }).click();
+    await page.getByLabel("Project title (required)").fill("Website launch");
+    await page.getByLabel("Project description (optional)").fill("Prepare the next release");
+    await page.getByRole("button", { name: "Create project" }).click();
+    await page.getByRole("heading", { name: "Website launch", exact: true }).waitFor();
+    const projectPath = new URL(page.url()).pathname;
+    await page.getByLabel("Project title (required)").fill("Website relaunch");
+    await page.getByLabel("Project description (optional)").fill("Updated scope");
+    await page.getByRole("heading", { name: "Website relaunch", exact: true }).waitFor();
+    await page.getByRole("button", { name: "New task", exact: true }).click();
+    await page.getByLabel("Title (required)", { exact: true }).fill("Publish site");
+    await page.getByRole("button", { name: "Create task" }).click();
+    await page.getByRole("link", { name: "Publish site", exact: true }).waitFor();
+    expect(await page.getByRole("link", { name: "Global note", exact: true }).count()).toBe(0);
+    await page.getByRole("link", { name: "Global tasks", exact: true }).click();
+    await page.getByRole("link", { name: "Global note", exact: true }).waitFor();
+    expect(await page.getByRole("link", { name: "Publish site", exact: true }).count()).toBe(0);
+    await page.getByRole("link", { name: "Global note", exact: true }).click();
+    await page.getByLabel("Project", { exact: true }).selectOption({ label: "Website relaunch" });
+    await page.goto(new URL(projectPath, url).href);
+    await page.getByRole("link", { name: "Global note", exact: true }).waitFor();
+    expect(await page.getByLabel("Project description (optional)").inputValue())
+      .toBe("Updated scope");
+    await page.getByRole("link", { name: "Global note", exact: true }).click();
+    await page.getByLabel("Project", { exact: true }).selectOption({ label: "Global task" });
+    await page.getByRole("link", { name: "All tasks" }).click();
+    await page.getByRole("button", { name: "Mark Global note done" }).click();
+    await page.locator('[data-status="done"] .task-link').waitFor();
+    await page.reload();
+    await page.getByRole("link", { name: "Global note", exact: true }).waitFor();
+  } finally { await context.close(); }
+}, 30_000);
+
 beforeAll(async () => {
   server = await createServer({ server: { port: 0, host: "localhost" } });
   await server.listen();

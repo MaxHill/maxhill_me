@@ -1,6 +1,6 @@
 import { MElement } from "@maxhill/web-component-utils";
 import { html, render } from "lit-html";
-import { getDB, type DB, type Task } from "../db";
+import { getDB, type DB, type Task, type Project } from "../db";
 import { page } from "../parts/page";
 import { taskForm } from "../parts/task-form";
 import { PageCommands } from "../page-commands";
@@ -18,6 +18,7 @@ export class MTaskPage extends MElement {
   private version = 0;
   private loaded = false;
   private message = "";
+  private projects: Project[] = [];
 
   async connectedCallback() {
     this.render();
@@ -55,8 +56,13 @@ export class MTaskPage extends MElement {
   private async load() {
     const version = ++this.version;
     const task = await this.db.table("tasks").get(this.getAttribute("task-key")!);
+    const projects: Project[] = [];
+    for await (const project of this.db.table("projects").index("byCreatedAt").query()) {
+      projects.push(project);
+    }
     if (!this.isConnected || version !== this.version) { return; }
     this.task = task ? { ...task, ...this.drafts } : undefined;
+    this.projects = projects;
     this.loaded = true;
     this.render();
   }
@@ -133,9 +139,26 @@ export class MTaskPage extends MElement {
     ] : []);
     render(page({
       title: task ? "Task" : this.loaded ? "Task not found" : "Opening task…",
-      back: { href: "/", label: "All tasks" },
+      back: { href: task?.projectId ? `/projects/${task.projectId}` : "/",
+        label: task?.projectId ? "Project" : "All tasks" },
       content: html`
         <p class="save-status" role="status"></p>
+        ${task ? html`<label class="field">Project
+          <select aria-label="Project" .value=${task.projectId ?? ""}
+            @change=${async (event: Event) => {
+            const projectId = (event.target as HTMLSelectElement).value;
+            try {
+              await this.db.table("tasks").set(task._key, { projectId });
+              await this.load();
+              this.setMessage("Project association saved on this device.");
+            } catch (error) { this.setMessage(String(error)); }
+          }}>
+            <option value="" ?selected=${!task.projectId}>Global task</option>
+            ${task.projectId && !this.projects.some((item) => item._key === task.projectId)
+              ? html`<option value=${task.projectId} selected>Unavailable project</option>` : ""}
+            ${this.projects.map((item) => html`<option value=${item._key}
+              ?selected=${task.projectId === item._key}>${item.title}</option>`)}
+          </select></label>` : ""}
         ${task ? taskForm({ task, onChange: this.change,
             onStatus: (status) => void this.status(status) })
           : this.loaded ? html`<m-empty-state title="$ projects --show"

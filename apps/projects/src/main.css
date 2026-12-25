@@ -97,7 +97,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .group-empty { font: var(--p2); color: var(--color-text-softer); }
 .task-form { max-width: var(--size-content-2); width: 100%; }
 .field { display: flex; flex-direction: column; gap: var(--size-2); }
-.field input, .field textarea {
+.field input, .field textarea, .field select {
   box-sizing: border-box;
   width: 100%;
   min-height: var(--size-7);
@@ -132,3 +132,14 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   .page { padding-top: var(--size-4); }
   .task-state { display: none; }
 }
+
+.workspace-nav { display: flex; gap: var(--size-3); border-bottom: var(--border);
+  padding-bottom: var(--size-2); }
+.workspace-nav a { color: var(--color-text); text-decoration: none; }
+.workspace-nav a[aria-current] { color: var(--color-primary-text-colorful); }
+.project-details { display: grid; gap: var(--size-3); }
+.project-list { list-style: none; margin: 0; padding: 0; }
+.project-list a { display: grid; gap: var(--size-2); padding: var(--size-3);
+  border-bottom: var(--border); text-decoration: none; color: var(--color-text); }
+.project-list span { font: var(--p2); color: var(--color-text-softer); }
+m-projects-page m-tasks-page .page { padding-inline: 0; padding-top: var(--size-3); }

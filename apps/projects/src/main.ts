@@ -11,6 +11,7 @@ import { installCrt } from "@maxhill/web-component-utils/crt";
 import { authClient } from "./auth";
 import { MTasksPage } from "./pages/m-tasks-page";
 import { MTaskPage } from "./pages/m-task-page";
+import { MProjectsPage } from "./pages/m-projects-page";
 
 const styles = [globalCSS, appCSS].map((css) => {
   const sheet = new CSSStyleSheet();
@@ -21,6 +22,7 @@ document.adoptedStyleSheets = styles;
 
 MTasksPage.define();
 MTaskPage.define();
+MProjectsPage.define();
 
 /** Sign in or out from the menu. */
 async function renderAuthStatus() {

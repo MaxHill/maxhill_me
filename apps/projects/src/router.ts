@@ -12,6 +12,15 @@ import {
 } from "../../shared/tenant-data";
 
 const router = new UniversalRouter<TemplateResult>([
+  { path: "/projects", action: () => {
+    document.title = "All projects · Projects";
+    return html`<m-projects-page></m-projects-page>`;
+  } },
+  { path: "/projects/:key", action: (context) => {
+    document.title = "Project · Projects";
+    return html`<m-projects-page
+      project-key=${String(context["params"]["key"])}></m-projects-page>`;
+  } },
   {
     path: "/callback",
     action: async () => {
