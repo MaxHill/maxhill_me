@@ -25,8 +25,13 @@
   <body>
     <header class="main-menu">
       <nav>
+        <button class="icon-button navigation-toggle" type="button" aria-label="Open navigation"
+          aria-controls="workspace-navigation" aria-expanded="false" aria-haspopup="dialog">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+            stroke-width="1.5" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+        </button>
         <a href="https://maxhill.me">maxhill.me</a>
-        <a href="/">/projects</a>
+        <a href="/">Projects</a>
       </nav>
       <div class="menu-icons">
         <button class="icon-button" type="button" commandfor="command-palette" command="--show" aria-label="Open command palette" aria-keyshortcuts="Control+K Meta+K" title="Commands (Ctrl+K or ⌘K)">
@@ -51,8 +56,8 @@
     <m-command-palette id="command-palette" placeholder="Search tasks, actions, and settings…"></m-command-palette>
     <!-- The current page's actions, listed before the commands every page has. -->
     <div id="page-commands" hidden></div>
-    <m-command command="navigate" commandfor="/" data-group="Pages" data-label="Global tasks" data-keywords="home tasks unassigned list"></m-command>
-    <m-command command="navigate" commandfor="/projects" data-group="Pages" data-label="Projects" data-keywords="project list organize"></m-command>
+    <m-command command="navigate" commandfor="/" data-group="Pages" data-label="All tasks" data-keywords="home tasks list"></m-command>
+    <m-command command="navigate" commandfor="/projects" data-group="Projects" data-label="Manage projects" data-keywords="project list organize"></m-command>
     <m-command command="click" commandfor='.theme-switcher m-option[value="system"]' data-group="Settings" data-label="Use system theme" data-keywords="theme appearance color mode"></m-command>
     <m-command command="click" commandfor='.theme-switcher m-option[value="light"]' data-group="Settings" data-label="Use light theme" data-keywords="theme appearance color mode"></m-command>
     <m-command command="click" commandfor='.theme-switcher m-option[value="dark"]' data-group="Settings" data-label="Use dark theme" data-keywords="theme appearance color mode"></m-command>

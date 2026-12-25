@@ -5,6 +5,7 @@ import { page } from "./parts/page";
 import { tenantData } from "./db";
 import { TenantControls } from "../../shared/tenant-ui";
 import { MTaskAdd } from "./parts/m-task-add";
+import { MWorkspaceNav } from "./parts/m-workspace-nav";
 import {
   installScopedLinks,
   scopedPath,
@@ -38,7 +39,7 @@ const router = new UniversalRouter<TemplateResult>([
   {
     path: "",
     action: () => {
-      document.title = "Global tasks · Projects";
+      document.title = "All tasks · Projects";
       return html`<m-tasks-page></m-tasks-page>`;
     },
   },
@@ -55,13 +56,14 @@ const router = new UniversalRouter<TemplateResult>([
       document.title = "Not found · Projects";
       return page({
         title: "Page not found",
-        back: { href: "/", label: "Global tasks" },
+        back: { href: "/", label: "All tasks" },
         content: html``,
       });
     },
   },
 ]);
 MTaskAdd.define();
+MWorkspaceNav.define();
 const tenantUI = new TenantControls({
   auth: authClient,
   data: tenantData,
@@ -90,7 +92,9 @@ async function show(pathname = window.location.pathname,
   }
   previousScope = scope;
   const projectKey = prepared.path?.match(/^\/projects\/([^/]+)$/)?.[1] ?? "";
-  render(html`${prepared.controls}${template}${prepared.path === null ? html``
+  render(html`${prepared.controls}${prepared.path === null ? html``
+    : html`<m-workspace-nav path=${prepared.path}></m-workspace-nav>`}
+    ${template}${prepared.path === null ? html``
     : html`<m-task-add project-key=${projectKey}></m-task-add>`}`, app);
   if (previousPath && previousPath !== pathname) {
     if (scrollToTop) { window.scrollTo(0, 0); }

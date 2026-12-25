@@ -31,9 +31,7 @@ export function taskForm(options: {
   };
   const change = (event: Event) => {
     const input = event.target as HTMLInputElement | HTMLTextAreaElement;
-    if (input instanceof HTMLInputElement && input.name === "title") {
-      input.setCustomValidity("");
-    }
+    if (input.name === "title") { input.setCustomValidity(""); }
     if (input.name === "title" || input.name === "description") {
       options.onChange?.(input.name, input.value, event.type === "focusout");
     }
@@ -41,16 +39,18 @@ export function taskForm(options: {
   const title = html`<label class="field task-title-field">
         <span>${options.add ? "New task title" : "Title (required)"}</span>
         <input name="title" required .value=${options.task?.title ?? ""}
-          placeholder="What needs to happen?" autocomplete="off" enterkeyhint="done">
+          placeholder=${options.add ? "Add a task…" : "What needs to happen?"}
+          autocomplete="off" enterkeyhint="done">
       </label>`;
-  return html`
-    <form class="task-form stack" data-gap="4" aria-label=${options.task ? "Edit task" : "New task"}
+  return html`<form class="task-form stack" data-gap="4"
+      aria-label=${options.task ? "Edit task" : "New task"}
       @submit=${submit} @input=${change} @focusout=${change}>
       ${options.add ? html`<div class="task-add-row">
         ${title}
         <button type="button" class="button" data-variant="secondary"
           aria-label="Task details" aria-expanded=${options.add.expanded}
           aria-controls="task-add-details" @click=${options.add.onToggle}>
+          <span class="details-label">${options.add.expanded ? "Less" : "Details"}</span>
           <span aria-hidden="true">${options.add.expanded ? "↓" : "↑"}</span>
         </button>
         <button type="submit" class="button" ?disabled=${options.busy}>Add task</button>
@@ -59,11 +59,11 @@ export function taskForm(options: {
         ?inert=${!options.add.expanded}>
         <div class="stack" data-gap="3">
           ${taskDetails(options.task, options.onStatus, true)}
-          <label class="field">Project
-            <select name="projectId" aria-label="Project" .value=${options.add.projectId}
+          <label class="field">Project<select name="projectId" aria-label="Project"
+              .value=${options.add.projectId}
               @change=${(event: Event) => options.add?.onProject(
                 (event.target as HTMLSelectElement).value)}>
-              <option value="" ?selected=${!options.add.projectId}>Global task</option>
+              <option value="" ?selected=${!options.add.projectId}>No project</option>
               ${options.add.projects.map((project) => html`<option value=${project._key}
                 ?selected=${options.add?.projectId === project._key}>${project.title}</option>`)}
             </select>

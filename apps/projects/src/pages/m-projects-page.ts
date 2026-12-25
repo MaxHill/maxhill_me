@@ -10,6 +10,7 @@ export class MProjectsPage extends MElement {
   static observedAttributes = ["project-key"];
   private db!: DB;
   private projects: Project[] = [];
+  private counts = new Map<string, { total: number; done: number }>();
   private unsubscribe?: () => void;
   private commands = new PageCommands();
   private message = "";
@@ -40,7 +41,16 @@ export class MProjectsPage extends MElement {
     for await (const project of this.db.table("projects").index("byCreatedAt").query()) {
       projects.push(project);
     }
+    const counts = new Map<string, { total: number; done: number }>();
+    for await (const task of this.db.table("tasks").index("byCreatedAt").query()) {
+      if (!task.projectId) { continue; }
+      const count = counts.get(task.projectId) ?? { total: 0, done: 0 };
+      count.total++;
+      if (task.status === "done") { count.done++; }
+      counts.set(task.projectId, count);
+    }
     if (!this.isConnected || version !== this.loadVersion) { return; }
+    this.counts = counts;
     this.projects = projects.sort((a, b) => a.title.localeCompare(b.title));
     this.loaded = true;
     this.render();
@@ -96,6 +106,7 @@ export class MProjectsPage extends MElement {
   private openCreate = () => {
     this.adding = true;
     this.render();
+    this.querySelector("#new-project-form")?.scrollIntoView({ block: "nearest" });
     this.querySelector<HTMLInputElement>(".project-form input")?.focus();
   };
 
@@ -123,6 +134,7 @@ export class MProjectsPage extends MElement {
         <button type="submit" class="button" data-variant="secondary" ?disabled=${this.creating}>
           ${this.creating ? "Creating…" : "Create project"}</button>
         ${this.projects.length ? html`<button type="button" class="button" data-variant="secondary"
+          data-close-project
           ?disabled=${this.creating} @click=${() => {
             this.adding = false; this.render();
             this.querySelector<HTMLButtonElement>("[data-new-project]")?.focus();
@@ -147,26 +159,37 @@ export class MProjectsPage extends MElement {
         class="button" data-variant="secondary" data-new-project aria-expanded=${this.adding}
         aria-controls="new-project-form" @click=${this.openCreate}>New project</button>` : html``,
       content: html`
-        <nav class="workspace-nav" aria-label="Workspace pages">
-          <a href="/projects" aria-current="page">Projects</a>
-          <a href="/">Global tasks</a></nav>
         <p class="save-status" role="status" data-error=${this.error}>${this.message}</p>
         ${this.failed ? html`<p>Your local data has not been changed.</p>
           <button type="button" class="button" data-variant="secondary"
             @click=${() => location.reload()}>Reload projects</button>`
           : !this.loaded ? html`<p role="status">Opening projects…</p>` : key ? project ? html`
           ${project.description ? html`<p class="project-summary">${project.description}</p>` : ""}
-          <details class="disclosure"><summary>Project details</summary>
+          <details class="disclosure project-edit"><summary>Project details</summary>
             <p class="save-status">Text saves when you leave a field.</p>
             ${this.form(project)}</details>
           <m-tasks-page project-key=${project._key}></m-tasks-page>`
           : html`<p>This project does not exist in this workspace.</p>`
           : html`
-            <ul class="project-list">${this.projects.map((item) => html`<li>
-              <a href=${`/projects/${item._key}`}><strong>${item.title}</strong>
-                <span>${item.description}</span></a></li>`)}</ul>
-            ${this.projects.length ? "" : html`<m-empty-state title="$ projects --list"
-              message="Create a project for related tasks, or keep tasks global."></m-empty-state>`}
+            <div class="project-overview" ?hidden=${this.adding}>
+            ${this.projects.length ? html`<div class="list-heading"><span>Project</span>
+              <span>Progress</span></div>` : ""}
+            <ul class="project-list">${this.projects.map((item) => {
+              const count = this.counts.get(item._key) ?? { total: 0, done: 0 };
+              return html`<li><a href=${`/projects/${item._key}`}>
+                <div class="project-copy"><strong>${item.title}</strong>
+                  <span>${item.description || "No description yet"}</span></div>
+                <div class="project-progress"><span>${count.total
+                  ? `${count.done} / ${count.total} done` : "No tasks yet"}</span>
+                  ${count.total ? html`<progress max=${count.total} value=${count.done}
+                    aria-label=${`${item.title} completed tasks`}></progress>` : ""}</div>
+                <span class="project-arrow" aria-hidden="true">↗</span>
+              </a></li>`;
+            })}</ul></div>
+            ${this.projects.length ? "" : html`<div class="project-welcome">
+              <span class="empty-mark" aria-hidden="true">▦</span>
+              <h2>Keep related tasks together</h2>
+              <p>Create a project, or start with a task.</p></div>`}
             <section id="new-project-form" class="project-details" aria-label="New project"
               ?hidden=${this.projects.length > 0 && !this.adding}><h2>New project</h2>
               ${this.form()}</section>`}

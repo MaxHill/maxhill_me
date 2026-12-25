@@ -157,7 +157,7 @@ export class MTaskPage extends MElement {
       title: task?.title ?? (this.failed ? "Could not open task"
         : this.loaded ? "Task not found" : "Opening task…"),
       back: { href: task?.projectId ? `/projects/${task.projectId}` : "/",
-        label: task?.projectId ? project?.title ?? "Project" : "Global tasks" },
+        label: task?.projectId ? project?.title ?? "Project" : "All tasks" },
       content: html`
         <p class="save-status" role="status"></p>
         ${this.failed ? html`<p>Your local data has not been changed.</p>
@@ -173,13 +173,13 @@ export class MTaskPage extends MElement {
               await this.db.table("tasks").set(task._key, { projectId });
               await this.load();
               const name = this.projects.find((item) => item._key === projectId)?.title;
-              this.setMessage(`Moved to ${name ?? "Global tasks"}. Saved on this device.`);
+              this.setMessage(`Project: ${name ?? "No project"}. Saved on this device.`);
             } catch (error) {
               (event.target as HTMLSelectElement).value = task.projectId ?? "";
               this.setMessage(`Could not move task: ${String(error)}. Try again.`, true);
             }
           }}>
-            <option value="" ?selected=${!task.projectId}>Global task</option>
+            <option value="" ?selected=${!task.projectId}>No project</option>
             ${task.projectId && !this.projects.some((item) => item._key === task.projectId)
               ? html`<option value=${task.projectId} selected>Unavailable project</option>` : ""}
             ${this.projects.map((item) => html`<option value=${item._key}

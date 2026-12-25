@@ -17,6 +17,8 @@ export class MTaskAdd extends MElement {
   private message = "";
   private unsubscribe?: () => void;
   private observer?: ResizeObserver;
+  private formsObserver?: MutationObserver;
+  private paused = false;
   private loadVersion = 0;
   private animation?: Animation;
   private keyboard = (navigator as Navigator & {
@@ -30,6 +32,11 @@ export class MTaskAdd extends MElement {
         `${this.getBoundingClientRect().height}px`);
     });
     this.observer.observe(this);
+    this.formsObserver = new MutationObserver(this.checkForms);
+    this.formsObserver.observe(document.getElementById("app")!, {
+      childList: true, subtree: true, attributes: true, attributeFilter: ["open", "hidden"],
+    });
+    this.checkForms();
     window.visualViewport?.addEventListener("resize", this.position);
     window.visualViewport?.addEventListener("scroll", this.position);
     window.addEventListener("resize", this.position);
@@ -46,6 +53,7 @@ export class MTaskAdd extends MElement {
   disconnectedCallback() {
     this.unsubscribe?.();
     this.observer?.disconnect();
+    this.formsObserver?.disconnect();
     this.animation?.cancel();
     window.visualViewport?.removeEventListener("resize", this.position);
     window.visualViewport?.removeEventListener("scroll", this.position);
@@ -89,7 +97,36 @@ export class MTaskAdd extends MElement {
   }
 
   private focusTitle = () => {
+    this.finishEditing();
     this.querySelector<HTMLInputElement>("input[name=title]")?.focus({ preventScroll: true });
+  };
+
+  private checkForms = () => {
+    const paused = [...document.querySelectorAll<HTMLFormElement>(
+      "m-projects-page .project-form, m-task-page .task-form")]
+      .some((form) => form.checkVisibility());
+    if (paused === this.paused) { return; }
+    this.paused = paused;
+    this.render();
+  };
+
+  private finishEditing = () => {
+    if (!this.paused) { return; }
+    const taskBack = document.querySelector<HTMLAnchorElement>("m-task-page .page-back");
+    if (taskBack) {
+      taskBack.click();
+      requestAnimationFrame(() => this.focusTitle());
+      return;
+    }
+    document.querySelectorAll<HTMLDetailsElement>(".project-edit[open]")
+      .forEach((details) => { details.open = false; });
+    const close = document.querySelector<HTMLButtonElement>("[data-close-project]");
+    if (close?.getClientRects().length) { close.click(); }
+    else if (document.querySelector(".project-form")?.checkVisibility()) {
+      document.querySelector<HTMLAnchorElement>(".workspace-tabs a[href='/']")?.click();
+    }
+    this.paused = false;
+    this.render();
   };
 
   private toggle = () => {
@@ -131,7 +168,7 @@ export class MTaskAdd extends MElement {
   private create = async (input: TaskInput) => {
     if (!this.db || !this.loaded || this.busy) { return; }
     if (input.projectId && !this.projects.some((project) => project._key === input.projectId)) {
-      this.message = "Choose an available project or Global task.";
+      this.message = "Choose an available project or No project.";
       this.render(); return;
     }
     this.busy = true;
@@ -144,7 +181,7 @@ export class MTaskAdd extends MElement {
       if (input.status === "done") { playCompletionReward(); }
       this.clear();
       if (this.expanded) { this.toggle(); }
-      this.message = "Task created on this device.";
+      this.message = "Task added.";
     } catch (error) { this.message = `Could not create task: ${String(error)}`; }
     finally { this.busy = false; if (this.isConnected) { this.render(); } }
   };
@@ -152,14 +189,18 @@ export class MTaskAdd extends MElement {
   private render() {
     const project = this.projects.find((item) => item._key === this.projectId);
     render(html`<section class="task-add-shell" aria-label="Add a task" @keydown=${this.keydown}>
-      ${taskForm({ busy: this.busy || !this.loaded, onSubmit: (input) => void this.create(input),
+      <div ?hidden=${this.paused}>${taskForm({
+        busy: this.busy || !this.loaded, onSubmit: (input) => void this.create(input),
         onClear: this.clear, add: {
           expanded: this.expanded, projects: this.projects, projectId: this.projectId,
           onToggle: this.toggle,
           onProject: (projectId) => { this.projectId = projectId; this.render(); },
-        } })}
-      <div class="task-add-readout">
-        <span>${project?.title ?? (this.projectId ? "Unavailable project" : "Global task")}</span>
+        } })}</div>
+      ${this.paused ? html`<div class="composer-paused"><span>Editing details</span>
+        <button type="button" class="button"
+          data-variant="secondary" @click=${this.focusTitle}>Write a task</button></div>` : ""}
+      <div class="task-add-readout" ?hidden=${this.paused}>
+        <span>${project?.title ?? (this.projectId ? "Unavailable project" : "")}</span>
         <span class="save-status" role="status" data-error=${this.message.startsWith("Could not")
           || this.message.startsWith("Choose")}>${this.message}</span>
       </div>

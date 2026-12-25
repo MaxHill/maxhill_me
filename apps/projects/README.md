@@ -6,9 +6,10 @@ Tasks have a required title, optional description, and todo/done status.
 Text edits save after a short pause or on blur; status changes save immediately.
 Both forms use the shared Status combobox, with Todo selected by default for new tasks.
 Completing a task plays Streaks' rising four-note reward, respecting the sound mute setting.
-Projects have a title and description and organize tasks. Tasks without a
-project remain in Global tasks; existing tasks need no migration. A task's
-Project picker moves it between a project and the global list. Project
+Projects have a title and description and organize tasks. All tasks includes
+both project-associated and unassigned tasks; project views show only their tasks.
+The Project picker uses No project for optional assignment. Existing tasks
+need no migration. Project
 metadata stays separate from content so future content types can be added
 without changing project records. Only tasks are implemented now.
 
