@@ -18,6 +18,8 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: jdx/mise-action@v2
         with:
           install: true
@@ -36,9 +38,16 @@ jobs:
           chmod 600 ~/.ssh/id_ed25519
           printf '%s\n' "$VPS_SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
           chmod 600 ~/.ssh/known_hosts
-      - name: Deploy all apps
+      - name: Deploy changed apps
         # Deploys pull only public images. Logging out of Docker Hub keeps pulls
         # anonymous, so credentials on the runner cannot fail them with a 401.
         run: |
           docker logout
-          mise run deploy
+          if [ "${{ github.event_name }}" = push ] &&
+             [ -n "$(git diff --name-only '${{ github.event.before }}' HEAD)" ] &&
+             ! git diff --name-only '${{ github.event.before }}' HEAD |
+               grep -qvE '^(apps/projects/|\.github/workflows/deploy\.yml$)'; then
+            mise run deploy:projects
+          else
+            mise run deploy
+          fi
