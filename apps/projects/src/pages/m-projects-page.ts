@@ -170,7 +170,8 @@ export class MProjectsPage extends MElement {
             ${this.form(project)}</details>
           <m-tasks-page project-key=${project._key}></m-tasks-page>
           <m-fragments-page project-key=${project._key}></m-fragments-page>`
-          : html`<p>This project does not exist in this workspace.</p>`
+          : html`<m-empty-state title="$ projects --show"
+              message="This project does not exist in this workspace."></m-empty-state>`
           : html`
             <div class="project-overview" ?hidden=${this.adding}>
             ${this.projects.length ? html`<div class="list-heading"><span>Project</span>
@@ -187,10 +188,9 @@ export class MProjectsPage extends MElement {
                 <span class="project-arrow" aria-hidden="true">↗</span>
               </a></li>`;
             })}</ul></div>
-            ${this.projects.length ? "" : html`<div class="project-welcome">
-              <span class="empty-mark" aria-hidden="true">▦</span>
-              <h2>Keep related tasks together</h2>
-              <p>Create a project, or start with a task.</p></div>`}
+            ${this.projects.length ? "" : html`<m-empty-state title="$ projects --list"
+              message="Keep related tasks together. Create a project, or start with a task.">
+            </m-empty-state>`}
             <section id="new-project-form" class="project-details" aria-label="New project"
               ?hidden=${this.projects.length > 0 && !this.adding}><h2>New project</h2>
               ${this.form()}</section>`}

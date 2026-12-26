@@ -96,8 +96,9 @@ export class MTasksPage extends MElement {
               ${this.projects.find((project) => project._key === task.projectId)?.title
                 ?? (task.projectId ? "Unavailable project" : "")}</span>`}
           </li>`)}
-      </ul>` : html`<p class="group-empty">${status === "todo"
-        ? "All clear. Add a task when you need one." : "Completed tasks will appear here."}</p>`}
+      </ul>` : html`<m-empty-state title="$ tasks --list" message=${status === "todo"
+        ? "All clear. Add a task when you need one." : "Completed tasks will appear here."}>
+      </m-empty-state>`}
     </section>`;
   }
 
@@ -127,14 +128,11 @@ export class MTasksPage extends MElement {
                     <span class="count">${this.tasks.filter((task) => task.status === "done")
                       .length}</span></button>
                   ${this.showCompleted ? this.group("done") : ""}</div>` : ""}`
-          : html`<div class="workspace-empty"><span class="empty-mark" aria-hidden="true">◎</span>
-              <h2>${this.hasAttribute("project-key")
-                ? "Add the first task" : "What would you like to get done?"}</h2>
-              <p>Type a task below and press Enter.</p>
-              <button class="button" data-variant="secondary" type="button"
+          : html`<m-empty-state title="$ tasks --list" message="Type a task below and press Enter.">
+              <button slot="action" class="button" data-variant="secondary" type="button"
                 @click=${() => document.querySelector<HTMLInputElement>(
                   "m-task-add input[name=title]")?.focus()}>Write a task ↓</button>
-            </div>`}`;
+            </m-empty-state>`}`;
     render(this.hasAttribute("project-key") ? html`<section class="project-tasks"
       aria-label="Project tasks">${content}</section>`
       : page({ title: "All tasks", content }), this);

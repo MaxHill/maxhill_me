@@ -3,6 +3,7 @@ import { html, render } from "lit-html";
 import { getDB, type DB, type Task, type Project } from "../db";
 import { page } from "../parts/page";
 import { taskForm } from "../parts/task-form";
+import { picker } from "../parts/picker";
 import { goTo, PageCommands } from "../page-commands";
 import { playCompletionReward } from "@maxhill/button-sounds/reward";
 
@@ -126,6 +127,7 @@ export class MTaskPage extends MElement {
     const task = this.task;
     const previous = task.status;
     task.status = status;
+    this.render();
     try {
       await this.db.table("tasks").set(task._key, { status });
       if (completed) { playCompletionReward(); }
@@ -133,10 +135,7 @@ export class MTaskPage extends MElement {
     } catch (error) {
       if (this.task === task) {
         task.status = previous;
-        const picker = this.querySelector<HTMLElement & { select(option: HTMLElement): void }>(
-          "m-combobox");
-        const option = picker?.querySelector<HTMLElement>(`m-option[value="${previous}"]`);
-        if (option) { picker?.select(option); }
+        this.render();
       }
       this.setMessage(`Could not change status: ${String(error)}. Try again.`, true);
     }
@@ -190,26 +189,21 @@ export class MTaskPage extends MElement {
             @click=${() => location.reload()}>Reload task</button>` : ""}
         ${task ? taskForm({ task, onChange: this.change,
           onStatus: (status) => void this.status(status) }) : ""}
-        ${task ? html`<label class="field">Project
-          <select aria-label="Project" .value=${task.projectId ?? ""}
-            @change=${async (event: Event) => {
-            const projectId = (event.target as HTMLSelectElement).value;
+        ${task ? picker({ id: "task-project", label: "Project", value: task.projectId ?? "",
+          choices: [{ value: "", label: "No project" },
+            ...(task.projectId && !this.projects.some((item) => item._key === task.projectId)
+              ? [{ value: task.projectId, label: "Unavailable project" }] : []),
+            ...this.projects.map((item) => ({ value: item._key, label: item.title }))],
+          onPick: async (projectId) => {
             try {
               await this.db.table("tasks").set(task._key, { projectId });
               await this.load();
               const name = this.projects.find((item) => item._key === projectId)?.title;
               this.setMessage(`Project: ${name ?? "No project"}. Saved on this device.`);
             } catch (error) {
-              (event.target as HTMLSelectElement).value = task.projectId ?? "";
               this.setMessage(`Could not move task: ${String(error)}. Try again.`, true);
             }
-          }}>
-            <option value="" ?selected=${!task.projectId}>No project</option>
-            ${task.projectId && !this.projects.some((item) => item._key === task.projectId)
-              ? html`<option value=${task.projectId} selected>Unavailable project</option>` : ""}
-            ${this.projects.map((item) => html`<option value=${item._key}
-              ?selected=${task.projectId === item._key}>${item.title}</option>`)}
-          </select></label>` : ""}
+          } }) : ""}
         ${task ? html`<button type="button" class="delete-task"
           @click=${() => void this.deleteTask()}>Delete task</button>` : ""}
         ${!task && this.loaded ? html`<m-empty-state title="$ projects --show"

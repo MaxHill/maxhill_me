@@ -1,5 +1,6 @@
 import { html } from "lit-html";
 import type { Project, Task } from "../db";
+import { picker } from "./picker";
 
 export type TaskInput = Pick<Task, "title" | "description" | "status" | "projectId">;
 
@@ -60,14 +61,10 @@ export function taskForm(options: {
         <div class="stack" data-gap="3">
           <label class="field">Description (optional)<textarea name="description" rows="2"
             placeholder="Add a little context…"></textarea></label>
-          <label class="field">Project<select name="projectId" aria-label="Project"
-              .value=${options.add.projectId}
-              @change=${(event: Event) => options.add?.onProject(
-                (event.target as HTMLSelectElement).value)}>
-              <option value="" ?selected=${!options.add.projectId}>No project</option>
-              ${options.add.projects.map((project) => html`<option value=${project._key}
-                ?selected=${options.add?.projectId === project._key}>${project.title}</option>`)}
-            </select></label>
+          ${picker({ id: "task-add-project", label: "Project", value: options.add.projectId,
+            choices: [{ value: "", label: "No project" },
+              ...options.add.projects.map((project) => ({ value: project._key,
+                label: project.title }))], onPick: options.add.onProject })}
           <button type="button" class="button" data-variant="secondary"
             @click=${options.onClear} ?disabled=${options.busy}>Clear draft</button>
         </div>
@@ -80,20 +77,8 @@ function taskDetails(task?: TaskInput, onStatus?: (status: Task["status"]) => vo
     <textarea name="description" rows="5" .value=${task?.description ?? ""}
       placeholder="Add a little context…"></textarea>
     </label>
-    <m-combobox class="task-status-picker" density="compact" name="status"
-      label="Status" clearable="false"
-      value=${task?.status ?? "todo"} required
-      @m-combobox-select=${(event: CustomEvent<{ option: { value: string } }>) => {
-        const status = event.detail.option.value;
-        if (status === "todo" || status === "done") { onStatus?.(status); }
-      }}>
-      <span slot="after" aria-hidden="true">▾</span>
-      <!-- Keep both choices available when the input displays the current status. -->
-      ${(["todo", "done"] as const).map((status) => html`
-        <m-option value=${status} data-keywords="todo done"
-          aria-label=${status === "todo" ? "Todo" : "Done"}
-          ?selected=${(task?.status ?? "todo") === status}>
-          ${status === "todo" ? "Todo" : "Done"}
-        </m-option>`)}
-    </m-combobox>`;
+    ${picker({ id: "task-status", label: "Status", value: task?.status ?? "todo",
+      choices: [{ value: "todo", label: "Todo" }, { value: "done", label: "Done" }],
+      onPick: (status) => { if (status === "todo" || status === "done") { onStatus?.(status); } }
+    })}`;
 }

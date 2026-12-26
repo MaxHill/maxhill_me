@@ -96,35 +96,19 @@ export class MTaskAdd extends MElement {
   }
 
   private focusTitle = () => {
-    this.finishEditing();
+    if (this.paused) { return; }
     this.querySelector<HTMLInputElement>("input[name=title]")?.focus({ preventScroll: true });
   };
 
   private checkForms = () => {
-    const paused = [...document.querySelectorAll<HTMLFormElement>(
-      "m-projects-page .project-form, m-task-page .task-form")]
+    const paused = Boolean(document.querySelector("m-fragments-page:not([project-key])")) ||
+      [...document.querySelectorAll<HTMLElement>(
+      "m-projects-page .project-form, m-task-page .task-form, " +
+      "m-fragments-page .fragment-create, m-fragments-page .fragment-row textarea")]
       .some((form) => form.checkVisibility());
     if (paused === this.paused) { return; }
     this.paused = paused;
-    this.render();
-  };
-
-  private finishEditing = () => {
-    if (!this.paused) { return; }
-    const taskBack = document.querySelector<HTMLAnchorElement>("m-task-page .page-back");
-    if (taskBack) {
-      taskBack.click();
-      requestAnimationFrame(() => this.focusTitle());
-      return;
-    }
-    document.querySelectorAll<HTMLDetailsElement>(".project-edit[open]")
-      .forEach((details) => { details.open = false; });
-    const close = document.querySelector<HTMLButtonElement>("[data-close-project]");
-    if (close?.getClientRects().length) { close.click(); }
-    else if (document.querySelector(".project-form")?.checkVisibility()) {
-      document.querySelector<HTMLAnchorElement>(".workspace-tabs a[href='/']")?.click();
-    }
-    this.paused = false;
+    this.hidden = paused;
     this.render();
   };
 
@@ -145,6 +129,7 @@ export class MTaskAdd extends MElement {
 
   private keydown = (event: KeyboardEvent) => {
     if (event.isComposing || event.defaultPrevented) { return; }
+    if (event.key === "Escape" && this.querySelector("m-popover-menu:popover-open")) { return; }
     if (event.key === "Escape") {
       event.preventDefault();
       if (this.expanded) { this.toggle(); }
@@ -194,9 +179,6 @@ export class MTaskAdd extends MElement {
           onToggle: this.toggle,
           onProject: (projectId) => { this.projectId = projectId; this.render(); },
         } })}</div>
-      ${this.paused ? html`<div class="composer-paused"><span>Editing details</span>
-        <button type="button" class="button"
-          data-variant="secondary" @click=${this.focusTitle}>Write a task</button></div>` : ""}
       <div class="task-add-readout" ?hidden=${this.paused}>
         <span ?hidden=${this.expanded}>${project?.title
           ?? (this.projectId ? "Unavailable project" : "")}</span>
