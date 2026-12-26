@@ -5,4 +5,10 @@
     <m-option value="pear">Pear</m-option>
     <m-option value="orange">Orange</m-option>
   </m-combobox>
+  <m-combobox name="compact-status" label="Compact status" density="compact"
+    clearable="false" value="todo">
+    <span slot="after" aria-hidden="true">▾</span>
+    <m-option value="todo" data-keywords="todo done" selected>Todo</m-option>
+    <m-option value="done" data-keywords="todo done">Done</m-option>
+  </m-combobox>
 </div>

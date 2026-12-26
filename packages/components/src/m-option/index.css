@@ -21,6 +21,18 @@
     overflow-wrap: anywhere;
 }
 
+/* Combobox virtual focus uses a leading marker, independent of selection. */
+.focus-marker { display: contents; }
+.focus-marker::before {
+    content: var(--option-focus-marker, none);
+    position: absolute;
+    inset-inline-start: var(--size-1);
+    top: 50%;
+    transform: translateY(-50%);
+    font: var(--p2);
+    pointer-events: none;
+}
+
 .indicator {
     display: var(--option-indicator-display, none);
     order: var(--option-indicator-order, 0);

@@ -42,6 +42,31 @@ describe("m-combobox", () => {
   // Suite registration groups independent tests, not runtime logic.
   // oxlint-disable-next-line max-lines-per-function
   describe("basic rendering", () => {
+    it("shows no-results feedback without changing the selected value", async () => {
+      const el = await fixture<MCombobox>(html`
+        <m-combobox label="Fruit" value="apple">
+          <m-option value="apple">Apple</m-option>
+          <m-option value="pear">Pear</m-option>
+        </m-combobox>
+      `);
+      el.focus();
+      const input = el.shadowRoot!.querySelector<MInput>("m-input")!;
+      input.value = "zzzz";
+      el.shadowRoot!.querySelector<MSearchList>("m-search-list")!.filter();
+      const feedback = el.shadowRoot!.querySelector<HTMLElement>(
+        '[role="option"][aria-disabled="true"]',
+      )!;
+      expect(feedback.textContent).to.equal("No matching options.");
+      expect(getComputedStyle(feedback).display).to.not.equal("none");
+      el.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+      el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      expect(el.value).to.equal("apple");
+      await expect(el).to.be.accessible();
+      input.value = "Pear";
+      el.shadowRoot!.querySelector<MSearchList>("m-search-list")!.filter();
+      expect(getComputedStyle(feedback).display).to.equal("none");
+    });
+
     it("should render", async () => {
       const el = await fixture<MCombobox>(html`
         <m-combobox name="test-combobox">

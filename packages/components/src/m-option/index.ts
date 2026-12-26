@@ -105,6 +105,7 @@ export class MOption extends MElement {
   render() {
     this.shadowRoot!.innerHTML = `
             <span part="content"><slot></slot></span>
+            <span class="focus-marker" aria-hidden="true"></span>
             <span class="indicator" aria-hidden="true"></span>
         `;
   }

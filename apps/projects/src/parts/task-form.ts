@@ -80,7 +80,8 @@ function taskDetails(task?: TaskInput, onStatus?: (status: Task["status"]) => vo
     <textarea name="description" rows="5" .value=${task?.description ?? ""}
       placeholder="Add a little context…"></textarea>
     </label>
-    <m-combobox class="task-status-picker" name="status" label="Status" clearable="false"
+    <m-combobox class="task-status-picker" density="compact" name="status"
+      label="Status" clearable="false"
       value=${task?.status ?? "todo"} required
       @m-combobox-select=${(event: CustomEvent<{ option: { value: string } }>) => {
         const status = event.detail.option.value;

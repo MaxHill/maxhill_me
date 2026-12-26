@@ -76,8 +76,6 @@ select:focus-visible, summary:focus-visible { outline: var(--outline); outline-o
   border-color: var(--color-text-softer); }
 .field textarea { resize: vertical; }
 .field input:user-invalid { border-color: var(--color-destructive-text-colorful); }
-.task-status-picker m-option { display: block; padding: var(--size-3) var(--size-2);
-  &[selected]::after { content: "✓"; float: inline-end; margin-inline-start: var(--size-3); } }
 m-task-page > .page > .field { max-width: var(--size-content-2); }
 .delete-task { align-self: start; margin-top: var(--size-3); padding: var(--size-2) 0;
   border: none; background: none; color: var(--color-destructive-text-colorful);

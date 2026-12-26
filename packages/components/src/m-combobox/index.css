@@ -1,47 +1,132 @@
 :host {
     display: grid;
+    min-width: 0;
+    outline: none !important;
 }
 
-:host([multiple]) {
-    display: grid;
+m-input { width: 100%; min-width: 0; }
+
+m-input::part(input-wrapper) {
+    background: var(--color-input-fill);
+    border: var(--border);
+    outline: none;
+    overflow: visible;
+    padding-inline: var(--size-3);
 }
 
-m-input {
-    width: 100%;
+m-input::part(input) {
+    font: var(--p);
+    color: var(--color-text);
+    padding-block: var(--size-3);
+}
+
+:host(:focus-within) m-input::part(input-wrapper) {
+    border-color: var(--color-text);
+}
+
+:host([density="compact"]) m-input::part(input) {
+    padding-block: var(--size-2);
 }
 
 .box {
-    height: fit-content;
     position: absolute;
     top: 0;
     left: 0;
     margin: 0;
     box-sizing: border-box;
-    overflow: scroll;
-
-    background-color: var(--color-background);
-    border: var(--border, 1px solid);
-    border-color: var(--color-stroke);
-    border-radius: var(--radius-box);
-    padding: var(--size-2);
+    overflow-y: auto;
+    background: var(--color-background);
+    color: var(--color-text);
+    border: var(--border);
+    padding: 0;
 }
 
-.box:popover-open {
+.box:popover-open { display: grid; align-content: start; }
+
+/* The popup meets the input's edge, even when it flips above the field. */
+:host([aria-expanded="true"][data-side="bottom"]) m-input::part(input-wrapper) {
+    border-bottom-color: transparent;
+}
+:host([data-side="bottom"]) .box { border-top: none; }
+:host([aria-expanded="true"][data-side="top"]) m-input::part(input-wrapper) {
+    border-top-color: transparent;
+}
+:host([data-side="top"]) .box { border-bottom: none; }
+
+::slotted(m-option) {
+    position: relative;
+    --option-indicator-display: grid;
+    --radius-option-indicator: var(--radius-radio);
+    --option-indicator-mark: "";
+    --option-indicator-dot-size: var(--size-1);
+    --option-indicator-dot-fill: currentColor;
     display: grid;
-    gap: var(--size-1);
-    align-content: start;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--size-3);
+    min-height: var(--size-8);
+    padding: var(--size-3);
+    border-bottom: var(--border);
+    font: var(--p2);
+    background: transparent;
+    color: var(--color-text);
+}
+
+:host([multiple]) ::slotted(m-option) {
+    --radius-option-indicator: 0;
+    --option-indicator-mark: "✓";
+    --option-indicator-dot-size: auto;
+    --option-indicator-dot-fill: transparent;
+}
+
+::slotted(m-option[selected]) {
+    background: var(--color-neutral-fill-soft);
+    color: var(--color-neutral-text-on-soft);
+}
+
+/* Virtual focus never changes the selected value or its indicator. */
+::slotted(m-option[focused]) {
+    --option-focus-marker: "›";
+    background: var(--color-neutral-fill-softer);
+    color: var(--color-text);
 }
 
 #multi-select-list {
     list-style: none;
     margin: 0;
     padding: 0;
-    padding-block: var(--size-1);
-
+    padding-block: var(--size-2);
     display: flex;
+    flex-wrap: wrap;
     gap: var(--size-1);
+    min-width: 0;
+    max-width: 100%;
+}
+#multi-select-list:empty { display: none; }
+#multi-select-list button {
+    font: var(--p2);
+    color: var(--color-text);
+    background: var(--color-neutral-fill-softer);
+    border: var(--border);
+    border-radius: var(--radius-input);
+    padding: var(--size-1) var(--size-2);
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    text-align: start;
+}
+#multi-select-list button:focus-visible {
+    outline: var(--outline-size) solid var(--color-text);
+    outline-offset: calc(-1 * var(--outline-size));
 }
 
-::slotted(m-option[data-match="false"][aria-selected="false"]) {
-    display: none;
+.empty { display: none; padding: var(--size-3); font: var(--p2); }
+m-search-list:state(empty) .empty { display: block; }
+::slotted(m-option[data-match="false"][aria-selected="false"]) { display: none; }
+
+@media (hover: hover) {
+    ::slotted(m-option:not([disabled]):hover) { background: var(--color-neutral-fill-softer); }
+}
+@media (forced-colors: active) {
+    :host(:focus-within) m-input::part(input-wrapper) { border-color: Highlight; }
+    ::slotted(m-option[focused]) { color: Highlight; }
 }

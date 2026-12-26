@@ -15,7 +15,6 @@ import {
   autoUpdate,
   computePosition,
   flip,
-  offset,
   size,
 } from "@floating-ui/dom";
 
@@ -41,6 +40,7 @@ baseStyleSheet.replaceSync(styles);
  * @attr {boolean} clearable - Shows a clear button when input has value (default: true)
  * @attr {string} autocomplete - Autocomplete hint (e.g., email, username)
  * @attr {number} size - Visual width in characters
+ * @attr {string} density - "compact" reduces input padding for short choices.
  * @attr {boolean} autofocus - Automatically focuses the input on page load
  *
  * @prop {string | string[] | null} value - The value from the listbox
@@ -293,10 +293,10 @@ export class MCombobox extends MFormAssociatedElement {
    *  Popover Management
    * ----------------------------- */
   private updatePosition = () => {
-    void computePosition(this, this.popoverElement, {
+    const field = this.inputElement.shadowRoot!.querySelector<HTMLElement>(".input-wrapper")!;
+    void computePosition(field, this.popoverElement, {
       placement: "bottom",
       middleware: [
-        offset(6),
         flip(),
         size({
           apply({ rects, availableHeight, elements }) {
@@ -309,7 +309,8 @@ export class MCombobox extends MFormAssociatedElement {
         }),
       ],
     })
-      .then(({ x, y }) => {
+      .then(({ x, y, placement }) => {
+        this.setAttribute("data-side", placement.startsWith("top") ? "top" : "bottom");
         Object.assign(this.popoverElement.style, {
           left: `${x}px`,
           top: `${y}px`,
@@ -456,12 +457,12 @@ export class MCombobox extends MFormAssociatedElement {
   }
 
   private renderMultiselect() {
-    this.multiSelectListElement.innerHTML = this.selectedOptions.reduce(
-      (acc, i) => {
-        return `${acc}<button>${i.textContent.trim()}</button>`;
-      },
-      "",
-    );
+    this.multiSelectListElement.replaceChildren(...this.selectedOptions.map((option) => {
+      const tag = document.createElement("button");
+      tag.type = "button";
+      tag.textContent = option.textContent?.trim() ?? "";
+      return tag;
+    }));
   }
 
   private render() {
@@ -477,6 +478,7 @@ export class MCombobox extends MFormAssociatedElement {
                     ${this.autofocus ? "autofocus" : ""}
                     ${this.disabled ? "disabled" : ""}
                     ${this.readonly ? "readonly" : ""}
+                    exportparts="input-wrapper, input, label"
                 >
                     <ul slot="before" id="multi-select-list"></ul>
                     <slot name="after" slot="after"></slot>
@@ -491,6 +493,8 @@ export class MCombobox extends MFormAssociatedElement {
                     ${this.multiple ? 'aria-multiselectable="true"' : ""}
                 >
                     <slot></slot>
+                    <div class="empty" role="option" aria-disabled="true"
+                        aria-selected="false" aria-live="polite">No matching options.</div>
                 </div>
             
             </m-search-list>
