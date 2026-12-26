@@ -84,6 +84,52 @@ afterAll(async () => {
   await server?.close();
 });
 
+it.each([false, true])("confirms deletion and returns to its view (%s)", async (assigned) => {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  try {
+    await page.goto(url);
+    if (assigned) {
+      await page.getByRole("link", { name: "Manage projects", exact: true }).click();
+      await page.getByLabel("Project title (required)").fill("Keep this project");
+      await page.getByRole("button", { name: "Create project", exact: true }).click();
+      await page.getByRole("heading", { name: "Keep this project", exact: true }).waitFor();
+    }
+    const returnPath = new URL(page.url()).pathname;
+    await page.getByLabel("New task title").fill("Remove this task");
+    await page.getByRole("button", { name: "Add task", exact: true }).click();
+    await page.getByRole("link", { name: "Remove this task", exact: true }).click();
+    const taskPath = page.url();
+    await page.evaluate(() => {
+      const put = IDBObjectStore.prototype.put;
+      IDBObjectStore.prototype.put = function (...parameters: Parameters<IDBObjectStore["put"]>) {
+        if (sessionStorage.getItem("fail-delete")) { throw new Error("Storage unavailable"); }
+        return put.apply(this, parameters);
+      };
+    });
+    page.once("dialog", (dialog) => void dialog.dismiss());
+    await page.getByRole("button", { name: "Delete task", exact: true }).click();
+    expect(await page.getByLabel("Title (required)").inputValue()).toBe("Remove this task");
+    await page.getByLabel("Title (required)").fill("Edited before deletion");
+    await page.evaluate(() => sessionStorage.setItem("fail-delete", "true"));
+    page.once("dialog", (dialog) => void dialog.accept());
+    await page.getByRole("button", { name: "Delete task", exact: true }).click();
+    await expect.poll(() => page.locator("m-task-page .save-status").textContent())
+      .toContain("Could not delete task");
+    expect(await page.getByLabel("Title (required)").inputValue()).toBe("Edited before deletion");
+    expect(page.url()).toBe(taskPath);
+    await page.evaluate(() => sessionStorage.removeItem("fail-delete"));
+    page.once("dialog", (dialog) => void dialog.accept());
+    await page.getByRole("button", { name: "Delete task", exact: true }).click();
+    await expect.poll(() => new URL(page.url()).pathname).toBe(returnPath);
+    await page.reload();
+    expect(await page.getByRole("link", { name: "Edited before deletion", exact: true }).count())
+      .toBe(0);
+    await page.goto(taskPath);
+    await page.getByRole("heading", { name: "Task not found", exact: true }).waitFor();
+  } finally { await context.close(); }
+}, 30_000);
+
 it("opens mobile navigation as a modal drawer and restores focus on dismissal", async () => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 },
     hasTouch: true, isMobile: true, reducedMotion: "no-preference" });

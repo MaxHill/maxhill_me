@@ -3,7 +3,7 @@ import { html, render } from "lit-html";
 import { getDB, type DB, type Task, type Project } from "../db";
 import { page } from "../parts/page";
 import { taskForm } from "../parts/task-form";
-import { PageCommands } from "../page-commands";
+import { goTo, PageCommands } from "../page-commands";
 import { playCompletionReward } from "@maxhill/button-sounds/reward";
 
 export class MTaskPage extends MElement {
@@ -21,6 +21,7 @@ export class MTaskPage extends MElement {
   private projects: Project[] = [];
   private failed = false;
   private error = false;
+  private deleting = false;
 
   async connectedCallback() {
     this.render();
@@ -64,7 +65,7 @@ export class MTaskPage extends MElement {
     for await (const project of this.db.table("projects").index("byCreatedAt").query()) {
       projects.push(project);
     }
-    if (!this.isConnected || version !== this.version) { return; }
+    if (!this.isConnected || version !== this.version || this.deleting) { return; }
     this.task = task ? { ...task, ...this.drafts } : undefined;
     this.projects = projects;
     this.loaded = true;
@@ -91,7 +92,7 @@ export class MTaskPage extends MElement {
   }
 
   private async save() {
-    if (!this.task || !this.db) { return; }
+    if (!this.task || !this.db || this.deleting) { return; }
     const task = this.task;
     const captured = { ...this.drafts };
     const changes = { ...captured };
@@ -141,6 +142,29 @@ export class MTaskPage extends MElement {
     }
   };
 
+  private deleteTask = async () => {
+    const task = this.task;
+    if (!task || this.deleting || !confirm(`Delete “${task.title}”? This cannot be undone.`)) {
+      return;
+    }
+    this.deleting = true;
+    clearTimeout(this.timer);
+    const button = this.querySelector<HTMLButtonElement>(".delete-task");
+    if (button) { button.disabled = true; }
+    this.setMessage("Deleting task…");
+    try {
+      await this.db.table("tasks").delete(task._key);
+      this.task = undefined;
+      this.drafts = {};
+      goTo(task.projectId ? `/projects/${task.projectId}` : "/");
+    } catch (error) {
+      this.setMessage(`Could not delete task: ${String(error)}. Task and edits are kept.`, true);
+    } finally {
+      this.deleting = false;
+      if (button) { button.disabled = false; }
+    }
+  };
+
   private render() {
     const task = this.task;
     const project = this.projects.find((item) => item._key === task?.projectId);
@@ -152,6 +176,7 @@ export class MTaskPage extends MElement {
         run: () => this.querySelector<HTMLTextAreaElement>("textarea")?.focus() },
       { id: "status", label: `Mark ${task.status === "todo" ? "done" : "todo"}`, group: "Task",
         run: () => void this.status(task.status === "todo" ? "done" : "todo") },
+      { id: "delete", label: "Delete task", group: "Task", run: () => void this.deleteTask() },
     ] : []);
     render(page({
       title: task?.title ?? (this.failed ? "Could not open task"
@@ -185,6 +210,8 @@ export class MTaskPage extends MElement {
             ${this.projects.map((item) => html`<option value=${item._key}
               ?selected=${task.projectId === item._key}>${item.title}</option>`)}
           </select></label>` : ""}
+        ${task ? html`<button type="button" class="delete-task"
+          @click=${() => void this.deleteTask()}>Delete task</button>` : ""}
         ${!task && this.loaded ? html`<m-empty-state title="$ projects --show"
               message="This task does not exist in this workspace."></m-empty-state>` : html``}`,
     }), this);
