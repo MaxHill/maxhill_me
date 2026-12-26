@@ -168,7 +168,8 @@ export class MProjectsPage extends MElement {
           <details class="disclosure project-edit"><summary>Project details</summary>
             <p class="save-status">Text saves when you leave a field.</p>
             ${this.form(project)}</details>
-          <m-tasks-page project-key=${project._key}></m-tasks-page>`
+          <m-tasks-page project-key=${project._key}></m-tasks-page>
+          <m-fragments-page project-key=${project._key}></m-fragments-page>`
           : html`<p>This project does not exist in this workspace.</p>`
           : html`
             <div class="project-overview" ?hidden=${this.adding}>

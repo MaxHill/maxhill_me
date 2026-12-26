@@ -93,6 +93,8 @@ export class MWorkspaceNav extends MElement {
       <div class="workspace-tabs">
         <a href="/" aria-current=${path === "/" ? "page" : "false"}>
           <span aria-hidden="true">◎</span> All tasks</a>
+        <a href="/fragments" aria-current=${path === "/fragments" ? "page" : "false"}>
+          <span aria-hidden="true">≡</span> Fragments</a>
       </div>
       <details class="rail-projects" open>
         <summary class="rail-label">Projects <span>${this.projects.length}</span></summary>

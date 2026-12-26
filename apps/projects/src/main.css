@@ -66,6 +66,11 @@ select:focus-visible, summary:focus-visible { outline: var(--outline); outline-o
   flex: 0 1 var(--size-13); text-align: right; }
 .task-project:empty { display: none; }
 .group-empty { font: var(--p2); color: var(--color-text-softer); }
+.quiet-action { padding: var(--size-2) 0; border: 0; background: none;
+  color: var(--color-text-softer); font: var(--p2); cursor: pointer; }
+.quiet-action:hover { color: var(--color-text); text-decoration: underline; }
+.completed-tasks { display: grid; gap: var(--size-3); justify-items: start; }
+.completed-tasks .task-group { width: 100%; }
 .task-form, .project-form { max-width: var(--size-content-2); width: 100%; }
 .field { display: flex; flex-direction: column; gap: var(--size-2); font: var(--p2); }
 .field input, .field textarea, .field select { box-sizing: border-box; width: 100%;
@@ -128,6 +133,22 @@ m-task-add { position: fixed; inset: auto 0 var(--task-add-offset, 0px) var(--si
 .project-details { display: grid; gap: var(--size-4); padding-block: var(--size-3); }
 .project-details[hidden], .project-overview[hidden] { display: none; }
 .project-tasks { display: flex; flex-direction: column; gap: var(--size-5); }
+.fragments { display: grid; gap: var(--size-4); }
+.fragments h2 { margin: 0; font: var(--h2); }
+.fragment-composer > summary { cursor: pointer; color: var(--color-text-softer); font: var(--p2);
+  padding-block: var(--size-2); list-style: none; }
+.fragment-composer > summary:hover { color: var(--color-text); }
+.fragment-composer[open] > summary { margin-bottom: var(--size-3); }
+.fragment-create { max-width: var(--size-content-2); }
+.fragment-filters { display: flex; flex-wrap: wrap; align-items: end; gap: var(--size-3); }
+.fragment-filters .field { flex: 1 1 var(--size-12); }
+.fragment-filters .fragment-search { flex: 2 1 var(--size-13); }
+.fragment-list { list-style: none; padding: 0; margin: var(--size-4) 0 0; }
+.fragment-row { padding-block: var(--size-3); border-top: var(--border); }
+.fragment-row[data-match="false"] { display: none; }
+.fragment-text { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0 0 var(--size-1); }
+.fragment-meta { font: var(--p2); color: var(--color-text-softer); margin: 0; }
+.fragment-actions { display: flex; gap: var(--size-4); }
 .form-actions { display: flex; flex-wrap: wrap; gap: var(--size-2); }
 .disclosure { padding-bottom: var(--size-2);
   & > summary { cursor: pointer; padding-block: var(--size-2); font: var(--p2);

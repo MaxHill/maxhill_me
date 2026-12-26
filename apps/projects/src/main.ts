@@ -12,6 +12,7 @@ import { authClient } from "./auth";
 import { MTasksPage } from "./pages/m-tasks-page";
 import { MTaskPage } from "./pages/m-task-page";
 import { MProjectsPage } from "./pages/m-projects-page";
+import { MFragmentsPage } from "./pages/m-fragments-page";
 
 const styles = [globalCSS, appCSS].map((css) => {
   const sheet = new CSSStyleSheet();
@@ -23,6 +24,7 @@ document.adoptedStyleSheets = styles;
 MTasksPage.define();
 MTaskPage.define();
 MProjectsPage.define();
+MFragmentsPage.define();
 
 /** Sign in or out from the menu. */
 async function renderAuthStatus() {

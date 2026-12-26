@@ -14,6 +14,8 @@ export type Task = {
   projectId?: string;
 };
 export type Project = { _key: string; title: string; description: string; createdAt: string };
+export type Fragment = { _key: string; text: string; archived: boolean; createdAt: string;
+  projectId?: string };
 export type DB = ReturnType<ReturnType<typeof schema>["build"]>;
 
 function decodeTask(row: RawRow): Task | undefined {
@@ -33,16 +35,25 @@ function decodeProject(row: RawRow): Project | undefined {
   return { _key, title, description, createdAt };
 }
 
+function decodeFragment(row: RawRow): Fragment | undefined {
+  const { _key, text, archived, createdAt } = row;
+  if (typeof text !== "string" || !text.trim() || typeof archived !== "boolean" ||
+      typeof createdAt !== "string") { return undefined; }
+  return { _key, text, archived, createdAt,
+    ...(typeof row.projectId === "string" && row.projectId ? { projectId: row.projectId } : {}) };
+}
+
 function schema() {
   return newDatabase(DB_NAME)
     .addTable("tasks", { byCreatedAt: ["createdAt"] }, { decode: decodeTask })
-    .addTable("projects", { byCreatedAt: ["createdAt"] }, { decode: decodeProject });
+    .addTable("projects", { byCreatedAt: ["createdAt"] }, { decode: decodeProject })
+    .addTable("fragments", { byCreatedAt: ["createdAt"] }, { decode: decodeFragment });
 }
 
 export const tenantData = new TenantData<DB>({
   auth: authClient,
   dbName: DB_NAME,
-  eligible: ["projects", "tasks"],
+  eligible: ["projects", "tasks", "fragments"],
   guest: () => schema().withLocalDatabaseName("projects-guest").build().open(),
   build: (name, scope, headers) => schema()
     .withLocalDatabaseName(name)

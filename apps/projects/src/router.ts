@@ -14,6 +14,10 @@ import {
 } from "../../shared/tenant-data";
 
 const router = new UniversalRouter<TemplateResult>([
+  { path: "/fragments", action: () => {
+    document.title = "Fragments · Projects";
+    return html`<m-fragments-page></m-fragments-page>`;
+  } },
   { path: "/projects", action: () => {
     document.title = "All projects · Projects";
     return html`<m-projects-page></m-projects-page>`;

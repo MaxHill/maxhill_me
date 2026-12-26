@@ -18,6 +18,7 @@ export class MTasksPage extends MElement {
   private message = "";
   private loaded = false;
   private failed = false;
+  private showCompleted = false;
 
   async connectedCallback() {
     this.render();
@@ -119,7 +120,13 @@ export class MTasksPage extends MElement {
             @click=${() => location.reload()}>Reload tasks</button>`
           : !this.loaded ? html`<p role="status">Opening tasks…</p>` : this.tasks.length
           ? html`${this.group("todo")}${this.tasks.some((task) => task.status === "done")
-              ? this.group("done") : ""}`
+              ? html`<div class="completed-tasks">
+                  <button type="button" class="quiet-action" aria-expanded=${this.showCompleted}
+                    @click=${() => { this.showCompleted = !this.showCompleted; this.render(); }}>
+                    ${this.showCompleted ? "Hide" : "Show"} completed
+                    <span class="count">${this.tasks.filter((task) => task.status === "done")
+                      .length}</span></button>
+                  ${this.showCompleted ? this.group("done") : ""}</div>` : ""}`
           : html`<div class="workspace-empty"><span class="empty-mark" aria-hidden="true">◎</span>
               <h2>${this.hasAttribute("project-key")
                 ? "Add the first task" : "What would you like to get done?"}</h2>

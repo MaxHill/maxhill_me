@@ -64,9 +64,16 @@ it("shows all tasks and scopes projects without losing assignments or metadata",
       .selectOption({ label: "No project" });
     await page.getByRole("link", { name: "All tasks", exact: true }).click();
     await page.getByRole("button", { name: "Mark Global note done" }).click();
+    await page.getByRole("button", { name: /Show completed/ }).waitFor();
+    expect(await page.getByRole("link", { name: "Global note", exact: true }).count()).toBe(0);
+    await page.getByRole("button", { name: /Show completed/ }).click();
     await page.locator('[data-status="done"] .task-link').waitFor();
     await page.reload();
+    await page.getByRole("button", { name: /Show completed/ }).click();
     await page.getByRole("link", { name: "Global note", exact: true }).waitFor();
+    await page.getByRole("button", { name: "Mark Global note todo" }).click();
+    await page.locator('[data-status="todo"] .task-link').filter({ hasText: "Global note" })
+      .waitFor();
     await page.getByRole("link", { name: "Manage projects", exact: true }).click();
     await expect.poll(() => page.locator(".project-progress > span").textContent())
       .toBe("0 / 1 done");
@@ -83,6 +90,70 @@ afterAll(async () => {
   await browser?.close();
   await server?.close();
 });
+
+it("keeps global and project fragments searchable, editable and restorable", async () => {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  page.setDefaultTimeout(5_000);
+  try {
+    await page.goto(url);
+    await page.getByRole("link", { name: "Fragments", exact: true }).click();
+    await page.locator(".fragment-composer summary").click();
+    await page.getByLabel("New fragment", { exact: true }).fill("Global feedback about colors");
+    await page.getByRole("button", { name: "Add fragment" }).click();
+    await page.getByText("Global feedback about colors").waitFor();
+    expect(await page.getByLabel("New fragment", { exact: true }).inputValue()).toBe("");
+    await page.getByRole("link", { name: "Manage projects", exact: true }).click();
+    await page.getByLabel("Project title (required)").fill("Launch plan");
+    await page.getByRole("button", { name: "Create project" }).click();
+    await page.getByRole("heading", { name: "Launch plan", exact: true }).waitFor();
+    await page.locator(".fragment-composer summary").click();
+    await page.getByLabel("New fragment", { exact: true }).fill("Add keyboard shortcuts");
+    await page.getByRole("button", { name: "Add fragment" }).click();
+    await page.getByText("Add keyboard shortcuts").waitFor();
+    expect(await page.getByText("Global feedback about colors").count()).toBe(0);
+    await page.getByRole("link", { name: "Fragments", exact: true }).click();
+    await page.getByText("Global feedback about colors").waitFor();
+    await page.getByLabel("Search fragments").fill("keyboard");
+    await expect.poll(() => page.getByText("Global feedback about colors").isVisible()).toBe(false);
+    expect(await page.getByText("Add keyboard shortcuts").isVisible()).toBe(true);
+    await page.getByLabel("Search fragments").fill("");
+    await page.getByLabel("Fragment project filter").selectOption({ label: "No project" });
+    expect(await page.getByText("Add keyboard shortcuts").count()).toBe(0);
+    await page.getByLabel("Fragment project filter").selectOption({ label: "All projects" });
+    const row = page.locator(".fragment-row").filter({ hasText: "Add keyboard shortcuts" });
+    await row.getByRole("button", { name: "Edit" }).click();
+    expect(await page.locator(".fragment-row form").getByLabel("Project").inputValue())
+      .not.toBe("");
+    await page.getByLabel("Fragment text").fill("Add accessible shortcuts");
+    await page.locator(".fragment-row form").getByRole("button", { name: "Save" }).click();
+    await page.getByText("Add accessible shortcuts").waitFor();
+    await page.locator(".fragment-row").filter({ hasText: "Add accessible shortcuts" })
+      .getByRole("button", { name: "Archive" }).click();
+    await expect.poll(() => page.getByText("Add accessible shortcuts").count()).toBe(0);
+    await page.getByLabel("Fragment archive filter").selectOption("archived");
+    await page.getByText("Add accessible shortcuts").waitFor();
+    await page.reload();
+    await page.getByLabel("Fragment archive filter").waitFor();
+    expect(await page.getByText("Add accessible shortcuts").count()).toBe(0);
+    await page.getByLabel("Fragment archive filter").selectOption("archived");
+    await page.locator(".fragment-row").filter({ hasText: "Add accessible shortcuts" })
+      .getByRole("button", { name: "Restore" }).click();
+    await page.getByLabel("Fragment archive filter").selectOption("active");
+    await page.getByText("Add accessible shortcuts").waitFor();
+    await page.getByRole("link", { name: "Launch plan", exact: true }).click();
+    await page.getByText("Add accessible shortcuts").waitFor();
+    await page.getByLabel("New task title").fill("Existing task flow");
+    await page.getByRole("button", { name: "Add task" }).click();
+    await page.getByRole("link", { name: "Existing task flow" }).waitFor();
+    await page.getByRole("button", { name: "Mark Existing task flow done" }).click();
+    await page.getByRole("button", { name: /Show completed/ }).waitFor();
+    expect(await page.getByRole("link", { name: "Existing task flow" }).count()).toBe(0);
+    await page.getByRole("button", { name: /Show completed/ }).click();
+    await page.getByRole("button", { name: "Mark Existing task flow todo" }).click();
+    await page.getByRole("link", { name: "Existing task flow" }).waitFor();
+  } finally { await context.close(); }
+}, 30_000);
 
 it.each([false, true])("confirms deletion and returns to its view (%s)", async (assigned) => {
   const context = await browser.newContext();
@@ -510,6 +581,7 @@ it("creates, edits and reopens tasks with both statuses using durable local data
       .toBe("Description without replacing title");
     await page.getByRole("link", { name: "All tasks", exact: true }).click();
     await page.getByRole("button", { name: "Mark Review revised launch notes done" }).click();
+    await page.getByRole("button", { name: /Show completed/ }).click();
     await page.locator('[data-status="done"] .task-link').waitFor();
     await page.getByRole("button", { name: "Task details", exact: true }).click();
     await page.getByRole("button", { name: "Clear draft", exact: true }).click();
@@ -521,6 +593,7 @@ it("creates, edits and reopens tasks with both statuses using durable local data
     expect(await page.locator(".task-link").count()).toBe(0);
     await page.goto(new URL("/local", url).href);
     await page.getByRole("link", { name: "Second task", exact: true }).waitFor();
+    await page.getByRole("button", { name: /Show completed/ }).click();
     expect(await page.locator(".task-link").count()).toBe(2);
     expect(errors).toEqual([]);
   } finally { await context.close(); }
