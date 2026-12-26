@@ -375,23 +375,28 @@ it("keeps mobile content reachable above resized and overlay keyboard viewports"
     }
     await page.getByRole("button", { name: "Task details", exact: true }).tap();
     await page.setViewportSize({ width: 390, height: 430 });
-    await expect.poll(() => page.locator("m-task-add").evaluate((bar) =>
-      Math.round(bar.getBoundingClientRect().bottom))).toBe(430);
     const details = page.locator("#task-add-details");
-    expect(await details.evaluate((node) => node.scrollHeight > node.clientHeight)).toBe(true);
-    expect(await details.evaluate((node) => node.getBoundingClientRect().right <= innerWidth))
+    expect(await page.locator("m-task-add").evaluate((bar) =>
+      parseFloat(getComputedStyle(bar).zIndex) > parseFloat(getComputedStyle(
+        document.querySelector(".main-menu")!).zIndex))).toBe(true);
+    await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets: { top: 47, bottom: 0 } });
+    await page.setViewportSize({ width: 390, height: 350 });
+    await expect.poll(() => details.evaluate((node) => node.scrollHeight <= node.clientHeight))
       .toBe(true);
+    await page.setViewportSize({ width: 390, height: 180 });
+    await expect.poll(() => details.evaluate((node) => node.scrollHeight > node.clientHeight))
+      .toBe(true);
+    await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets: { bottom: 34 } });
+    await page.setViewportSize({ width: 390, height: 430 });
     await page.locator("m-task-add").getByLabel("Project", { exact: true })
       .selectOption({ label: "No project" });
     await page.getByRole("button", { name: "Clear draft", exact: true }).tap();
     expect(await title.evaluate((input) => input === document.activeElement)).toBe(true);
-    for (const collapse of [false, true]) {
-      if (collapse) { await title.press("Escape"); }
-      await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
-      await expect.poll(() => page.locator(".task-row").last().evaluate((row) =>
-        row.getBoundingClientRect().bottom <= document.querySelector("m-task-add")!
-          .getBoundingClientRect().top)).toBe(true);
-    }
+    await title.press("Escape");
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    await expect.poll(() => page.locator(".task-row").last().evaluate((row) =>
+      row.getBoundingClientRect().bottom <= document.querySelector("m-task-add")!
+        .getBoundingClientRect().top)).toBe(true);
     await page.setViewportSize({ width: 390, height: 844 });
     await page.evaluate(() => {
       Object.defineProperty(visualViewport!, "height", { configurable: true, value: 430 });
@@ -475,18 +480,12 @@ it("creates, edits and reopens tasks with both statuses using durable local data
     await title.fill("Review launch notes");
     await page.locator("textarea[name=description]:visible").fill("Check the scope and examples.");
     const status = page.locator("m-combobox[name=status]:visible");
-    expect(await status.locator("input").inputValue()).toBe("Todo");
-    await page.mouse.move(0, 0);
-    await status.locator("input").focus();
-    await expect.poll(() => status.getAttribute("aria-expanded")).toBe("true");
-    await page.keyboard.press("End");
-    await expect.poll(() => status.locator('m-option[value="done"]').getAttribute("focused"))
-      .toBe("");
-    await page.keyboard.press("Enter");
-    expect(await status.locator("input").inputValue()).toBe("Done");
+    expect(await page.locator("m-task-add m-combobox").count()).toBe(0);
     await page.getByRole("button", { name: "Add task", exact: true }).click();
-    await page.locator('[data-status="done"] .task-link').waitFor();
+    await page.locator('[data-status="todo"] .task-link').waitFor();
     await page.getByRole("link", { name: "Review launch notes" }).click();
+    expect(await status.locator("input").inputValue()).toBe("Todo");
+    await selectStatus(page, "Done");
     const editTitle = page.getByLabel("Title (required)");
     await editTitle.fill("Review revised launch notes");
     await expect.poll(() => page.locator("m-task-page .save-status").textContent())
@@ -513,10 +512,7 @@ it("creates, edits and reopens tasks with both statuses using durable local data
     await page.getByRole("button", { name: "Mark Review revised launch notes done" }).click();
     await page.locator('[data-status="done"] .task-link').waitFor();
     await page.getByRole("button", { name: "Task details", exact: true }).click();
-    expect(await status.locator("input").inputValue()).toBe("Todo");
-    await selectStatus(page, "Done");
     await page.getByRole("button", { name: "Clear draft", exact: true }).click();
-    expect(await status.locator("input").inputValue()).toBe("Todo");
     await title.fill("Second task");
     await page.getByRole("button", { name: "Add task", exact: true }).click();
     await page.locator('[data-status="todo"] .task-link').waitFor();
@@ -582,8 +578,7 @@ it("plays real click audio for pointer and keyboard controls and respects mute",
     await page.getByRole("button", { name: "Task details", exact: true }).click();
     await page.waitForTimeout(400);
     await reset();
-    await page.locator("m-combobox[name=status] input").focus();
-    await page.keyboard.press("End");
+    await page.getByRole("button", { name: "Clear draft", exact: true }).focus();
     await page.keyboard.press("Enter");
     await expect.poll(peak).toBeGreaterThan(0.005);
   } finally {
@@ -591,7 +586,7 @@ it("plays real click audio for pointer and keyboard controls and respects mute",
   }
 });
 
-it("rewards Done transitions, including creation, but not Todo or muted changes", async () => {
+it("creates Todo tasks and rewards completion, but not Todo or muted changes", async () => {
   const context = await browser.newContext();
   await context.addInitScript(() => {
     const probe = globalThis as typeof globalThis & { rewardNotes: number[] };
@@ -609,19 +604,18 @@ it("rewards Done transitions, including creation, but not Todo or muted changes"
     await page.goto(url);
     await page.getByRole("button", { name: "Task details", exact: true }).click();
     await page.getByLabel("New task title").fill("Reward task");
-    await selectStatus(page, "Done");
     await page.getByRole("button", { name: "Add task", exact: true }).click();
-    await expect.poll(notes).toEqual([523.25, 654.0625, 784.875, 1046.5]);
+    await page.locator('[data-status="todo"] .task-link').waitFor();
+    expect(await notes()).toEqual([]);
     await page.getByRole("link", { name: "Reward task", exact: true }).click();
     const status = page.locator("m-combobox[name=status]:visible");
-    await selectStatus(page, "Todo");
     await selectStatus(page, "Done");
-    await expect.poll(async () => (await notes()).length).toBe(8);
+    await expect.poll(notes).toEqual([523.25, 654.0625, 784.875, 1046.5]);
     await page.getByRole("button", { name: "Mute sounds", exact: true }).click();
     await selectStatus(page, "Todo");
     await selectStatus(page, "Done");
     await page.waitForTimeout(300);
-    expect((await notes()).length).toBe(8);
+    expect((await notes()).length).toBe(4);
     await page.reload();
     await status.waitFor();
     expect(await notes()).toEqual([]);

@@ -26,7 +26,7 @@ export function taskForm(options: {
     const data = new FormData(form);
     options.onSubmit?.({ title: title.value.trim(),
       description: String(data.get("description") ?? ""),
-      status: data.get("status") === "done" ? "done" : "todo",
+      status: "todo",
       ...(options.add?.projectId ? { projectId: options.add.projectId } : {}) });
   };
   const change = (event: Event) => {
@@ -43,8 +43,8 @@ export function taskForm(options: {
           autocomplete="off" enterkeyhint="done">
       </label>`;
   return html`<form class="task-form stack" data-gap="4"
-      aria-label=${options.task ? "Edit task" : "New task"}
-      @submit=${submit} @input=${change} @focusout=${change}>
+      aria-label=${options.task ? "Edit task" : "New task"} @submit=${submit}
+      @input=${change} @focusout=${change}>
       ${options.add ? html`<div class="task-add-row">
         ${title}
         <button type="button" class="button" data-variant="secondary"
@@ -58,7 +58,8 @@ export function taskForm(options: {
       <div id="task-add-details" class="task-add-details" ?hidden=${!options.add.expanded}
         ?inert=${!options.add.expanded}>
         <div class="stack" data-gap="3">
-          ${taskDetails(options.task, options.onStatus, true)}
+          <label class="field">Description (optional)<textarea name="description" rows="2"
+            placeholder="Add a little context…"></textarea></label>
           <label class="field">Project<select name="projectId" aria-label="Project"
               .value=${options.add.projectId}
               @change=${(event: Event) => options.add?.onProject(
@@ -66,8 +67,7 @@ export function taskForm(options: {
               <option value="" ?selected=${!options.add.projectId}>No project</option>
               ${options.add.projects.map((project) => html`<option value=${project._key}
                 ?selected=${options.add?.projectId === project._key}>${project.title}</option>`)}
-            </select>
-          </label>
+            </select></label>
           <button type="button" class="button" data-variant="secondary"
             @click=${options.onClear} ?disabled=${options.busy}>Clear draft</button>
         </div>
@@ -75,10 +75,9 @@ export function taskForm(options: {
     </form>`;
 }
 
-function taskDetails(task?: TaskInput, onStatus?: (status: Task["status"]) => void,
-  compact = false) {
+function taskDetails(task?: TaskInput, onStatus?: (status: Task["status"]) => void) {
   return html`<label class="field">Description (optional)
-    <textarea name="description" rows=${compact ? "3" : "5"} .value=${task?.description ?? ""}
+    <textarea name="description" rows="5" .value=${task?.description ?? ""}
       placeholder="Add a little context…"></textarea>
     </label>
     <m-combobox class="task-status-picker" name="status" label="Status" clearable="false"

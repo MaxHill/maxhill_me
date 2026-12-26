@@ -217,7 +217,15 @@ m-workspace-nav { position: fixed; inset: var(--menu-height) auto 0 0;
   .task-add-shell { max-width: none; }
   .task-add-row button { padding-inline: var(--size-2); }
   .details-label { display: none; }
-  .task-add-details > .stack { grid-template-columns: 1fr; }
+  .task-add-details > .stack { grid-template-columns: 1fr; gap: var(--size-2); }
+  m-task-add[expanded] { z-index: 11; border-top: none;
+    max-height: var(--task-add-viewport, 100dvh);
+    height: var(--task-add-viewport, 100dvh);
+    padding-top: max(var(--size-3), env(safe-area-inset-top)); }
+  m-task-add[expanded] .task-form { gap: var(--size-2); }
+  m-task-add[expanded] .field { gap: var(--size-1); }
+  m-task-add[expanded] textarea { resize: none; }
+  m-task-add[expanded] .task-add-readout > span[hidden] { display: none; }
   .project-progress { min-width: 0; width: var(--size-10); }
   .project-list a { gap: var(--size-2); }
   .workspace-empty { padding-block: var(--size-8); }

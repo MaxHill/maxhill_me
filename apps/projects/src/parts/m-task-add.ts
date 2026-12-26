@@ -1,6 +1,5 @@
 import { MElement } from "@maxhill/web-component-utils";
 import { html, render } from "lit-html";
-import { playCompletionReward } from "@maxhill/button-sounds/reward";
 import { getDB, type DB, type Project } from "../db";
 import { taskForm, type TaskInput } from "./task-form";
 
@@ -158,7 +157,6 @@ export class MTaskAdd extends MElement {
 
   private clear = () => {
     this.querySelector("form")?.reset();
-    this.querySelector<HTMLElement & { selectFirst(): void }>("m-combobox")?.selectFirst();
     this.querySelector<HTMLInputElement>("input[name=title]")?.setCustomValidity("");
     this.message = "";
     this.render();
@@ -175,10 +173,9 @@ export class MTaskAdd extends MElement {
     this.render();
     try {
       await this.db.table("tasks").set(crypto.randomUUID(), {
-        ...input, createdAt: new Date().toISOString(),
+        ...input, status: "todo", createdAt: new Date().toISOString(),
       });
       if (!this.isConnected) { return; }
-      if (input.status === "done") { playCompletionReward(); }
       this.clear();
       if (this.expanded) { this.toggle(); }
       this.message = "Task added.";
@@ -187,6 +184,7 @@ export class MTaskAdd extends MElement {
   };
 
   private render() {
+    this.toggleAttribute("expanded", this.expanded && !this.paused);
     const project = this.projects.find((item) => item._key === this.projectId);
     render(html`<section class="task-add-shell" aria-label="Add a task" @keydown=${this.keydown}>
       <div ?hidden=${this.paused}>${taskForm({
@@ -200,7 +198,8 @@ export class MTaskAdd extends MElement {
         <button type="button" class="button"
           data-variant="secondary" @click=${this.focusTitle}>Write a task</button></div>` : ""}
       <div class="task-add-readout" ?hidden=${this.paused}>
-        <span>${project?.title ?? (this.projectId ? "Unavailable project" : "")}</span>
+        <span ?hidden=${this.expanded}>${project?.title
+          ?? (this.projectId ? "Unavailable project" : "")}</span>
         <span class="save-status" role="status" data-error=${this.message.startsWith("Could not")
           || this.message.startsWith("Choose")}>${this.message}</span>
       </div>

@@ -4,7 +4,7 @@ A task-first app using Vite, TypeScript, lit-html page web components,
 the shared maxhill.me design system, and direct SyncDB access in pages.
 Tasks have a required title, optional description, and todo/done status.
 Text edits save after a short pause or on blur; status changes save immediately.
-Both forms use the shared Status combobox, with Todo selected by default for new tasks.
+New tasks always start as Todo. Existing task editors retain the shared Status combobox.
 Completing a task plays Streaks' rising four-note reward, respecting the sound mute setting.
 Projects have a title and description and organize tasks. All tasks includes
 both project-associated and unassigned tasks; project views show only their tasks.
