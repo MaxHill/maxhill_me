@@ -17,7 +17,7 @@ pub const url_buffer_size = 4 * KiB;
 pub const buffer_size = token_buffer_size + user_buffer_size * url_buffer_size;
 pub const scratch_buffer_min_size = 16 * KiB;
 
-pub fn cli_display_current_user(
+pub fn status_main(
     io: std.Io,
     db: anytype,
     config: auth.OAuth2Config,
@@ -62,7 +62,7 @@ pub fn cli_display_current_user(
     return;
 }
 
-pub fn cli_login(
+pub fn login_main(
     io: std.Io,
     db: anytype,
     config: auth.OAuth2Config,

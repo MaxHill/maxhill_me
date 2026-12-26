@@ -25,31 +25,49 @@ const Db = struct {
     }
 
     pub fn migrate(self: @This()) !void {
-        // TODO(max): remove the test table
-        try self.conn.exec("create table if not exists test (name text)", .{});
-        // IF NOT EXISTS does not validate a table left by an earlier run.
-        const column = try self.conn.row("pragma table_info(test)", .{}) orelse
-            return error.MissingNameColumn;
-        defer column.deinit();
-        assert(std.mem.eql(u8, column.text(1), "name"));
-        assert(std.ascii.eqlIgnoreCase(column.text(2), "text"));
-
         //  Auth table
         //  ------------------------------------------------------------------------
         //  TODO(max): Not sure we need the auto-incrementing id here.
         //  I added it so i would be able to get the latest credentials
         try self.conn.exec(
-            \\create table if not exists auth_tokens
-            \\(
-            \\  stable_id INTEGER NOT NULL,
-            \\  access_token TEXT UNIQUE PRIMARY KEY,
-            \\  refresh_token TEXT UNIQUE,
-            \\  token_type TEXT NOT NULL,
-            \\  expires_in INTEGER NOT NULL,
-            \\  issued_at INTEGER NOT NULL,
-            \\  scope TEXT
+            \\ CREATE TABLE IF NOT EXISTS auth_tokens
+            \\ (
+            \\   stable_id INTEGER PRIMARY KEY CHECK (stable_id = 1),
+            \\   access_token TEXT NOT NULL UNIQUE,
+            \\   refresh_token TEXT UNIQUE,
+            \\   token_type TEXT NOT NULL,
+            \\   expires_in INTEGER NOT NULL,
+            \\   issued_at INTEGER NOT NULL,
+            \\   scope TEXT
             \\ )
         , .{});
+        try self.validate_schema("auth_tokens", .{
+            .{ "stable_id", "INTEGER" },
+            .{ "access_token", "TEXT" },
+            .{ "refresh_token", "TEXT" },
+            .{ "token_type", "TEXT" },
+            .{ "expires_in", "INTEGER" },
+            .{ "issued_at", "INTEGER" },
+            .{ "scope", "TEXT" },
+        });
+    }
+
+    fn validate_schema(self: @This(), table_name: []const u8, comptime expected_columns: anytype) !void {
+        var columns = try self.conn.rows("SELECT * FROM pragma_table_info(?1) ORDER BY cid", .{table_name});
+        defer columns.deinit();
+        inline for (expected_columns) |expected| {
+            const column = columns.next() orelse {
+                if (columns.err) |failure| return failure;
+                return error.MissingColumn;
+            };
+            if (!std.mem.eql(u8, column.text(1), expected[0]) or
+                !std.ascii.eqlIgnoreCase(column.text(2), expected[1]))
+            {
+                return error.InvalidSchema;
+            }
+        }
+        if (columns.next() != null) return error.InvalidSchema;
+        if (columns.err) |failure| return failure;
     }
 
     pub fn insert_names(
@@ -60,15 +78,14 @@ const Db = struct {
         assert(names[1].len > 0);
         assert(std.unicode.utf8ValidateSlice(names[0]));
         assert(std.unicode.utf8ValidateSlice(names[1]));
-        try self.conn.exec("insert into test (name) values (?1), (?2)", names);
+        try self.conn.exec("INSERT INTO test (name) VALUES (?1), (?2)", names);
         assert(self.conn.changes() == 2);
     }
 
     pub fn insert_auth_token(self: @This(), token: syncdb_compaction.auth.OAuth2Token) !void {
-        // TODO(max): Assert token validity
-
+        token.assert_valid();
         try self.conn.exec(
-            \\insert into auth_tokens (
+            \\INSERT INTO auth_tokens (
             \\  stable_id,
             \\  access_token, refresh_token, token_type,
             \\  expires_in, issued_at, scope
@@ -77,15 +94,13 @@ const Db = struct {
             \\  :access_token, :refresh_token, :token_type,
             \\  :expires_in, :issued_at, :scope
             \\)
-            \\ ON CONFLICT(stable_id) DO UPDATE SET (
-            \\  stable_id,
-            \\  access_token, refresh_token, token_type,
-            \\  expires_in, issued_at, scope
-            \\) values (
-            \\  1,
-            \\  :access_token, :refresh_token, :token_type,
-            \\  :expires_in, :issued_at, :scope
-            \\);
+            \\ ON CONFLICT(stable_id) DO UPDATE SET
+            \\  access_token = excluded.access_token,
+            \\  refresh_token = excluded.refresh_token,
+            \\  token_type = excluded.token_type,
+            \\  expires_in = excluded.expires_in,
+            \\  issued_at = excluded.issued_at,
+            \\  scope = excluded.scope;
         , .{
             .access_token = token.access_token,
             .refresh_token = token.refresh_token,
@@ -94,7 +109,7 @@ const Db = struct {
             .issued_at = token.issued_at,
             .scope = token.scope,
         });
-        // TODO(max): update the below assertion
+
         assert(self.conn.changes() == 1);
     }
 
@@ -102,7 +117,14 @@ const Db = struct {
         self: @This(),
         token_allocator: std.mem.Allocator,
     ) !?syncdb_compaction.auth.OAuth2Token {
-        if (try self.conn.row("select * from auth_tokens order by issued_at desc limit 1;", .{})) |row| {
+        // TODO(max): assert token_allocator capacity > token_size
+        const query =
+            \\ SELECT access_token, refresh_token, token_type,
+            \\ expires_in, issued_at, scope
+            \\ FROM auth_tokens
+            \\ WHERE stable_id = 1;
+        ;
+        if (try self.conn.row(query, .{})) |row| {
             defer row.deinit();
 
             var token: syncdb_compaction.auth.OAuth2Token = undefined;
@@ -116,11 +138,8 @@ const Db = struct {
             return token;
         }
 
-        // TODO(max): dont return
+        assert(self.conn.changes() == 1);
         return null;
-        // TODO(max): update the below assertion
-        // const changes = self.conn.changes();
-        // assert(changes == 0);
     }
 };
 
@@ -173,7 +192,7 @@ pub fn main(init: std.process.Init) !void {
     const db_path = try std.fmt.allocPrintSentinel(
         arena,
         // TODO(max): rename database
-        "{s}/test2.sqlite",
+        "{s}/test3.sqlite",
         .{data_home},
         0, // null-terminated because that's what DB.init requires
     );
@@ -212,14 +231,14 @@ pub fn main(init: std.process.Init) !void {
     switch (cli_args) {
         .version => std.debug.print("0.0.0", .{}),
         .auth => |auth_args| switch (auth_args) {
-            .status => try cli_auth.cli_display_current_user(
+            .status => try cli_auth.status_main(
                 io,
                 db,
                 config,
                 &buffer,
                 &scratch_buffer,
             ),
-            .login => try cli_auth.cli_login(
+            .login => try cli_auth.login_main(
                 io,
                 db,
                 config,

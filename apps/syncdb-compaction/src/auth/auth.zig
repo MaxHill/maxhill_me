@@ -38,12 +38,21 @@ pub const OAuth2Token = struct {
     issued_at: i64 = 0,
 
     pub fn is_expired(self: *const OAuth2Token, io: std.Io) bool {
+        self.assert_valid();
         if (self.expires_in) |expires| {
             const now = std.Io.Timestamp.now(io, .real).toSeconds();
             const elapsed = now - self.issued_at;
             return elapsed >= expires;
         }
         return false;
+    }
+
+    pub fn assert_valid(self: @This()) void {
+        assert(self.access_token.len > 0);
+        assert(std.mem.eql(u8, self.token_type, "Bearer"));
+        assert(self.expires_in != null);
+        assert(self.expires_in.? > 0);
+        assert(self.issued_at > 0);
     }
 };
 
