@@ -24,19 +24,16 @@
   </head>
   <body>
     <header class="main-menu">
-      <nav>
-        <button class="icon-button navigation-toggle" type="button" aria-label="Open navigation"
-          aria-controls="workspace-navigation" aria-expanded="false" aria-haspopup="dialog">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-            stroke-width="1.5" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
-        </button>
+      <nav aria-label="Site">
         <a href="https://maxhill.me">maxhill.me</a>
-        <a href="/">/projects</a>
+        <a class="app-home" href="/projects">/projects</a>
       </nav>
       <div class="menu-icons">
-        <button class="icon-button" type="button" commandfor="command-palette" command="--show" aria-label="Open command palette" aria-keyshortcuts="Control+K Meta+K" title="Commands (Ctrl+K or ⌘K)">
+        <a class="icon-button search-link" href="/search" aria-label="Search workspace" title="Search workspace">
           <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.34-4.34"/></svg>
-        </button>
+          <span>Search</span>
+        </a>
+        <button class="button toolbar-add" type="button" data-quick-add hidden>+ Add</button>
         <button class="icon-button sound-toggle" type="button" aria-label="Mute sounds" aria-pressed="false" title="Mute sounds">
           <svg class="sound-on" xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"/><path d="M16 9a5 5 0 0 1 0 6"/><path d="M19.364 18.364a9 9 0 0 0 0-12.728"/></svg>
           <svg class="sound-off" xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"/><line x1="22" x2="16" y1="9" y2="15"/><line x1="16" x2="22" y1="9" y2="15"/></svg>
@@ -44,6 +41,7 @@
         <m-app-menu id="app-menu">
           <template data-menu-extra>
             <div class="menu-section">
+              <button class="menu-action" type="button" commandfor="command-palette" command="--show" aria-keyshortcuts="Control+K Meta+K">Commands</button>
               <label class="menu-title" for="crt-strength">CRT</label>
               <input id="crt-strength" class="crt-slider" type="range" min="0" max="1" step="0.01" value="0">
             </div>
@@ -52,12 +50,13 @@
       </div>
     </header>
 
-    <!-- One palette, opened with Cmd+K / Ctrl+K or the search button. -->
+    <!-- Commands stay separate from workspace content search. -->
     <m-command-palette id="command-palette" placeholder="Search tasks, actions, and settings…"></m-command-palette>
     <!-- The current page's actions, listed before the commands every page has. -->
     <div id="page-commands" hidden></div>
     <m-command command="navigate" commandfor="/" data-group="Pages" data-label="All tasks" data-keywords="home tasks list"></m-command>
     <m-command command="navigate" commandfor="/projects" data-group="Projects" data-label="Manage projects" data-keywords="project list organize"></m-command>
+    <m-command command="navigate" commandfor="/search" data-group="Pages" data-label="Search workspace"></m-command>
     <m-command command="click" commandfor='.theme-switcher m-option[value="system"]' data-group="Settings" data-label="Use system theme" data-keywords="theme appearance color mode"></m-command>
     <m-command command="click" commandfor='.theme-switcher m-option[value="light"]' data-group="Settings" data-label="Use light theme" data-keywords="theme appearance color mode"></m-command>
     <m-command command="click" commandfor='.theme-switcher m-option[value="dark"]' data-group="Settings" data-label="Use dark theme" data-keywords="theme appearance color mode"></m-command>

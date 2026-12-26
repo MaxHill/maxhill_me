@@ -4,10 +4,10 @@ import { getDB, type DB, type Project } from "../db";
 import { page } from "../parts/page";
 import { goTo, PageCommands } from "../page-commands";
 
-/** Project metadata is independent of its content; tasks currently carry the association. */
+/** Project metadata is independent of the items it groups. */
 export class MProjectsPage extends MElement {
   static tagName = "m-projects-page";
-  static observedAttributes = ["project-key"];
+  static observedAttributes = ["project-key", "view"];
   private db!: DB;
   private projects: Project[] = [];
   private counts = new Map<string, { total: number; done: number }>();
@@ -20,7 +20,7 @@ export class MProjectsPage extends MElement {
   private failed = false;
   private error = false;
   private loadVersion = 0;
-  attributeChangedCallback() { if (this.db) { void this.load(); } }
+  attributeChangedCallback() { if (this.db) { this.render(); } }
   async connectedCallback() {
     this.render();
     try {
@@ -145,6 +145,8 @@ export class MProjectsPage extends MElement {
 
   private render() {
     const key = this.getAttribute("project-key");
+    const view = this.getAttribute("view") ?? "tasks";
+    const base = `/projects/${encodeURIComponent(key ?? "")}`;
     const project = this.projects.find((item) => item._key === key);
     if (project && this.isConnected) { document.title = `${project.title} · Projects`; }
     this.commands.set([
@@ -155,6 +157,7 @@ export class MProjectsPage extends MElement {
     ]);
     render(page({ title: key ? project?.title ?? (this.loaded ? "Project not found"
       : "Opening project…") : "Projects",
+      ...(key ? { back: { href: "/projects", label: "Projects" } } : {}),
       actions: !key && this.loaded && this.projects.length ? html`<button type="button"
         class="button" data-variant="secondary" data-new-project aria-expanded=${this.adding}
         aria-controls="new-project-form" @click=${this.openCreate}>New project</button>` : html``,
@@ -164,12 +167,16 @@ export class MProjectsPage extends MElement {
           <button type="button" class="button" data-variant="secondary"
             @click=${() => location.reload()}>Reload projects</button>`
           : !this.loaded ? html`<p role="status">Opening projects…</p>` : key ? project ? html`
-          ${project.description ? html`<p class="project-summary">${project.description}</p>` : ""}
-          <details class="disclosure project-edit"><summary>Project details</summary>
-            <p class="save-status">Text saves when you leave a field.</p>
-            ${this.form(project)}</details>
-          <m-tasks-page project-key=${project._key}></m-tasks-page>
-          <m-fragments-page project-key=${project._key}></m-fragments-page>`
+          <nav class="project-tabs" aria-label="Project views">
+            <a href=${base} aria-current=${view === "tasks" ? "page" : "false"}>Tasks</a>
+            <a href=${`${base}/fragments`} aria-current=${view === "fragments" ? "page" : "false"}>
+              Fragments</a>
+            <a href=${`${base}/details`} aria-current=${view === "details" ? "page" : "false"}>
+              Details</a>
+          </nav>
+          ${view === "details" ? this.form(project) : view === "fragments"
+            ? html`<m-fragments-page project-key=${project._key}></m-fragments-page>`
+            : html`<m-tasks-page project-key=${project._key}></m-tasks-page>`}`
           : html`<m-empty-state title="$ projects --show"
               message="This project does not exist in this workspace."></m-empty-state>`
           : html`

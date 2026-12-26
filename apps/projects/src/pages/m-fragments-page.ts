@@ -3,7 +3,7 @@ import { html, render } from "lit-html";
 import { repeat } from "lit-html/directives/repeat.js";
 import { live } from "lit-html/directives/live.js";
 import { getDB, type DB, type Fragment, type Project } from "../db";
-import { page } from "../parts/page";
+import { itemPath, page, pathKey } from "../parts/page";
 import { picker } from "../parts/picker";
 import { tenantInPath } from "../../../shared/tenant-data";
 
@@ -14,7 +14,7 @@ const editsByDB = new WeakMap<DB, Map<string, FragmentEdit>>();
 
 export class MFragmentsPage extends MElement {
   static tagName = "m-fragments-page";
-  static observedAttributes = ["project-key"];
+  static observedAttributes = ["project-key", "fragment-key", "return-path"];
   private db?: DB;
   private fragments: Fragment[] = [];
   private projects: Project[] = [];
@@ -22,22 +22,19 @@ export class MFragmentsPage extends MElement {
   private version = 0;
   private loaded = false;
   private failed = false;
-  private busy = false;
   private message = "";
-  private search = "";
-  private archive = "active";
+  private showArchived = false;
   private projectFilter = "all";
-  private draft = "";
-  private draftProject = "";
   private edits = new Map<string, FragmentEdit>();
   private draftKey = `projects-fragment-edits:${tenantInPath(location.pathname) ?? "local"}`;
 
-  attributeChangedCallback() {
-    if (!this.draft) { this.draftProject = this.getAttribute("project-key") ?? ""; }
-    if (this.db) { void this.load(); }
+  attributeChangedCallback(name: string, previous: string | null) {
+    if (!this.db) { return; }
+    if (name === "fragment-key" && previous) { this.flushEdit(previous); this.message = ""; }
+    if (name === "project-key") { this.showArchived = false; }
+    this.render();
   }
   async connectedCallback() {
-    this.draftProject = this.getAttribute("project-key") ?? "";
     this.render();
     try {
       this.db = await getDB();
@@ -55,11 +52,15 @@ export class MFragmentsPage extends MElement {
   }
   disconnectedCallback() {
     this.unsubscribe?.(); this.version++;
-    for (const [key, edit] of this.edits) {
-      if (!this.fragments.some((fragment) => fragment._key === key)) { continue; }
-      clearTimeout(edit.timer);
-      if (!edit.error) { void this.save(key, edit); }
-    }
+    const key = this.getAttribute("fragment-key");
+    if (key) { this.flushEdit(key); }
+  }
+
+  private flushEdit(key: string) {
+    const edit = this.edits.get(key);
+    if (!edit) { return; }
+    clearTimeout(edit.timer);
+    if (!edit.error) { void this.save(key, edit); }
   }
 
   private async load() {
@@ -79,29 +80,9 @@ export class MFragmentsPage extends MElement {
     this.render();
   }
 
-  private async create(event: SubmitEvent) {
-    event.preventDefault();
-    const form = event.currentTarget as HTMLFormElement;
-    const input = form.querySelector<HTMLTextAreaElement>("textarea")!;
-    input.setCustomValidity(this.draft.trim() ? "" : "Enter fragment text.");
-    if (!form.reportValidity() || this.busy || !this.db) { return; }
-    const text = this.draft.trim();
-    this.busy = true;
-    try {
-      await this.db.table("fragments").set(crypto.randomUUID(), {
-        text, projectId: this.draftProject, archived: false, createdAt: new Date().toISOString(),
-      });
-      this.draft = "";
-      this.message = "Fragment added on this device. Changes sync when connected.";
-    } catch (error) {
-      this.message = `Could not add fragment: ${String(error)}. Your draft is kept.`;
-    }
-    finally { this.busy = false; if (this.isConnected) { this.render(); } }
-  }
-
   private editStatus(key: string, edit: FragmentEdit) {
     this.rememberEdits();
-    const status = this.querySelector<HTMLElement>(`[data-edit-status="${key}"]`);
+    const status = this.querySelector<HTMLElement>(`[data-edit-status="${CSS.escape(key)}"]`);
     if (status) {
       status.textContent = edit.error || (!edit.text.trim()
         ? "Fragment text is required. Your previous text is retained."
@@ -109,7 +90,7 @@ export class MFragmentsPage extends MElement {
         : "Saved on this device. Changes sync when connected.");
       status.dataset["error"] = String(Boolean(edit.error || !edit.text.trim()));
     }
-    const retry = this.querySelector<HTMLButtonElement>(`[data-edit-retry="${key}"]`);
+    const retry = this.querySelector<HTMLButtonElement>(`[data-edit-retry="${CSS.escape(key)}"]`);
     if (retry) { retry.hidden = !edit.error; }
   }
 
@@ -169,7 +150,6 @@ export class MFragmentsPage extends MElement {
     if (!this.db) { return; }
     try {
       await this.db.table("fragments").set(fragment._key, { archived: !fragment.archived });
-      this.edits.delete(fragment._key);
       this.message = fragment.archived ? "Fragment restored." : "Fragment archived.";
     } catch (error) { this.message = `Could not change fragment: ${String(error)}.`; }
     this.render();
@@ -182,11 +162,9 @@ export class MFragmentsPage extends MElement {
       ...this.projects.map((project) => ({ value: project._key, label: project.title }))];
   }
 
-  private row(fragment: Fragment) {
+  private detail(fragment: Fragment) {
     const edit = this.edits.get(fragment._key);
-    const project = this.projects.find((item) => item._key === fragment.projectId);
-    return html`<li class="fragment-row" data-keywords=${fragment.text}>
-      ${edit ? html`<div class="stack" data-gap="3">
+    return edit ? html`<div class="stack" data-gap="3">
         <label class="field">Fragment text<textarea required rows="3" .value=${live(edit.text)}
           @input=${(event: Event) => { const input = event.target as HTMLTextAreaElement;
             edit.text = input.value; edit.dirtyText = true; edit.error = "";
@@ -209,99 +187,81 @@ export class MFragmentsPage extends MElement {
             }
           }}>Done editing</button></div>
       </div>` : html`<p class="fragment-text">${fragment.text}</p>
-        <p class="fragment-meta">${project?.title ??
-          (fragment.projectId ? "Unavailable project" : "No project")}
-          ${fragment.archived ? " · Archived" : ""}</p>
         <div class="fragment-actions"><button class="quiet-action"
           type="button" @click=${() => { this.edits.set(fragment._key,
             { text: fragment.text, projectId: fragment.projectId ?? "", dirtyText: false,
-              dirtyProject: false, saving: false, error: "" }); this.render(); }}>
+              dirtyProject: false, saving: false, error: "" }); this.render();
+              this.querySelector("textarea")?.focus(); }}>
           Edit</button><button class="quiet-action" type="button"
           @click=${() => void this.archiveFragment(fragment)}>${fragment.archived
-            ? "Restore" : "Archive"}</button></div>`}
-    </li>`;
+            ? "Restore" : "Archive"}</button></div>`;
   }
 
-  private emptyState(hasFragments: boolean) {
-    return html`<m-empty-state slot="initial" title="$ fragments --list"
-      message=${hasFragments ? "No fragments match these filters." :
-        "No fragments yet. Capture an idea or a note."}>
-      <button slot="action" class="button" data-variant="secondary" type="button"
-        @click=${() => {
-          if (hasFragments) { this.archive = "all"; this.projectFilter = "all"; this.render(); }
-          else {
-            const composer = this.querySelector<HTMLDetailsElement>(".fragment-composer");
-            if (composer) { composer.open = true; }
-            this.querySelector<HTMLTextAreaElement>(".fragment-create textarea")?.focus();
-          }
-        }}>${hasFragments ? "Show all fragments" : "New fragment"}</button>
-    </m-empty-state>`;
+  private projectName(key?: string) {
+    return this.projects.find((item) => item._key === key)?.title ??
+      (key ? "Unavailable project" : "No project");
+  }
+
+  private list(fragments: Fragment[], projectKey: string | null) {
+    const from = projectKey ? `/projects/${encodeURIComponent(projectKey)}/fragments`
+      : "/fragments";
+    return html`<ul class="fragment-list">${repeat(fragments, (fragment) => fragment._key,
+      (fragment) => html`<li class="fragment-row"><a data-item class="fragment-link"
+        href=${itemPath("fragments", fragment._key, from)}>
+        <span class="fragment-preview">${fragment.text}</span>
+        ${projectKey ? "" : html`<span class="fragment-meta">
+          ${this.projectName(fragment.projectId)}</span>`}
+      </a></li>`)}</ul>`;
   }
 
   private render() {
     const projectKey = this.getAttribute("project-key");
-    const prefix = projectKey ? `project-${projectKey}` : "global";
-    const hasFragments = this.fragments.some((fragment) => !projectKey ||
-      fragment.projectId === projectKey);
+    const key = this.getAttribute("fragment-key");
+    if (key) {
+      const fragment = this.fragments.find((item) => item._key === key);
+      const href = this.getAttribute("return-path") || (fragment?.projectId
+        ? `/projects/${encodeURIComponent(fragment.projectId)}/fragments` : "/fragments");
+      const originProject = href.split("/")[2];
+      const context = fragment ? `Fragment · ${this.projectName(fragment.projectId)}` +
+        (fragment.archived ? " · Archived" : "") : undefined;
+      if (fragment && this.isConnected) { document.title = "Fragment · Projects"; }
+      render(page({ title: fragment ? "Fragment" : this.failed ? "Could not open fragment"
+        : this.loaded ? "Fragment not found" : "Opening fragment…", detail: true, context,
+      back: { href, label: originProject ? this.projectName(pathKey(originProject))
+        : href === "/search" ? "Search" : "Fragments" },
+      content: html`<p class="save-status" role="status"
+        data-error=${this.message.startsWith("Could not")}>
+        ${this.message}</p>${fragment ? this.detail(fragment) : ""}` }), this);
+      const edit = this.edits.get(key);
+      if (edit) { this.editStatus(key, edit); }
+      return;
+    }
     const fragments = this.fragments.filter((fragment) =>
       (!projectKey || fragment.projectId === projectKey) &&
-      (this.archive === "all" || fragment.archived === (this.archive === "archived")) &&
       (projectKey || this.projectFilter === "all" ||
         (fragment.projectId ?? "") === this.projectFilter));
+    const active = fragments.filter((fragment) => !fragment.archived);
+    const archived = fragments.filter((fragment) => fragment.archived);
     const content = html`<section class="fragments" aria-label="Fragments">
-      ${projectKey ? html`<h2>Fragments</h2>` : ""}
       <p class="save-status" role="status" data-error=${this.failed ||
         this.message.startsWith("Could not")}>${this.message}</p>
       ${this.failed ? html`<p>Your local data has not been changed.</p>` : !this.loaded
         ? html`<p role="status">Opening fragments…</p>` : html`
-        <details class="fragment-composer"><summary>+ New fragment</summary>
-        <form class="fragment-create stack" data-gap="3" @submit=${(event: SubmitEvent) =>
-          void this.create(event)}>
-          <label class="field">New fragment
-            <textarea name="text" rows="3" required .value=${live(this.draft)}
-              @input=${(event: Event) => {
-                const input = event.target as HTMLTextAreaElement;
-                input.setCustomValidity(""); this.draft = input.value;
-              }}></textarea></label>
-          ${projectKey ? "" : picker({ id: `${prefix}-new-fragment-project`,
-            label: "New fragment project", value: this.draftProject,
-            choices: this.projectOptions(this.draftProject), onPick: (value) => {
-              this.draftProject = value; this.render();
-            } })}
-          <div><button class="button" data-variant="secondary" type="submit" ?disabled=${this.busy}>
-            Add fragment</button></div>
-        </form></details>
-        <m-search-list target=".fragment-list">
-          <div slot="controller" class="fragment-filters">
-            <label class="field fragment-search"><span>Search fragments</span>
-              <input type="search" placeholder="Search fragments" .value=${live(this.search)}
-                @input=${(event: Event) => {
-                this.search = (event.target as HTMLInputElement).value;
-              }}></label>
-            ${picker({ id: `${prefix}-fragment-archive`, label: "Fragment archive filter",
-              value: this.archive, choices: [{ value: "active", label: "Active" },
-                { value: "archived", label: "Archived" }, { value: "all", label: "All" }],
-              onPick: (value) => { this.archive = value; this.render(); } })}
-            ${projectKey ? "" : picker({ id: `${prefix}-fragment-project-filter`,
-              label: "Fragment project filter", value: this.projectFilter,
-              choices: [{ value: "all", label: "All projects" },
-                ...this.projectOptions(this.projectFilter)],
-              onPick: (value) => { this.projectFilter = value; this.render(); } })}
-          </div>
-          <ul class="fragment-list">${repeat(fragments, (fragment) => fragment._key,
-            (fragment) => this.row(fragment))}</ul>
-          <m-empty-state slot="empty" title="$ fragments --search"
-            message="No fragments match this search and these filters.">
-            <button slot="action" class="button" data-variant="secondary" type="button"
-              @click=${() => { this.search = ""; this.archive = "active";
-                this.projectFilter = "all"; this.render(); }}>Clear search and filters</button>
-          </m-empty-state>
-          ${fragments.length ? "" : this.emptyState(hasFragments)}
-        </m-search-list>
+        ${projectKey || !this.projects.length ? "" : html`<details class="disclosure">
+          <summary>Filter by project</summary>${picker({ id: "fragment-project-filter",
+            label: "Fragment project filter", value: this.projectFilter,
+            choices: [{ value: "all", label: "All projects" },
+              ...this.projectOptions(this.projectFilter)],
+            onPick: (value) => { this.projectFilter = value; this.render(); } })}</details>`}
+        ${active.length ? this.list(active, projectKey)
+          : html`<p class="empty-copy">No active fragments.</p>`}
+        ${archived.length ? html`<div><button type="button" class="quiet-action"
+          aria-expanded=${this.showArchived} @click=${() => {
+            this.showArchived = !this.showArchived; this.render();
+          }}>${this.showArchived ? "Hide" : "Show"} archived
+          <span class="count">${archived.length}</span>
+        </button>${this.showArchived ? this.list(archived, projectKey) : ""}</div>` : ""}
       `}</section>`;
     render(projectKey ? content : page({ title: "Fragments", content }), this);
-    const searchList = this.querySelector<HTMLElement & { filter(): void }>("m-search-list");
-    searchList?.filter();
-    for (const [key, edit] of this.edits) { this.editStatus(key, edit); }
   }
 }

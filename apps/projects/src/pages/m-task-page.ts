@@ -9,7 +9,7 @@ import { playCompletionReward } from "@maxhill/button-sounds/reward";
 
 export class MTaskPage extends MElement {
   static tagName = "m-task-page";
-  static observedAttributes = ["task-key"];
+  static observedAttributes = ["task-key", "return-path"];
   private db!: DB;
   private task: Task | undefined;
   private unsubscribe?: () => void;
@@ -38,8 +38,9 @@ export class MTaskPage extends MElement {
     }
   }
 
-  attributeChangedCallback() {
+  attributeChangedCallback(name: string) {
     if (!this.db) { return; }
+    if (name === "return-path") { this.render(); return; }
     clearTimeout(this.timer);
     void this.save();
     this.drafts = {};
@@ -151,11 +152,12 @@ export class MTaskPage extends MElement {
     const button = this.querySelector<HTMLButtonElement>(".delete-task");
     if (button) { button.disabled = true; }
     this.setMessage("Deleting task…");
+    const back = this.back.href;
     try {
       await this.db.table("tasks").delete(task._key);
       this.task = undefined;
       this.drafts = {};
-      goTo(task.projectId ? `/projects/${task.projectId}` : "/");
+      goTo(back);
     } catch (error) {
       this.setMessage(`Could not delete task: ${String(error)}. Task and edits are kept.`, true);
     } finally {
@@ -163,6 +165,14 @@ export class MTaskPage extends MElement {
       if (button) { button.disabled = false; }
     }
   };
+
+  private get back() {
+    const href = this.getAttribute("return-path") ||
+      (this.task?.projectId ? `/projects/${encodeURIComponent(this.task.projectId)}` : "/");
+    const key = href.split("/")[2];
+    return { href, label: key ? this.projects.find((item) => item._key === key)?.title ?? "Project"
+      : href === "/search" ? "Search" : "All tasks" };
+  }
 
   private render() {
     const task = this.task;
@@ -180,8 +190,10 @@ export class MTaskPage extends MElement {
     render(page({
       title: task?.title ?? (this.failed ? "Could not open task"
         : this.loaded ? "Task not found" : "Opening task…"),
-      back: { href: task?.projectId ? `/projects/${task.projectId}` : "/",
-        label: task?.projectId ? project?.title ?? "Project" : "All tasks" },
+      detail: true,
+      back: this.back,
+      context: task ? `Task · ${project?.title ??
+        (task.projectId ? "Unavailable project" : "No project")}` : undefined,
       content: html`
         <p class="save-status" role="status"></p>
         ${this.failed ? html`<p>Your local data has not been changed.</p>

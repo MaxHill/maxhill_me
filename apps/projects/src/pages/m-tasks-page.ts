@@ -2,7 +2,7 @@ import { MElement } from "@maxhill/web-component-utils";
 import { html, svg, render } from "lit-html";
 import { repeat } from "lit-html/directives/repeat.js";
 import { getDB, type DB, type Task, type Project } from "../db";
-import { page } from "../parts/page";
+import { itemPath, page } from "../parts/page";
 import { goTo, PageCommands } from "../page-commands";
 import { playCompletionReward } from "@maxhill/button-sounds/reward";
 
@@ -87,14 +87,14 @@ export class MTasksPage extends MElement {
                   : svg`<circle cx="12" cy="12" r="9"/>`}
               </svg>`}
             </button>
-            <a class="task-link" href=${`/tasks/${task._key}`}>
+            <a class="task-link" data-item href=${this.href(task)}>
               <span class="task-title">${task.title}</span>
               ${task.description
                 ? html`<span class="task-description">${task.description}</span>` : ""}
             </a>
             ${this.hasAttribute("project-key") ? "" : html`<span class="task-project">
               ${this.projects.find((project) => project._key === task.projectId)?.title
-                ?? (task.projectId ? "Unavailable project" : "")}</span>`}
+                ?? (task.projectId ? "Unavailable project" : "No project")}</span>`}
           </li>`)}
       </ul>` : html`<m-empty-state title="$ tasks --list" message=${status === "todo"
         ? "All clear. Add a task when you need one." : "Completed tasks will appear here."}>
@@ -102,17 +102,22 @@ export class MTasksPage extends MElement {
     </section>`;
   }
 
+  private href(task: Task) {
+    const project = this.getAttribute("project-key");
+    const from = project ? `/projects/${encodeURIComponent(project)}` : "/";
+    return itemPath("tasks", task._key, from);
+  }
+
   private render() {
-    this.commands.set(this.loaded ? [
-      ...this.tasks.flatMap((task) => [
+    const visibleTasks = this.tasks.filter((task) => this.showCompleted || task.status !== "done");
+    this.commands.set(this.loaded ? visibleTasks.flatMap((task) => [
         { id: `open-${task._key}`, label: `Open ${task.title}`, group: "Tasks",
           keywords: "edit description",
-          run: () => goTo(`/tasks/${task._key}`) },
+          run: () => goTo(this.href(task)) },
         { id: `status-${task._key}`,
           label: `Mark ${task.title} ${task.status === "todo" ? "done" : "todo"}`,
           group: "Status", run: () => void this.toggle(task) },
-      ]),
-    ] : []);
+    ]) : []);
     const content = html`
         <p class="save-status" role="status" data-error=${this.failed
           || this.message.startsWith("Could not")}>${this.message}</p>
@@ -128,11 +133,7 @@ export class MTasksPage extends MElement {
                     <span class="count">${this.tasks.filter((task) => task.status === "done")
                       .length}</span></button>
                   ${this.showCompleted ? this.group("done") : ""}</div>` : ""}`
-          : html`<m-empty-state title="$ tasks --list" message="Type a task below and press Enter.">
-              <button slot="action" class="button" data-variant="secondary" type="button"
-                @click=${() => document.querySelector<HTMLInputElement>(
-                  "m-task-add input[name=title]")?.focus()}>Write a task ↓</button>
-            </m-empty-state>`}`;
+          : html`<p class="empty-copy">No tasks yet. Use + Add to capture one.</p>`}`;
     render(this.hasAttribute("project-key") ? html`<section class="project-tasks"
       aria-label="Project tasks">${content}</section>`
       : page({ title: "All tasks", content }), this);

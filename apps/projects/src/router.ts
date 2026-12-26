@@ -1,12 +1,14 @@
 import UniversalRouter from "universal-router";
 import { html, render, type TemplateResult } from "lit-html";
 import { authClient } from "./auth";
-import { page } from "./parts/page";
+import { page, pathKey } from "./parts/page";
 import { tenantData } from "./db";
 import { TenantControls } from "../../shared/tenant-ui";
 import { MTaskAdd } from "./parts/m-task-add";
 import { MWorkspaceNav } from "./parts/m-workspace-nav";
+import { MSearchPage } from "./pages/m-search-page";
 import {
+  contentPath,
   installScopedLinks,
   scopedPath,
   takeReturnPath,
@@ -22,10 +24,15 @@ const router = new UniversalRouter<TemplateResult>([
     document.title = "All projects · Projects";
     return html`<m-projects-page></m-projects-page>`;
   } },
-  { path: "/projects/:key", action: (context) => {
+  { path: "/projects/:key/:view(fragments|details)?", action: (context) => {
     document.title = "Project · Projects";
     return html`<m-projects-page
-      project-key=${String(context["params"]["key"])}></m-projects-page>`;
+      project-key=${String(context["params"]["key"])}
+      view=${context["params"]["view"] ?? "tasks"}></m-projects-page>`;
+  } },
+  { path: "/search", action: () => {
+    document.title = "Search · Projects";
+    return html`<m-search-page></m-search-page>`;
   } },
   {
     path: "/callback",
@@ -48,13 +55,6 @@ const router = new UniversalRouter<TemplateResult>([
     },
   },
   {
-    path: "/tasks/:key",
-    action: (context) => {
-      document.title = "Task · Projects";
-      return html`<m-task-page task-key=${String(context["params"]["key"])}></m-task-page>`;
-    },
-  },
-  {
     path: "(.*)",
     action: () => {
       document.title = "Not found · Projects";
@@ -68,6 +68,7 @@ const router = new UniversalRouter<TemplateResult>([
 ]);
 MTaskAdd.define();
 MWorkspaceNav.define();
+MSearchPage.define();
 const tenantUI = new TenantControls({
   auth: authClient,
   data: tenantData,
@@ -76,41 +77,75 @@ const tenantUI = new TenantControls({
 let routeVersion = 0;
 let previousScope = "";
 let previousPath = "";
-installScopedLinks(document.getElementById("app")!);
+let previousList = "";
+const desktop = matchMedia("(min-width: 56rem)");
+const app = document.getElementById("app")!;
+installScopedLinks(app);
 
 async function show(pathname = window.location.pathname,
   scrollToTop = true): Promise<TemplateResult> {
   const version = ++routeVersion;
   const prepared = await tenantUI.prepare(pathname);
-  const template =
-    prepared.path === null
-      ? html``
-      : ((await router.resolve({ pathname: prepared.path })) ?? html``);
+  const path = prepared.path;
+  const item = path?.match(/^\/(tasks|fragments)\/([^/]+)$/);
+  const requested = new URLSearchParams(location.search).get("from") ?? "";
+  const origin = /^(?:\/|\/fragments|\/search|\/projects\/[\w-]+(?:\/fragments)?)$/.test(requested)
+    ? requested : "";
+  const list = item ? origin || (item[1] === "tasks" ? "/" : "/fragments") : path;
+  const template = list === null ? html`` : (await router.resolve({ pathname: list })) ?? html``;
   if (version !== routeVersion) {
     return html``;
   }
-  const app = document.getElementById("app")!;
   const scope = tenantInPath(pathname) ?? "local";
   if (scope !== previousScope) {
     render(html``, app);
   }
   previousScope = scope;
-  const projectKey = prepared.path?.match(/^\/projects\/([^/]+)$/)?.[1] ?? "";
-  render(html`${prepared.controls}${prepared.path === null ? html``
-    : html`<m-workspace-nav path=${prepared.path}></m-workspace-nav>`}
-    ${template}${prepared.path === null ? html``
-    : html`<m-task-add project-key=${projectKey}></m-task-add>`}`, app);
+  const projectKey = pathKey(list?.match(/^\/projects\/([^/]+)/)?.[1] ?? "");
+  const itemKey = pathKey(item?.[2] ?? "");
+  const fragment = item ? item[1] === "fragments" : list?.endsWith("/fragments");
+  document.querySelector<HTMLButtonElement>(".toolbar-add")!.hidden = path === null;
+  document.querySelector<HTMLAnchorElement>(".app-home")!.href = scopedPath("/projects");
+  document.querySelector<HTMLAnchorElement>(".search-link")!.href = scopedPath("/search");
+  render(html`${prepared.controls}${path === null ? html`` : html`
+    <m-workspace-nav path=${list} project-key=${projectKey}></m-workspace-nav>
+    <div class="workspace-content" ?data-inspecting=${!!item}>
+      <div class="workspace-list">${template}</div>
+      ${item ? html`<section class="workspace-detail"
+        aria-label=${fragment ? "Fragment details" : "Task details"}>
+        ${fragment ? html`<m-fragments-page fragment-key=${itemKey}
+          return-path=${origin}></m-fragments-page>` : html`<m-task-page task-key=${itemKey}
+          return-path=${origin}></m-task-page>`}
+      </section>` : ""}
+    </div>
+    <m-task-add project-key=${projectKey} kind=${fragment ? "fragment" : "task"}></m-task-add>`}`,
+  app);
+  const selected = item ? contentPath(pathname) : "";
+  app.dataset["selectedPath"] = selected;
   if (previousPath && previousPath !== pathname) {
-    if (scrollToTop) { window.scrollTo(0, 0); }
+    if (scrollToTop && (!desktop.matches || list !== previousList)) { window.scrollTo(0, 0); }
     requestAnimationFrame(() => {
       if (version === routeVersion) {
-        app.querySelector<HTMLElement>("h1")?.focus({ preventScroll: true });
+        const target = item ? app.querySelector<HTMLElement>(".workspace-detail h1")
+          : app.querySelector<HTMLElement>(".workspace-list h1");
+        target?.focus({ preventScroll: true });
       }
     });
   }
   previousPath = pathname;
+  previousList = list ?? "";
   return template;
 }
+
+const markSelected = () => {
+  for (const link of app.querySelectorAll<HTMLAnchorElement>(".workspace-list a[data-item]")) {
+    const selected = contentPath(link.pathname) === app.dataset["selectedPath"];
+    if (selected) { link.setAttribute("aria-current", "true"); }
+    else { link.removeAttribute("aria-current"); }
+  }
+};
+new MutationObserver(markSelected).observe(app, { childList: true, subtree: true,
+  attributes: true, attributeFilter: ["data-selected-path", "href"] });
 
 // Same-origin links navigate without reloading the page.
 document.addEventListener("click", (event) => {
@@ -122,7 +157,7 @@ document.addEventListener("click", (event) => {
     return;
   }
   event.preventDefault();
-  window.history.pushState({}, "", scopedPath(link.pathname));
+  window.history.pushState({}, "", scopedPath(link.pathname) + link.search);
   void show();
 });
 
