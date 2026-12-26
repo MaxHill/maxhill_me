@@ -31,7 +31,7 @@ pub fn build(b: *std.Build) void {
     // multiple modules and consumers will need to be able to specify which
     // module they want to access.
     const stdx = b.createModule(.{
-        .root_source_file = b.path("src/stdx.zig"),
+        .root_source_file = b.path("src/stdx/stdx.zig"),
         .target = target,
     });
 

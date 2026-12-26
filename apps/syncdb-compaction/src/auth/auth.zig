@@ -2,17 +2,17 @@ const std = @import("std");
 const stdx = @import("stdx");
 const assert = std.debug.assert;
 const http = std.http;
-const auth_callback_server = @import("./auth-callback-server.zig");
+pub const auth_callback_server = @import("./auth-callback-server.zig");
 
 const KiB = stdx.KiB;
 
 // The actual code returned is 35bytes, however there is no rule in the
 // OAuth2 specification about the length. Therefore we have overcapacity
 // here.
-pub const code_buffer_size = 1 * KiB;
+pub const user_buffer_size = 1 * KiB;
 pub const token_buffer_size = 2 * KiB;
 pub const url_buffer_size = 4 * KiB;
-pub const buffer_size = token_buffer_size + code_buffer_size * url_buffer_size;
+pub const buffer_size = token_buffer_size + user_buffer_size * url_buffer_size;
 pub const scratch_buffer_min_size = 16 * KiB;
 
 pub const OAuth2Config = struct {
@@ -74,7 +74,7 @@ pub const PKCE = struct {
 //  ------------------------------------------------------------------------
 //  Actions
 //  ------------------------------------------------------------------------
-fn write_authorization_url(
+pub fn write_authorization_url(
     config: OAuth2Config,
     writer: *std.Io.Writer,
     state: ?[]const u8,
@@ -172,7 +172,7 @@ fn write_token_refresh_body(
     }
 }
 
-fn exchange_authorization_code(
+pub fn exchange_authorization_code(
     config: OAuth2Config,
     code: []const u8,
     pkce: ?*const PKCE,
@@ -236,7 +236,7 @@ fn exchange_authorization_code(
     return token;
 }
 
-fn exchange_refresh_token(
+pub fn exchange_refresh_token(
     config: OAuth2Config,
     refresh_token: []const u8,
     io: std.Io,
@@ -344,7 +344,7 @@ fn write_authorization_header(
     try writer.writeAll(token.access_token);
 }
 
-fn open_browser(io: std.Io, url: []const u8) !void {
+pub fn open_browser(io: std.Io, url: []const u8) !void {
     const argv: []const []const u8 = switch (@import("builtin").os.tag) {
         .linux => &.{ "xdg-open", url },
         .macos => &.{ "open", url },
@@ -405,7 +405,8 @@ const User = struct {
         assert(self.email.len > 4);
     }
 };
-fn fetch_user_information(
+
+pub fn fetch_user_information(
     access_token: []const u8,
     io: std.Io,
     scratch_buffer: []u8,
@@ -471,109 +472,4 @@ fn fetch_user_information(
 
     user.assert_valid();
     return user;
-}
-
-//  ------------------------------------------------------------------------
-//  CLI specific functions
-//  ------------------------------------------------------------------------
-pub fn cli_display_current_user(
-    access_token: []const u8,
-    io: std.Io,
-    scratch_buffer: []u8,
-    user_buffer: []u8,
-) !void {
-    const user = fetch_user_information(
-        access_token,
-        io,
-        scratch_buffer,
-        user_buffer,
-    ) catch |e| {
-        std.debug.print("Error fetching user details: {any}\n", .{e});
-        return e;
-    };
-
-    std.debug.print("Logged in as: {s}\n", .{user.email});
-    return;
-}
-
-pub fn cli_login(
-    io: std.Io,
-    db: anytype,
-    config: OAuth2Config,
-    secure_rand: std.Random,
-    buffer: []u8,
-    scratch_buffer: []u8,
-) !void {
-    assert(buffer.len >= token_buffer_size + code_buffer_size + url_buffer_size);
-    assert(scratch_buffer.len >= scratch_buffer_min_size);
-
-    var offset: usize = 0;
-
-    const token_buffer = buffer[offset..][0..token_buffer_size];
-    offset += token_buffer_size;
-
-    const code_buffer = buffer[offset..][0..code_buffer_size];
-    offset += code_buffer_size;
-
-    const url_buffer = buffer[offset..][0..url_buffer_size];
-    offset += url_buffer_size;
-
-    const pkce = PKCE.init(secure_rand);
-
-    // Step 1: Build authorization URL
-    // 1.1: Generate state
-    var state_buf: [32]u8 = undefined;
-    secure_rand.bytes(&state_buf);
-    const state = std.fmt.bytesToHex(state_buf, .lower);
-
-    // 1.2:  build authorization URL
-    var url_writer: std.Io.Writer = .fixed(url_buffer);
-    try write_authorization_url(config, &url_writer, &state, &pkce);
-    const auth_url: []const u8 = url_writer.buffered();
-
-    // Step2: Wait for callback
-    var code: []u8 = code_buffer;
-    var result: anyerror!void = {};
-    {
-        var server = try auth_callback_server.bind(io, 49173);
-        defer server.deinit(io);
-
-        const server_thread = try std.Thread.spawn(
-            .{},
-            auth_callback_server.listen,
-            .{ io, &server, &code, &state, &result },
-        );
-        defer server_thread.join();
-
-        std.debug.print("Open this URL to sign in:\n{s}\n", .{auth_url});
-        open_browser(io, auth_url) catch |err| {
-            std.debug.print(
-                "Could not open your browser ({s}). Open the URL above manually.\n",
-                .{@errorName(err)},
-            );
-        };
-    }
-    _ = try result;
-
-    // Step 3: After callback, exchange code for token
-    var token_allocator = std.heap.FixedBufferAllocator.init(token_buffer);
-    const token = try exchange_authorization_code(
-        config,
-        code,
-        &pkce,
-        io,
-        token_allocator.allocator(),
-        scratch_buffer,
-    );
-
-    // Step 4: Store the refresh tokens in the database
-    try db.insert_auth_token(token);
-
-    // Step 4: Use token for API requests
-    // var auth_header_buffer: [4 * KiB]u8 = undefined;
-    // var auth_header_writer: std.Io.Writer = .fixed(&auth_header_buffer);
-    // try write_authorization_header(token, &auth_header_writer);
-    // const auth_header: []const u8 = auth_header_writer.buffered();
-    // std.debug.print("Auth Header:{s}\n", .{auth_header});
-    std.debug.print("Auth successfull\n", .{});
 }

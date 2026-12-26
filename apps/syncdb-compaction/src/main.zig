@@ -5,6 +5,7 @@ const assert = std.debug.assert;
 const http = std.http;
 const zqlite = @import("zqlite");
 const syncdb_compaction = @import("syncdb_compaction");
+const cli_auth = @import("./cli/auth.zig");
 
 const KiB = stdx.KiB;
 
@@ -24,6 +25,7 @@ const Db = struct {
     }
 
     pub fn migrate(self: @This()) !void {
+        // TODO(max): remove the test table
         try self.conn.exec("create table if not exists test (name text)", .{});
         // IF NOT EXISTS does not validate a table left by an earlier run.
         const column = try self.conn.row("pragma table_info(test)", .{}) orelse
@@ -39,6 +41,7 @@ const Db = struct {
         try self.conn.exec(
             \\create table if not exists auth_tokens
             \\(
+            \\  stable_id INTEGER NOT NULL,
             \\  access_token TEXT UNIQUE PRIMARY KEY,
             \\  refresh_token TEXT UNIQUE,
             \\  token_type TEXT NOT NULL,
@@ -63,14 +66,26 @@ const Db = struct {
 
     pub fn insert_auth_token(self: @This(), token: syncdb_compaction.auth.OAuth2Token) !void {
         // TODO(max): Assert token validity
+
         try self.conn.exec(
             \\insert into auth_tokens (
+            \\  stable_id,
             \\  access_token, refresh_token, token_type,
             \\  expires_in, issued_at, scope
             \\) values (
+            \\  1,
             \\  :access_token, :refresh_token, :token_type,
             \\  :expires_in, :issued_at, :scope
             \\)
+            \\ ON CONFLICT(stable_id) DO UPDATE SET (
+            \\  stable_id,
+            \\  access_token, refresh_token, token_type,
+            \\  expires_in, issued_at, scope
+            \\) values (
+            \\  1,
+            \\  :access_token, :refresh_token, :token_type,
+            \\  :expires_in, :issued_at, :scope
+            \\);
         , .{
             .access_token = token.access_token,
             .refresh_token = token.refresh_token,
@@ -109,112 +124,12 @@ const Db = struct {
     }
 };
 
-pub fn main(init: std.process.Init) !void {
-    const arena: std.mem.Allocator = init.arena.allocator();
+const CLIArgs = union(enum) {
+    auth: union(enum) {
+        login: void,
+        status: void,
 
-    var env = init.environ_map;
-    const data_home = env.get("XDG_DATA_HOME") orelse blk: {
-        const home = env.get("HOME") orelse return error.MissingHomeEnvironmentVariable;
-        break :blk try std.fmt.allocPrint(arena, "{s}/.local/share", .{home});
-    };
-
-    const db_path = try std.fmt.allocPrintSentinel(
-        arena,
-        "{s}/test.sqlite",
-        .{data_home},
-        0, // null-terminated because that's what DB.init requires
-    );
-    var db = try Db.init(db_path);
-    defer db.deinit();
-
-    try db.migrate();
-    try db.insert_names(.{ "Leto", "Ghanima" });
-
-    // In order to do I/O operations need an `Io` instance.
-    const io = init.io;
-
-    // Accessing command line arguments:
-    var arguments = try init.minimal.args.iterateAllocator(arena);
-    // Program is the first argument and should always be there
-    assert(arguments.next() != null);
-
-    const argument = arguments.next() orelse "help";
-    if (std.mem.eql(u8, argument, "auth")) {
-        try auth_sub_command(io, db, &arguments);
-    } else if (std.mem.eql(u8, argument, "help")) {
-        std.debug.print(
-            \\Usage: syncdb-compaction <command>
-            \\
-            \\Commands:
-            \\  auth    Sign in or check your saved credentials.
-            \\  help    Show this help.
-            \\
-            \\Run 'syncdb-compaction auth help' for authentication commands.
-            \\
-        , .{});
-    }
-    std.debug.print("\n", .{});
-
-    // Stdout is for the actual output of your application, for example if you
-    // are implementing gzip, then only the compressed bytes should be sent to
-    // stdout, not any debugging messages.
-    var stdout_buffer: [1024]u8 = undefined;
-    var stdout_file_writer: Io.File.Writer = .init(.stdout(), io, &stdout_buffer);
-    const stdout_writer = &stdout_file_writer.interface;
-
-    try stdout_writer.flush(); // Don't forget to flush!
-}
-
-fn auth_sub_command(io: std.Io, db: anytype, arguments: *std.process.Args.Iterator) !void {
-    // TODO(max): maybe these should be passed from main?
-    const rng_impl: std.Random.IoSource = .{ .io = io };
-    const secure_rand = rng_impl.interface();
-
-    var buffer: [syncdb_compaction.auth.buffer_size]u8 = undefined;
-    var scratch_buffer: [syncdb_compaction.auth.scratch_buffer_min_size]u8 = undefined;
-
-    const config = syncdb_compaction.auth.OAuth2Config{
-        // TODO(max): have a real client-id
-        .client_id = "my_client_id",
-        .authorization_endpoint = "http://localhost:3002/authorize",
-        .token_endpoint = "http://localhost:3002/token",
-        .redirect_uri = "http://localhost:49173/callback",
-        .scope = null,
-        .client_secret = null,
-    };
-
-    const sub_command = arguments.next() orelse "help";
-    if (std.mem.eql(u8, sub_command, "status")) {
-        const token = try syncdb_compaction.auth.acquire_token(
-            io,
-            db,
-            config,
-            &buffer,
-            &scratch_buffer,
-        );
-
-        if (token) |t| {
-            try syncdb_compaction.auth.cli_display_current_user(
-                t.access_token,
-                io,
-                &scratch_buffer,
-                &buffer,
-            );
-        } else {
-            // TODO(max): return an error code
-            std.debug.print("Not logged in\n", .{});
-        }
-    } else if (std.mem.eql(u8, sub_command, "login")) {
-        try syncdb_compaction.auth.cli_login(
-            io,
-            db,
-            config,
-            secure_rand,
-            &buffer,
-            &scratch_buffer,
-        );
-    } else if (std.mem.eql(u8, sub_command, "help")) {
-        std.debug.print(
+        pub const help =
             \\Usage: syncdb-compaction auth <command>
             \\
             \\Commands:
@@ -231,8 +146,95 @@ fn auth_sub_command(io: std.Io, db: anytype, arguments: *std.process.Args.Iterat
             \\Credentials are stored in $XDG_DATA_HOME/test.sqlite.
             \\If XDG_DATA_HOME is unset, the path is $HOME/.local/share/test.sqlite.
             \\
-        , .{});
+        ;
+    },
+    version: void,
+
+    pub const help =
+        \\Usage: syncdb-compaction <command>
+        \\
+        \\Commands:
+        \\  auth    Sign in or check your saved credentials.
+        \\  help    Show this help.
+        \\
+        \\Run 'syncdb-compaction auth help' for authentication commands.
+    ;
+};
+
+pub fn main(init: std.process.Init) !void {
+    const arena: std.mem.Allocator = init.arena.allocator();
+
+    var env = init.environ_map;
+    const data_home = env.get("XDG_DATA_HOME") orelse blk: {
+        const home = env.get("HOME") orelse return error.MissingHomeEnvironmentVariable;
+        break :blk try std.fmt.allocPrint(arena, "{s}/.local/share", .{home});
+    };
+
+    const db_path = try std.fmt.allocPrintSentinel(
+        arena,
+        // TODO(max): rename database
+        "{s}/test2.sqlite",
+        .{data_home},
+        0, // null-terminated because that's what DB.init requires
+    );
+    var db = try Db.init(db_path);
+    defer db.deinit();
+
+    try db.migrate();
+    try db.insert_names(.{ "Leto", "Ghanima" });
+
+    // In order to do I/O operations need an `Io` instance.
+    const io = init.io;
+
+    // Auth initialization
+    const rng_impl: std.Random.IoSource = .{ .io = io };
+    const secure_rand = rng_impl.interface();
+
+    var buffer: [syncdb_compaction.auth.buffer_size]u8 = undefined;
+    var scratch_buffer: [syncdb_compaction.auth.scratch_buffer_min_size]u8 = undefined;
+
+    const config = syncdb_compaction.auth.OAuth2Config{
+        // TODO(max): have a real client-id
+        .client_id = "my_client_id",
+        .authorization_endpoint = "http://localhost:3002/authorize",
+        .token_endpoint = "http://localhost:3002/token",
+        .redirect_uri = "http://localhost:49173/callback",
+        .scope = null,
+        .client_secret = null,
+    };
+
+    // Accessing command line arguments:
+    var flags = stdx.Flags.init(arena);
+    defer flags.deinit(arena);
+
+    const cli_args = flags.parse(CLIArgs, init.minimal.args);
+
+    switch (cli_args) {
+        .version => std.debug.print("0.0.0", .{}),
+        .auth => |auth_args| switch (auth_args) {
+            .status => try cli_auth.cli_display_current_user(
+                io,
+                db,
+                config,
+                &buffer,
+                &scratch_buffer,
+            ),
+            .login => try cli_auth.cli_login(
+                io,
+                db,
+                config,
+                secure_rand,
+                &buffer,
+                &scratch_buffer,
+            ),
+        },
     }
+
+    var stdout_buffer: [1024]u8 = undefined;
+    var stdout_file_writer: Io.File.Writer = .init(.stdout(), io, &stdout_buffer);
+    const stdout_writer = &stdout_file_writer.interface;
+
+    try stdout_writer.flush(); // Don't forget to flush!
 }
 
 //  ------------------------------------------------------------------------
