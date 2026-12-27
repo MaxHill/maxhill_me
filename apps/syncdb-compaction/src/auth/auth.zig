@@ -26,6 +26,33 @@ pub const OAuth2Config = struct {
     // But we'll keep it if we need to implement the "client credentials grant"
     // flow for a server usage in the future
     client_secret: ?[]const u8,
+
+    pub fn assert_valid(self: @This()) void {
+        assert(self.client_id.len > 0);
+        // The authorization URL and code exchange body write the client ID as-is.
+        for (self.client_id) |c| {
+            assert(std.ascii.isAlphanumeric(c) or std.mem.findScalar(u8, "-_.~", c) != null);
+        }
+        // The authorization URL writer appends its own query string.
+        assert(std.mem.findScalar(u8, self.authorization_endpoint, '?') == null);
+        assert(is_http_endpoint(self.authorization_endpoint));
+        assert(is_http_endpoint(self.token_endpoint));
+        if (self.redirect_uri) |uri| assert(is_redirect_uri(uri));
+        if (self.scope) |scope| assert(scope.len > 0);
+        if (self.client_secret) |secret| assert(secret.len > 0);
+    }
+
+    fn is_redirect_uri(uri: []const u8) bool {
+        const parsed = std.Uri.parse(uri) catch return false;
+        return parsed.fragment == null;
+    }
+
+    fn is_http_endpoint(endpoint: []const u8) bool {
+        const uri = std.Uri.parse(endpoint) catch return false;
+        return (std.ascii.eqlIgnoreCase(uri.scheme, "http") or
+            std.ascii.eqlIgnoreCase(uri.scheme, "https")) and
+            uri.host != null and uri.fragment == null;
+    }
 };
 
 pub const OAuth2Token = struct {
@@ -71,13 +98,26 @@ pub const PKCE = struct {
 
         self.code_verifier = std.fmt.bytesToHex(random_bytes, .lower);
 
-        var hash: [32]u8 = undefined;
-        std.crypto.hash.sha2.Sha256.hash(&self.code_verifier, &hash, .{});
-
-        const encoder = std.base64.url_safe_no_pad.Encoder;
-        _ = encoder.encode(&self.code_challenge, &hash);
-
+        self.code_challenge = derive_challenge(&self.code_verifier);
+        self.assert_valid();
         return self;
+    }
+
+    pub fn assert_valid(self: *const PKCE) void {
+        // RFC 7636 permits only URI-unreserved characters in a verifier.
+        for (self.code_verifier) |c| {
+            assert(std.ascii.isAlphanumeric(c) or std.mem.findScalar(u8, "-_.~", c) != null);
+        }
+        assert(std.mem.eql(u8, &self.code_challenge, &derive_challenge(&self.code_verifier)));
+    }
+
+    fn derive_challenge(code_verifier: *const [128]u8) [43]u8 {
+        var hash: [32]u8 = undefined;
+        std.crypto.hash.sha2.Sha256.hash(code_verifier, &hash, .{});
+
+        var challenge: [43]u8 = undefined;
+        _ = std.base64.url_safe_no_pad.Encoder.encode(&challenge, &hash);
+        return challenge;
     }
 };
 
@@ -95,6 +135,8 @@ pub fn write_authorization_url(
     state: ?[]const u8,
     pkce: ?*const PKCE,
 ) !void {
+    config.assert_valid();
+    if (pkce) |p| p.assert_valid();
     try writer.writeAll(config.authorization_endpoint);
     try writer.writeAll("?response_type=code");
     try writer.writeAll("&client_id=");
@@ -195,6 +237,8 @@ pub fn exchange_authorization_code(
     token_buffer: []u8,
     scratch_buffer: []u8,
 ) !OAuth2Token {
+    config.assert_valid();
+    if (pkce) |p| p.assert_valid();
     assert(token_buffer.len >= token_buffer_size);
     var token_allocator = std.heap.FixedBufferAllocator.init(token_buffer);
     assert(scratch_buffer.len >= scratch_buffer_min_size);
@@ -259,6 +303,7 @@ pub fn exchange_refresh_token(
     token_buffer: []u8,
     scratch_buffer: []u8,
 ) !OAuth2Token {
+    config.assert_valid();
     assert(token_buffer.len >= token_buffer_size);
     var token_allocator = std.heap.FixedBufferAllocator.init(token_buffer);
     assert(scratch_buffer.len >= scratch_buffer_min_size);
@@ -393,6 +438,7 @@ pub fn acquire_token(
     buffer: []u8,
     scratch_buffer: []u8,
 ) !?OAuth2Token {
+    config.assert_valid();
     assert(buffer.len >= token_buffer_size);
     assert(scratch_buffer.len >= scratch_buffer_min_size);
     const token_buffer = buffer[0..token_buffer_size];
