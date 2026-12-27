@@ -115,8 +115,13 @@ let send_response_to_client ~(client : Client.t) ~(world : world)
 
   wait_for_response ~client ~world ~action:"Receive_sync_response"
   |> Result.map (function
-    | Client.Ack -> ()
-    | Client.Sync_request _ ->
+    | Client.Ack ->
+        if client.read_only then List.iter (fun table ->
+          client.send (Client.Query_msg table);
+          match wait_for_response ~client ~world ~action:"Check_compaction_rows" with
+          | Ok (Client.Snapshot _) -> ()
+          | _ -> failwith "protocol violation: expected compaction row snapshot") [`users; `posts]
+    | Client.Sync_request _ | Client.Snapshot _ ->
         failwith "protocol violation: expected Ack after Receive_sync_response")
 
 let register_delayed_response ~(client : Client.t)

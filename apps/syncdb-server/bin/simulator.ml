@@ -38,7 +38,8 @@ let replay_handler log_level seed size =
   in
   match result with
   | Sync_simulator.Driver.Fail ->
-      Logs.app (fun m -> m "Fail size=%d seed=%d" size seed)
+      Logs.app (fun m -> m "Fail size=%d seed=%d" size seed);
+      exit 1
   | Sync_simulator.Driver.Pass ->
       Logs.app (fun m -> m "Pass size=%d seed=%d" size seed)
 

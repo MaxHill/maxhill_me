@@ -8,7 +8,7 @@ PKG_CONFIG_PATH = "/opt/homebrew/opt/openssl@3/lib/pkgconfig"
 
 # Canonical verbs (O(1) build interface):
 #   run    — start the local built-from-source copy
-#   test   — bounded automated checks (dune runtest)
+#   test   — bounded automated checks (dune tests and simulator replays)
 #   fuzz   — unbounded checks (simulator search)
 #   deploy — publish
 # First-time opam switch setup: see docs/runbooks/bootstrap-sync.md
@@ -18,13 +18,22 @@ description = "Run sync locally."
 run = "opam exec --switch=. -- dune exec ./bin/main.exe"
 
 [tasks.test]
-description = "Run bounded dune tests."
-run = "opam exec --switch=. -- dune runtest"
+depends = ["//packages/syncdb:deploy"]
+description = "Run bounded dune tests and cross-client simulator checks."
+run = """
+set -eu
+mise --cd ../syncdb-compaction exec -- zig build
+opam exec --switch=. -- dune runtest
+opam exec --switch=. -- dune build ./bin/simulator_sut.exe ./bin/simulator.exe
+for seed in 47 48 49; do
+  opam exec --switch=. -- dune exec ./bin/simulator.exe -- replay --seed "$seed" --size 65536
+done
+"""
 
 [tasks.fuzz]
 depends = ["//packages/syncdb:deploy"]
 description = "Unbounded simulator search."
-run = "opam exec --switch=. -- dune build ./bin/simulator_sut.exe && opam exec --switch=. -- dune exec ./bin/simulator.exe -- search"
+run = "mise --cd ../syncdb-compaction exec -- zig build && opam exec --switch=. -- dune build ./bin/simulator_sut.exe && opam exec --switch=. -- dune exec ./bin/simulator.exe -- search"
 
 [tasks.deploy]
 wait_for = ["//:bootstrap"]

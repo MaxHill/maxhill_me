@@ -20,4 +20,5 @@ test {
     _ = auth_callback_server;
     _ = databases;
     _ = sync;
+    _ = sync.protocol;
 }

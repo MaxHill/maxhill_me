@@ -19,6 +19,18 @@ mise run run
 mise run test
 ```
 
+The server's existing simulator also registers this app as a read-only client.
+It sends the Zig client and a TypeScript reference replica identical requests
+and responses, then compares their requests and visible rows. The existing
+compaction, delayed delivery, dropped messages, and corrupted responses apply
+to both replicas. Simulator writers use UUID client ids, as required by the
+Zig CRDT representation.
+
+From `apps/syncdb-server/`, `mise run test` builds both clients and runs three
+bounded simulator replays in addition to the server tests. `mise run fuzz`
+runs the same clients through the simulator search. Each replay reports how
+many compaction-client snapshot comparisons it made.
+
 ## Imports and modules
 
 Each `.zig` file is a module.

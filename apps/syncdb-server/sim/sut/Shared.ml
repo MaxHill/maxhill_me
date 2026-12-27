@@ -23,7 +23,17 @@ let ( let* ) = Result.bind
 
 let wait_for_response ~(client : Client.t) ~world ~action =
   Eio.Time.with_timeout world.clock world.action_timeout (fun () ->
-      Eio.Stream.take client.inbox |> fun msg -> Result.Ok msg)
+      let message = Eio.Stream.take client.inbox in
+      Option.iter (fun reference ->
+        let expected = Eio.Stream.take reference.Client.inbox in
+        let matches = match message, expected with
+          | Client.Snapshot actual, Client.Snapshot expected ->
+              client.snapshot_checks <- client.snapshot_checks + 1;
+              Yojson.Safe.sort actual = Yojson.Safe.sort expected
+          | _ -> message = expected in
+        if not matches then failwith (Printf.sprintf
+          "COMPACTION_CLIENT_MISMATCH: step=%d action=%s" world.step_n action)) client.reference;
+      Result.Ok message)
   |> Result.map_error (fun _e ->
       failwith
         (Printf.sprintf

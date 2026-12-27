@@ -4,6 +4,8 @@ const assert = std.debug.assert;
 const constants = @import("config").constants;
 const crdt = @import("crdt.zig");
 const crdt_pools = @import("crdt_pools.zig");
+pub const protocol = @import("sync_protocol.zig");
+const write_json_string = protocol.write_json_string;
 
 const KiB = stdx.KiB;
 const MiB = stdx.MiB;
@@ -75,25 +77,6 @@ pub fn compute_scope_hash(
         .{ tenant_id, request_hash },
     );
     return sha256_hex(payload);
-}
-
-fn write_json_string(writer: *std.Io.Writer, text: []const u8) !void {
-    assert(text.len <= response_limit_bytes);
-    try writer.writeByte('"');
-    for (text) |character| {
-        switch (character) {
-            '"' => try writer.writeAll("\\\""),
-            '\\' => try writer.writeAll("\\\\"),
-            '\n' => try writer.writeAll("\\n"),
-            '\r' => try writer.writeAll("\\r"),
-            '\t' => try writer.writeAll("\\t"),
-            0x08 => try writer.writeAll("\\b"),
-            0x0c => try writer.writeAll("\\f"),
-            0x00...0x07, 0x0b, 0x0e...0x1f => try writer.print("\\u00{x:0>2}", .{character}),
-            else => try writer.writeByte(character),
-        }
-    }
-    try writer.writeByte('"');
 }
 
 fn write_json_value(writer: *std.Io.Writer, value: std.json.Value) !void {
@@ -638,22 +621,7 @@ pub fn sync_table(
             request_writer.written(),
             page_allocator,
         );
-        const response = try std.json.parseFromSliceLeaky(struct {
-            wireVersion: u32,
-            protocolVersion: u32,
-            tenantId: []const u8,
-            clientId: []const u8,
-            baseServerVersion: i64,
-            latestServerVersion: i64,
-            operations: []std.json.Value,
-        }, page_allocator, body, .{ .parse_numbers = false, .ignore_unknown_fields = true });
-        if (response.wireVersion != 4 or response.protocolVersion != 3 or
-            !std.mem.eql(u8, response.tenantId, tenant_id) or
-            !std.mem.eql(u8, response.clientId, &client_id) or
-            response.baseServerVersion != last_seen_server_version or
-            response.latestServerVersion < last_seen_server_version or
-            response.latestServerVersion > 9_007_199_254_740_991 or
-            (response.operations.len > 0 and response.latestServerVersion == last_seen_server_version)) return error.InvalidSyncResponse;
+        const response = try protocol.parse_response(page_allocator, body, &client_id, last_seen_server_version, tenant_id);
         for (response.operations) |operation_value| {
             try table_state.apply_operation_json(operation_value);
         }
@@ -674,22 +642,46 @@ pub fn write_table_rows(
         assert(row.row_key.len > 0);
         live_row_count += 1;
         try writer.writeAll(row.row_key);
-        try writer.writeAll("\t{");
-        var written_fields: usize = 0;
-        for (row.fields.field_keys[0..row.fields.count], 0..) |field_key, index| {
-            if (row.fields.get_index(field_key) != index) continue;
-            if (written_fields > 0) try writer.writeByte(',');
-            try write_json_string(writer, field_key);
-            try writer.writeByte(':');
-            try writer.writeAll(row.fields.json_values[index]);
-            written_fields += 1;
-        }
-        try writer.writeAll("}\n");
+        try writer.writeByte('\t');
+        try write_row_fields(row, writer);
+        try writer.writeByte('\n');
     }
     if (live_row_count == 0) {
         try writer.writeAll("No rows found.\n");
     }
     assert(live_row_count <= row_slots.len);
+}
+
+fn write_row_fields(row: *const crdt.ORMapRow, writer: *std.Io.Writer) !void {
+    assert(row.fields.count > 0);
+    assert(row.fields.count <= constants.crdt_fields_count_max);
+    try writer.writeByte('{');
+    var written_fields: usize = 0;
+    for (row.fields.field_keys[0..row.fields.count], 0..) |field_key, index| {
+        if (row.fields.get_index(field_key) != index) continue;
+        if (written_fields > 0) try writer.writeByte(',');
+        try write_json_string(writer, field_key);
+        try writer.writeByte(':');
+        try writer.writeAll(row.fields.json_values[index]);
+        written_fields += 1;
+    }
+    try writer.writeByte('}');
+}
+
+pub fn write_table_json(row_slots: []const *crdt_pools.ORMapRowPoolSlot, writer: *std.Io.Writer) !void {
+    try writer.writeByte('{');
+    var count: usize = 0;
+    for (row_slots) |slot| {
+        if (slot.row.fields.count == 0) continue;
+        assert(slot.row.row_key.len > 0);
+        if (count > 0) try writer.writeByte(',');
+        try write_json_string(writer, slot.row.row_key);
+        try writer.writeByte(':');
+        try write_row_fields(&slot.row, writer);
+        count += 1;
+    }
+    assert(count <= row_slots.len);
+    try writer.writeByte('}');
 }
 
 test "compute_request_hash and compute_scope_hash match server v4 protocol" {

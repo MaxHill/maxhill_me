@@ -8,7 +8,7 @@ module Log = (val Logs.src_log src : Logs.LOG)
 
 let ( let* ) = Result.bind
 
-type incoming = Ack | Sync_request of Sync.Sync_engine.sync_request
+type incoming = Ack | Sync_request of Sync.Sync_engine.sync_request | Snapshot of Yojson.Safe.t
 type query_target = [ `users | `posts | `user_age_index ] [@@deriving yojson]
 
 type table_target = [ `users | `posts ] [@@deriving yojson]
@@ -35,6 +35,9 @@ type t = {
   send : outgoing -> unit;
   wait_for_exit : unit -> [ `Exited of int | `Signaled of int ];
   force_close : unit -> unit;
+  read_only : bool;
+  reference : t option;
+  mutable snapshot_checks : int;
   mutable seen_operations : operation_record list;
 }
 
@@ -148,6 +151,7 @@ let outgoing_of_action frng (client : t) (action : random_actions) =
 
 let incoming_of_yojson = function
   | `List [ `String "Ack" ] -> Ack
+  | `List [ `String "Snapshot"; rows ] -> Snapshot rows
   | `List [ `String "SyncRequest"; payload ] -> (
       match
         Sync.Sync_engine.decode_sync_request (Yojson.Safe.to_string payload)
@@ -159,7 +163,7 @@ let incoming_of_yojson = function
   | json ->
       Ppx_yojson_conv_lib.Yojson_conv.of_yojson_error "incoming_of_yojson" json
 
-let rec spawn ~sw ~env ~cmd : t =
+let rec spawn ?reference ?(read_only = false) ~sw ~env ~cmd () : t =
   let mgr = Eio.Stdenv.process_mgr env in
 
   (* OCaml writes to TS stdin *)
@@ -209,14 +213,23 @@ let rec spawn ~sw ~env ~cmd : t =
                "TS process terminated by signal %d\nLast TS stderr lines:\n%s"
                signal lines));
 
-  let wait_for_exit () = Eio.Promise.await exit_p in
-  let force_close () = Eio.Process.signal proc Sys.sigkill in
+  let wait_for_exit () =
+    Option.iter (fun model -> ignore (model.wait_for_exit ())) reference;
+    Eio.Promise.await exit_p in
+  let force_close () =
+    Option.iter (fun model -> model.force_close ()) reference;
+    Eio.Process.signal proc Sys.sigkill in
 
   {
     inbox;
-    send = send stdin_w;
+    send = (fun message ->
+      Option.iter (fun model -> model.send message) reference;
+      send stdin_w message);
     wait_for_exit;
     force_close;
+    read_only;
+    reference;
+    snapshot_checks = 0;
     seen_operations = [];
   }
 

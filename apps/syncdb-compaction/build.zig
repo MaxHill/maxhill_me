@@ -195,6 +195,18 @@ pub fn build(b: *std.Build) void {
     fuzz.root_module.addImport("crdt_fuzz", crdt_fuzz);
     b.installArtifact(fuzz);
 
+    const simulator_client = b.addExecutable(.{
+        .name = "syncdb_compaction_simulator_client",
+        .use_llvm = use_llvm,
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("src/testing/simulator_client.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{.{ .name = "syncdb_compaction", .module = mod }},
+        }),
+    });
+    b.installArtifact(simulator_client);
+
     const fuzz_step = b.step("fuzz", "Fuzz the app");
     const fuzz_cmd = b.addRunArtifact(fuzz);
 

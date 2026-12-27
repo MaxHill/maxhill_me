@@ -20,8 +20,16 @@ let init ~sw ~env (frng : FRNG.t) (db_conn : connection) :
               "./sim/sut/test_client.js";
               db_name;
               Printf.sprintf "%s-%d" db_name i;
-            ])
+              Printf.sprintf "00000000-0000-4000-8000-%012d" (int_of_string db_name * 100 + i);
+            ] ())
   in
+  (* The reference is a model of the same read-only replica, not another writer. *)
+  let reader_id = "ffffffff-ffff-4fff-8fff-ffffffffffff" in
+  let reference = Client.spawn ~sw ~env ~cmd:
+    [ "node"; "./sim/sut/test_client.js"; db_name; "compaction-model"; reader_id ] () in
+  let compaction = Client.spawn ~sw ~env ~read_only:true ~reference ~cmd:
+    [ "../syncdb-compaction/zig-out/bin/syncdb_compaction_simulator_client"; db_name; reader_id ] () in
+  let clients = clients @ [compaction] in
   let tenant_id = "sim-user" in
   let clock = Eio.Stdenv.clock env in
 
@@ -108,14 +116,18 @@ let perform_client_action ~client world action =
   client.send outgoing;
   wait_for_response ~client ~world ~action:(Client.action_to_string action)
   |> Result.iter (function
-    | Client.Ack -> ()
+    | Client.Ack | Client.Snapshot _ -> ()
     | Client.Sync_request request ->
         Request_broker.handle_sync_request ~client ~world request |> ignore);
   Ok ()
 
 let step ~client world : (unit, FRNG.frng_error) result =
   let* () = Request_broker.tick ~world in
-  let* action = FRNG.swarm_weight_pick world.frng random_actions in
+  let available = if client.Client.read_only then
+      [ Client_action Client.Send_sync_request_action;
+        Client_action Client.Query_users_action; Client_action Client.Query_posts_action ]
+    else random_actions in
+  let* action = FRNG.swarm_weight_pick world.frng available in
   let* () =
     match action with
     | Compact_row_action -> compact_random_server_row world
@@ -150,6 +162,9 @@ let run (world : world) =
   flush stderr;
 
   Log.info (fun m -> m "Run complete, cleaning up");
+  List.iter (fun (client : Client.t) ->
+    if client.read_only then Printf.eprintf "Compaction client: %d snapshot checks\n" client.snapshot_checks)
+    world.clients;
 
   List.iter
     (fun (client : Client.t) ->

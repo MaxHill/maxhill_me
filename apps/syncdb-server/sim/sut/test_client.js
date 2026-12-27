@@ -31,7 +31,7 @@ const syncManager = new Sync(
 
 const dbName = process.argv[2];
 const clientSuffix = process.argv[3] || dbName;
-const deterministicClientId = `sim-client-${clientSuffix}`;
+const deterministicClientId = process.argv[4] || `sim-client-${clientSuffix}`;
 
 const db = await newDatabase(dbName)
   .withCustomStorageRepository(testLifecycle)
@@ -57,13 +57,15 @@ async function handleLine(line) {
   switch (type) {
     case "Query_msg": {
       const target = typeof data === "string" ? data.toLowerCase() : String(data).toLowerCase();
-      if (target === "users") {
-        const it = db.table("users").query();
-        for await (const _ of it) {}
-      } else if (target === "posts") {
-        const it = db.table("posts").query();
-        for await (const _ of it) {}
-      } else if (target === "user_age_index") {
+      if (target === "users" || target === "posts") {
+        const rows = [];
+        for await (const { _key, ...fields } of db.table(target).query()) {
+          rows.push([_key, fields]);
+        }
+        send("Snapshot", Object.fromEntries(rows));
+        return;
+      }
+      if (target === "user_age_index") {
         const it = db.table("users").index("user_age_index").query();
         for await (const _ of it) {}
       } else {
