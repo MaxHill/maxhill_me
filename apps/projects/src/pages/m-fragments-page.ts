@@ -208,7 +208,7 @@ export class MFragmentsPage extends MElement {
     const from = projectKey ? `/projects/${encodeURIComponent(projectKey)}/fragments`
       : "/fragments";
     return html`<ul class="fragment-list">${repeat(fragments, (fragment) => fragment._key,
-      (fragment) => html`<li class="fragment-row" data-order-key=${fragment._key}>
+      (fragment) => html`<li class="fragment-row">
       <a data-item class="fragment-link"
         href=${itemPath("fragments", fragment._key, from)}>
         <span class="fragment-preview">${fragment.text}</span>

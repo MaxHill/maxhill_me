@@ -1,0 +1,17 @@
+button.drag-handle {
+  cursor: grab;
+  touch-action: none;
+}
+
+.dragging .drag-handle { cursor: grabbing; }
+
+.reordering > .dragging {
+  position: relative;
+  z-index: 5;
+  background: var(--color-background);
+  box-shadow: var(--shadow-4);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .reordering > :not(.dragging) { transition: transform 150ms ease; }
+}

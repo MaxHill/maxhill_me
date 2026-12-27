@@ -80,7 +80,7 @@ export class MTasksPage extends MElement {
       <h2 id=${`group-${status}`}>${label}<span class="count">${tasks.length}</span></h2>
       ${tasks.length ? html`<ul class="task-list">
         ${repeat(tasks, (task) => task._key, (task) => html`
-          <li class="task-row" data-status=${status} data-order-key=${task._key}>
+          <li class="task-row" data-status=${status}>
             <button type="button" class="icon-button task-status"
               aria-label=${`Mark ${task.title} ${status === "todo" ? "done" : "todo"}`}
               aria-pressed=${status === "done"} @click=${() => void this.toggle(task)}>

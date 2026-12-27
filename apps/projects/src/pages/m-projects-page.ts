@@ -188,7 +188,7 @@ export class MProjectsPage extends MElement {
               <span>Progress</span></div>` : ""}
             <ul class="project-list">${repeat(this.projects, (item) => item._key, (item) => {
               const count = this.counts.get(item._key) ?? { total: 0, done: 0 };
-              return html`<li data-order-key=${item._key}><a href=${`/projects/${item._key}`}>
+              return html`<li><a href=${`/projects/${item._key}`}>
                 <div class="project-copy"><strong>${item.title}</strong>
                   <span>${item.description || "No description yet"}</span></div>
                 <div class="project-progress"><span>${count.total

@@ -1,4 +1,5 @@
 @import "@maxhill/css";
+@import "../../shared/drag-handle.css";
 
 body {
   padding-top: var(--menu-height);
@@ -292,15 +293,7 @@ body {
   border-top: 1px solid var(--color-stroke);
 }
 
-/* While a habit is dragged the others slide to make room. */
-.habit-list.reordering > .habit-row:not(.dragging) {
-  transition: transform 150ms ease;
-}
-
 .habit-row.dragging {
-  position: relative;
-  z-index: 5;
-  background: var(--color-background);
   border-top: var(--border);
 }
 
@@ -313,9 +306,6 @@ body {
   background: none;
   border: none;
   border-radius: var(--radius-box);
-  cursor: grab;
-  /* Dragging must not scroll the page. */
-  touch-action: none;
 
   &:hover {
     color: var(--color-text);
@@ -324,10 +314,6 @@ body {
   &:focus-visible {
     outline: var(--outline);
     outline-offset: 2px;
-  }
-
-  .dragging & {
-    cursor: grabbing;
   }
 }
 

@@ -85,11 +85,17 @@ it("persists independent keyboard task order and mirrors pointer project moves i
       const overview = page.locator(".project-list strong");
       const studio = page.getByRole("button", { name: "Move Studio" });
       const from = (await studio.boundingBox())!;
-      const to = (await page.locator('[data-order-key="field"]').boundingBox())!;
+      const fieldRow = page.locator(".project-list li").filter({ has: page.getByRole("button", {
+        name: "Move Field study", exact: true,
+      }) });
+      const to = (await fieldRow.boundingBox())!;
       await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
       await page.mouse.down();
       await page.mouse.move(to.x + to.width - 20, to.y + 8, { steps: 8 });
-      await page.locator('[data-order-key="field"][data-drop-edge="before"]').waitFor();
+      await expect.poll(async () => (await fieldRow.boundingBox())!.y).toBeGreaterThan(to.y + 10);
+      expect(await fieldRow.evaluate((row) => getComputedStyle(row).transitionDuration))
+        .toBe("0.15s");
+      expect(await overview.allTextContents()).toEqual(["Field study", "Studio"]);
       await page.mouse.up();
       await expect.poll(() => overview.allTextContents()).toEqual(["Studio", "Field study"]);
       await page.reload();
@@ -114,7 +120,7 @@ it("persists independent keyboard task order and mirrors pointer project moves i
 
 it("persists filtered touch moves and preserves archived fragments and search", async () => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 },
-    hasTouch: true, isMobile: true });
+    hasTouch: true, isMobile: true, reducedMotion: "reduce" });
   const page = await context.newPage();
   page.setDefaultTimeout(5_000);
   try {
@@ -137,17 +143,19 @@ it("persists filtered touch moves and preserves archived fragments and search", 
     await filter.getByRole("option", { name: "Field study" }).tap();
     await expect.poll(() => rows.allTextContents()).toEqual([quote, followUp]);
     const touch = await context.newCDPSession(page);
+    const quoteRow = page.locator(".fragment-row").filter({ has: fragment(page, quote) });
     for (const finish of ["touchCancel", "touchEnd"] as const) {
       const from = (await grip.boundingBox())!;
-      const to = (await page.locator('[data-order-key="quote"]').boundingBox())!;
+      const to = (await quoteRow.boundingBox())!;
       const point = { x: from.x + from.width / 2, y: from.y + from.height / 2 };
       await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
       await touch.send("Input.dispatchTouchEvent", { type: "touchMove",
         touchPoints: [{ ...point, y: to.y + 6 }] });
-      const marker = page.locator('[data-order-key="quote"][data-drop-edge="before"]');
-      await marker.waitFor();
+      await expect.poll(async () => (await quoteRow.boundingBox())!.y).toBeGreaterThan(to.y + 10);
+      expect(await quoteRow.evaluate((row) => getComputedStyle(row).transitionDuration)).toBe("0s");
       await touch.send("Input.dispatchTouchEvent", { type: finish, touchPoints: [] });
-      await marker.waitFor({ state: "detached" });
+      await expect.poll(() => quoteRow.evaluate((row) => getComputedStyle(row).transform))
+        .toBe("none");
       await expect.poll(() => rows.allTextContents())
         .toEqual(finish === "touchCancel" ? [quote, followUp] : [followUp, quote]);
     }

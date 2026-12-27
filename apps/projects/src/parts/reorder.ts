@@ -1,53 +1,7 @@
 import { html } from "lit-html";
+import { startDrag } from "../../../shared/drag-handle";
 import type { DB, Fragment, Project, Task } from "../db";
 import { moveRow } from "../order";
-
-// Like the Streaks handle, capture the pointer only on the handle. The rest of
-// the row remains available for native touch scrolling and normal activation.
-function startDrag(event: PointerEvent, drop: (target: string) => void) {
-  if (!event.isPrimary || event.button !== 0) { return; }
-  const handle = event.currentTarget as HTMLButtonElement;
-  delete handle.dataset["dragged"];
-  const row = handle.closest("li")!;
-  const siblings = [...row.parentElement!.children] as HTMLElement[];
-  const index = siblings.indexOf(row);
-  let target = index;
-  let started = false;
-  const start = event.clientY;
-  handle.setPointerCapture(event.pointerId);
-
-  const move = (pointer: PointerEvent) => {
-    if (!started && Math.abs(pointer.clientY - start) < 6) { return; }
-    started = true;
-    handle.dataset["dragged"] = "";
-    row.classList.add("order-dragging");
-    siblings[target]?.removeAttribute("data-drop-edge");
-    target = siblings.filter((item) => {
-      const rect = item.getBoundingClientRect();
-      return item !== row && pointer.clientY > rect.top + rect.height / 2;
-    }).length;
-    if (target !== index) {
-      siblings[target]?.setAttribute("data-drop-edge", target < index ? "before" : "after");
-    }
-  };
-  const end = (finish: Event) => {
-    handle.removeEventListener("pointermove", move);
-    handle.removeEventListener("pointerup", end);
-    handle.removeEventListener("lostpointercapture", end);
-    handle.removeEventListener("keydown", cancel);
-    row.classList.remove("order-dragging");
-    siblings[target]?.removeAttribute("data-drop-edge");
-    const key = siblings[target]?.dataset["orderKey"];
-    if (finish.type === "pointerup" && target !== index && key && row.isConnected) { drop(key); }
-  };
-  const cancel = (key: KeyboardEvent) => {
-    if (key.key === "Escape") { end(key); }
-  };
-  handle.addEventListener("pointermove", move);
-  handle.addEventListener("pointerup", end);
-  handle.addEventListener("lostpointercapture", end);
-  handle.addEventListener("keydown", cancel);
-}
 
 type Row = Task | Project | Fragment;
 
@@ -83,12 +37,10 @@ export function reorder<T extends Row>(options: {
       });
     }
   };
-  return html`<button id=${id} type="button" class="icon-button reorder-handle"
+  return html`<button id=${id} type="button" class="icon-button drag-handle"
     aria-label=${`Move ${label}`} aria-keyshortcuts="ArrowUp ArrowDown"
     title="Drag, or use the arrow keys, to reorder" popovertarget=${menu}
-    @pointerdown=${(event: PointerEvent) => startDrag(event, (key) => {
-      void move(visible.findIndex((item) => item._key === key) - index);
-    })}
+    @pointerdown=${(event: PointerEvent) => startDrag(event, move)}
     @click=${(event: MouseEvent) => {
       const button = event.currentTarget as HTMLElement;
       if (event.detail && button.dataset["dragged"] !== undefined) { event.preventDefault(); }
