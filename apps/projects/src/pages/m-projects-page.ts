@@ -1,7 +1,10 @@
 import { MElement } from "@maxhill/web-component-utils";
 import { html, render } from "lit-html";
+import { repeat } from "lit-html/directives/repeat.js";
 import { getDB, type DB, type Project } from "../db";
 import { page } from "../parts/page";
+import { reorder } from "../parts/reorder";
+import { ordered } from "../order";
 import { goTo, PageCommands } from "../page-commands";
 
 /** Project metadata is independent of the items it groups. */
@@ -51,7 +54,7 @@ export class MProjectsPage extends MElement {
     }
     if (!this.isConnected || version !== this.loadVersion) { return; }
     this.counts = counts;
-    this.projects = projects.sort((a, b) => a.title.localeCompare(b.title));
+    this.projects = ordered(projects, "projects");
     this.loaded = true;
     this.render();
   }
@@ -183,9 +186,9 @@ export class MProjectsPage extends MElement {
             <div class="project-overview" ?hidden=${this.adding}>
             ${this.projects.length ? html`<div class="list-heading"><span>Project</span>
               <span>Progress</span></div>` : ""}
-            <ul class="project-list">${this.projects.map((item) => {
+            <ul class="project-list">${repeat(this.projects, (item) => item._key, (item) => {
               const count = this.counts.get(item._key) ?? { total: 0, done: 0 };
-              return html`<li><a href=${`/projects/${item._key}`}>
+              return html`<li data-order-key=${item._key}><a href=${`/projects/${item._key}`}>
                 <div class="project-copy"><strong>${item.title}</strong>
                   <span>${item.description || "No description yet"}</span></div>
                 <div class="project-progress"><span>${count.total
@@ -193,7 +196,10 @@ export class MProjectsPage extends MElement {
                   ${count.total ? html`<progress max=${count.total} value=${count.done}
                     aria-label=${`${item.title} completed tasks`}></progress>` : ""}</div>
                 <span class="project-arrow" aria-hidden="true">↗</span>
-              </a></li>`;
+              </a>${reorder({ db: this.db, table: "projects", rows: this.projects,
+                visible: this.projects, row: item, label: item.title, result: (message, error) => {
+                  this.message = message; this.error = error; this.render();
+                } })}</li>`;
             })}</ul></div>
             ${this.projects.length ? "" : html`<m-empty-state title="$ projects --list"
               message="Keep related tasks together. Create a project, or start with a task.">

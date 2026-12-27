@@ -3,6 +3,8 @@ import { html, svg, render } from "lit-html";
 import { repeat } from "lit-html/directives/repeat.js";
 import { getDB, type DB, type Task, type Project } from "../db";
 import { itemPath, page } from "../parts/page";
+import { reorder } from "../parts/reorder";
+import { ordered } from "../order";
 import { goTo, PageCommands } from "../page-commands";
 import { playCompletionReward } from "@maxhill/button-sounds/reward";
 
@@ -19,6 +21,7 @@ export class MTasksPage extends MElement {
   private loaded = false;
   private failed = false;
   private showCompleted = false;
+  private loadVersion = 0;
 
   async connectedCallback() {
     this.render();
@@ -40,19 +43,19 @@ export class MTasksPage extends MElement {
   }
 
   private async load() {
+    const version = ++this.loadVersion;
+    const projectId = this.getAttribute("project-key");
     const tasks: Task[] = [];
     for await (const task of this.db.table("tasks").index("byCreatedAt").query()) {
-      const projectId = this.getAttribute("project-key");
       if (!projectId || task.projectId === projectId) { tasks.push(task); }
     }
     const projects: Project[] = [];
     for await (const project of this.db.table("projects").index("byCreatedAt").query()) {
       projects.push(project);
     }
-    if (!this.isConnected) { return; }
+    if (!this.isConnected || version !== this.loadVersion) { return; }
     this.projects = projects;
-    this.tasks = tasks.sort((a, b) =>
-      b.createdAt.localeCompare(a.createdAt) || a._key.localeCompare(b._key));
+    this.tasks = ordered(tasks, "tasks", projectId);
     this.loaded = true;
     this.render();
   }
@@ -77,7 +80,7 @@ export class MTasksPage extends MElement {
       <h2 id=${`group-${status}`}>${label}<span class="count">${tasks.length}</span></h2>
       ${tasks.length ? html`<ul class="task-list">
         ${repeat(tasks, (task) => task._key, (task) => html`
-          <li class="task-row" data-status=${status}>
+          <li class="task-row" data-status=${status} data-order-key=${task._key}>
             <button type="button" class="icon-button task-status"
               aria-label=${`Mark ${task.title} ${status === "todo" ? "done" : "todo"}`}
               aria-pressed=${status === "done"} @click=${() => void this.toggle(task)}>
@@ -95,6 +98,9 @@ export class MTasksPage extends MElement {
             ${this.hasAttribute("project-key") ? "" : html`<span class="task-project">
               ${this.projects.find((project) => project._key === task.projectId)?.title
                 ?? (task.projectId ? "Unavailable project" : "No project")}</span>`}
+            ${reorder({ db: this.db, table: "tasks", projectId: this.getAttribute("project-key"),
+              rows: this.tasks, visible: tasks, row: task, label: task.title,
+              result: (message) => { this.message = message; this.render(); } })}
           </li>`)}
       </ul>` : html`<m-empty-state title="$ tasks --list" message=${status === "todo"
         ? "All clear. Add a task when you need one." : "Completed tasks will appear here."}>

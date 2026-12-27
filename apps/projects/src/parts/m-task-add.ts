@@ -3,6 +3,7 @@ import { html, render } from "lit-html";
 import { live } from "lit-html/directives/live.js";
 import { getDB, type DB, type Project } from "../db";
 import { goTo, PageCommands } from "../page-commands";
+import { picker } from "./picker";
 
 type Kind = "task" | "fragment";
 type Draft = { text: string; description: string; projectId: string };
@@ -177,12 +178,12 @@ export class MTaskAdd extends MElement {
             event.preventDefault(); (event.currentTarget as HTMLFormElement).requestSubmit();
           }
         }}>
-        <fieldset ?disabled=${this.busy} class="capture-fields stack" data-gap="3">
-          <label class="field">Type<select .value=${live(this.kind)} @change=${(event: Event) => {
-            this.selectKind((event.target as HTMLSelectElement).value as Kind);
-          }}>
-            <option value="task">Task</option><option value="fragment">Fragment</option>
-          </select></label>
+        <fieldset ?inert=${this.busy} class="capture-fields stack" data-gap="3">
+          ${picker({ label: "Type", value: this.kind,
+            choices: [{ value: "task", label: "Task" }, { value: "fragment", label: "Fragment" }],
+            onPick: (value) => { if (value === "task" || value === "fragment") {
+              this.selectKind(value);
+            } } })}
           ${this.kind === "task" ? html`
             <label class="field">New task title<input name="title" autofocus required
               autocomplete="off" .value=${live(draft.text)} @input=${updateText}></label>
@@ -193,15 +194,12 @@ export class MTaskAdd extends MElement {
                 }}></textarea></label></details>` : html`
             <label class="field">Fragment text<textarea name="text" autofocus required rows="4"
               .value=${live(draft.text)} @input=${updateText}></textarea></label>`}
-          <label class="field">Project<select @change=${(event: Event) => {
-            draft.projectId = (event.target as HTMLSelectElement).value;
-          }}>
-            <option value="" .selected=${!draft.projectId}>No project</option>
-            ${draft.projectId && !this.projects.some(({ _key }) => _key === draft.projectId)
-              ? html`<option value=${draft.projectId} selected>Unavailable project</option>` : ""}
-            ${this.projects.map((project) => html`<option value=${project._key}
-              .selected=${project._key === draft.projectId}>${project.title}</option>`)}
-          </select></label>
+          ${picker({ label: "Project", value: draft.projectId,
+            choices: [{ value: "", label: "No project" },
+              ...(draft.projectId && !this.projects.some(({ _key }) => _key === draft.projectId)
+                ? [{ value: draft.projectId, label: "Unavailable project" }] : []),
+              ...this.projects.map((project) => ({ value: project._key, label: project.title }))],
+            onPick: (value) => { draft.projectId = value; } })}
         </fieldset>
         <p class="save-status" role="status" data-error="true">${this.message}</p>
         <div class="form-actions"><button class="button" type="submit"

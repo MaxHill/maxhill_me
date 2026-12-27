@@ -1,6 +1,7 @@
 import { MElement } from "@maxhill/web-component-utils";
 import { html, render } from "lit-html";
 import { getDB, type Project } from "../db";
+import { ordered } from "../order";
 
 export class MWorkspaceNav extends MElement {
   static tagName = "m-workspace-nav";
@@ -22,7 +23,7 @@ export class MWorkspaceNav extends MElement {
           projects.push(project);
         }
         if (!this.isConnected || version !== this.version) { return; }
-        this.projects = projects.sort((a, b) => a.title.localeCompare(b.title));
+        this.projects = ordered(projects, "projects");
         this.render();
       };
       this.unsubscribe = db.subscribe(() => { void load().catch(() => {}); });

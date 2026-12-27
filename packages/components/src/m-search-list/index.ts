@@ -51,6 +51,9 @@ export class MSearchList extends MElement {
   @BindAttribute()
   debounce: number = 150;
 
+  @BindAttribute({ attribute: "skip-initial-filter" })
+  skipInitialFilter = false;
+
   @queryElement("slot:not([name])")
   private defaultSlot!: HTMLSlotElement;
 
@@ -116,7 +119,7 @@ export class MSearchList extends MElement {
 
     requestAnimationFrame(() => {
       this.input?.addEventListener("input", this.handleInput);
-      if (this.input?.value) {
+      if (!this.skipInitialFilter && this.input?.value) {
         this.searchItems(this.input.value);
       } else {
         this.toggleSlots();
@@ -149,11 +152,11 @@ export class MSearchList extends MElement {
    * Programmatically filter items based on the current input value.
    * This can be called to force an immediate filter update without waiting for debounce.
    */
-  public filter() {
+  public filter(query = this.input?.value || "") {
     if (this.debounceTimeout) {
       clearTimeout(this.debounceTimeout);
     }
-    this.searchItems(this.input?.value || "");
+    this.searchItems(query);
   }
 
   private searchItems(query: string) {

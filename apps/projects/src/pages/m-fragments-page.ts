@@ -5,6 +5,8 @@ import { live } from "lit-html/directives/live.js";
 import { getDB, type DB, type Fragment, type Project } from "../db";
 import { itemPath, page, pathKey } from "../parts/page";
 import { picker } from "../parts/picker";
+import { reorder } from "../parts/reorder";
+import { ordered } from "../order";
 import { tenantInPath } from "../../../shared/tenant-data";
 
 type FragmentEdit = { text: string; projectId: string; dirtyText: boolean;
@@ -74,7 +76,7 @@ export class MFragmentsPage extends MElement {
       projects.push(project);
     }
     if (!this.isConnected || version !== this.version) { return; }
-    this.fragments = fragments.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    this.fragments = fragments;
     this.projects = projects.sort((a, b) => a.title.localeCompare(b.title));
     this.loaded = true;
     this.render();
@@ -171,7 +173,7 @@ export class MFragmentsPage extends MElement {
             clearTimeout(edit.timer); this.editStatus(fragment._key, edit);
             edit.timer = window.setTimeout(() => void this.save(fragment._key, edit), 400); }}
           @blur=${() => void this.save(fragment._key, edit)}></textarea></label>
-        ${picker({ id: `fragment-edit-${fragment._key}`, label: "Fragment project",
+        ${picker({ label: "Fragment project",
           value: edit.projectId, choices: this.projectOptions(edit.projectId), onPick: (value) => {
             edit.projectId = value; edit.dirtyProject = true; void this.save(fragment._key, edit);
             this.render();
@@ -202,16 +204,19 @@ export class MFragmentsPage extends MElement {
       (key ? "Unavailable project" : "No project");
   }
 
-  private list(fragments: Fragment[], projectKey: string | null) {
+  private list(fragments: Fragment[], projectKey: string | null, rows: Fragment[]) {
     const from = projectKey ? `/projects/${encodeURIComponent(projectKey)}/fragments`
       : "/fragments";
     return html`<ul class="fragment-list">${repeat(fragments, (fragment) => fragment._key,
-      (fragment) => html`<li class="fragment-row"><a data-item class="fragment-link"
+      (fragment) => html`<li class="fragment-row" data-order-key=${fragment._key}>
+      <a data-item class="fragment-link"
         href=${itemPath("fragments", fragment._key, from)}>
         <span class="fragment-preview">${fragment.text}</span>
         ${projectKey ? "" : html`<span class="fragment-meta">
           ${this.projectName(fragment.projectId)}</span>`}
-      </a></li>`)}</ul>`;
+      </a>${reorder({ db: this.db!, table: "fragments", projectId: projectKey,
+        rows, visible: fragments, row: fragment, label: fragment.text.split("\n")[0]!.slice(0, 80),
+        result: (message) => { this.message = message; this.render(); } })}</li>`)}</ul>`;
   }
 
   private render() {
@@ -236,10 +241,10 @@ export class MFragmentsPage extends MElement {
       if (edit) { this.editStatus(key, edit); }
       return;
     }
-    const fragments = this.fragments.filter((fragment) =>
-      (!projectKey || fragment.projectId === projectKey) &&
-      (projectKey || this.projectFilter === "all" ||
-        (fragment.projectId ?? "") === this.projectFilter));
+    const rows = ordered(this.fragments.filter((fragment) =>
+      !projectKey || fragment.projectId === projectKey), "fragments", projectKey);
+    const fragments = rows.filter((fragment) => projectKey || this.projectFilter === "all" ||
+      (fragment.projectId ?? "") === this.projectFilter);
     const active = fragments.filter((fragment) => !fragment.archived);
     const archived = fragments.filter((fragment) => fragment.archived);
     const content = html`<section class="fragments" aria-label="Fragments">
@@ -248,19 +253,19 @@ export class MFragmentsPage extends MElement {
       ${this.failed ? html`<p>Your local data has not been changed.</p>` : !this.loaded
         ? html`<p role="status">Opening fragments…</p>` : html`
         ${projectKey || !this.projects.length ? "" : html`<details class="disclosure">
-          <summary>Filter by project</summary>${picker({ id: "fragment-project-filter",
-            label: "Fragment project filter", value: this.projectFilter,
+          <summary>Filter by project</summary>${picker({ label: "Fragment project filter",
+            value: this.projectFilter,
             choices: [{ value: "all", label: "All projects" },
               ...this.projectOptions(this.projectFilter)],
             onPick: (value) => { this.projectFilter = value; this.render(); } })}</details>`}
-        ${active.length ? this.list(active, projectKey)
+        ${active.length ? this.list(active, projectKey, rows)
           : html`<p class="empty-copy">No active fragments.</p>`}
         ${archived.length ? html`<div><button type="button" class="quiet-action"
           aria-expanded=${this.showArchived} @click=${() => {
             this.showArchived = !this.showArchived; this.render();
           }}>${this.showArchived ? "Hide" : "Show"} archived
           <span class="count">${archived.length}</span>
-        </button>${this.showArchived ? this.list(archived, projectKey) : ""}</div>` : ""}
+        </button>${this.showArchived ? this.list(archived, projectKey, rows) : ""}</div>` : ""}
       `}</section>`;
     render(projectKey ? content : page({ title: "Fragments", content }), this);
   }

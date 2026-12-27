@@ -88,7 +88,7 @@ export class MCombobox extends MFormAssociatedElement {
   private inputElement!: HTMLInputElement;
 
   @query("m-search-list")
-  private searchListElement!: HTMLElement & { filter: () => void };
+  private searchListElement!: HTMLElement & { filter: (query?: string) => void };
 
   /*** ----------------------------
    *  Property Getters
@@ -196,6 +196,7 @@ export class MCombobox extends MFormAssociatedElement {
 
     this.addEventListener("keydown", this.handleKeydown);
     this.addEventListener("input", this.handleInput);
+    this.addEventListener("click", this.handleInputClick);
     this.list.connect();
 
     this.addEventListener("focus", this.handleFocus, true);
@@ -225,6 +226,7 @@ export class MCombobox extends MFormAssociatedElement {
 
     this.removeEventListener("keydown", this.handleKeydown);
     this.removeEventListener("input", this.handleInput);
+    this.removeEventListener("click", this.handleInputClick);
     this.list.disconnect();
 
     this.removeEventListener("focus", this.handleFocus, true);
@@ -410,7 +412,14 @@ export class MCombobox extends MFormAssociatedElement {
   //  Event Handlers
   //  ------------------------------------------------------------------------
   private handleFocus = (_e: Event) => {
+    this.searchListElement.filter("");
     this._showPopover();
+  };
+  private handleInputClick = (event: MouseEvent) => {
+    if (!this.popoverElement.matches(":popover-open") &&
+      event.composedPath().includes(this.inputElement)) {
+      this.handleFocus(event);
+    }
   };
   private handleBlur = (_e: Event) => {
     this.resetInputValue();
@@ -437,6 +446,10 @@ export class MCombobox extends MFormAssociatedElement {
       return;
     }
 
+    if ((event.key === "ArrowDown" || event.key === "ArrowUp") &&
+      !this.popoverElement.matches(":popover-open")) {
+      this.searchListElement.filter("");
+    }
     // Delegate to OptionListManager for standard keyboard handling
     // This handles: ArrowUp, ArrowDown, Home, End, Space, Enter, Ctrl+N, Ctrl+P
     // The popover will open automatically via the focus callback when an option is focused
@@ -467,7 +480,7 @@ export class MCombobox extends MFormAssociatedElement {
 
   private render() {
     this.shadowRoot!.innerHTML = `
-            <m-search-list debounce="${this.debounce}" target="#popover slot">
+            <m-search-list debounce="${this.debounce}" target="#popover slot" skip-initial-filter>
                 <m-input 
                     type="text" 
                     ${this.label ? `label="${this.label}"` : ""}

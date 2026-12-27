@@ -201,7 +201,7 @@ export class MTaskPage extends MElement {
             @click=${() => location.reload()}>Reload task</button>` : ""}
         ${task ? taskForm({ task, onChange: this.change,
           onStatus: (status) => void this.status(status) }) : ""}
-        ${task ? picker({ id: "task-project", label: "Project", value: task.projectId ?? "",
+        ${task ? picker({ label: "Project", value: task.projectId ?? "",
           choices: [{ value: "", label: "No project" },
             ...(task.projectId && !this.projects.some((item) => item._key === task.projectId)
               ? [{ value: task.projectId, label: "Unavailable project" }] : []),
@@ -213,6 +213,7 @@ export class MTaskPage extends MElement {
               const name = this.projects.find((item) => item._key === projectId)?.title;
               this.setMessage(`Project: ${name ?? "No project"}. Saved on this device.`);
             } catch (error) {
+              this.render();
               this.setMessage(`Could not move task: ${String(error)}. Try again.`, true);
             }
           } }) : ""}

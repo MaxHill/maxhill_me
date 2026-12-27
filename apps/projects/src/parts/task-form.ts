@@ -2,7 +2,6 @@ import { html } from "lit-html";
 import type { Task } from "../db";
 import { picker } from "./picker";
 
-/** Native controls share the app tokens and keep form validation and keyboard semantics. */
 export function taskForm(options: {
   task: Task;
   onChange: (field: "title" | "description", value: string, immediate: boolean) => void;
@@ -23,7 +22,7 @@ export function taskForm(options: {
       <textarea name="description" rows="4" .value=${options.task.description}
         placeholder="Add a little context…"></textarea>
     </label>
-    ${picker({ id: "task-status", label: "Status", value: options.task.status,
+    ${picker({ label: "Status", value: options.task.status,
       choices: [{ value: "todo", label: "Todo" }, { value: "done", label: "Done" }],
       onPick: (status) => {
         if (status === "todo" || status === "done") { options.onStatus(status); }

@@ -12,19 +12,158 @@ const add = (page: Page) => page.getByRole("button", { name: "+ Add", exact: tru
 const details = (page: Page) => page.getByRole("link", { name: "Details", exact: true });
 const fragment = (page: Page, text: string) => page.getByRole("link", { name: text });
 const detailView = (page: Page) => page.locator(".workspace-detail");
+const combo = (scope: Page | Locator, name: string) =>
+  scope.getByRole("combobox", { name, exact: true });
+const selection = (scope: Page | Locator, name: string) =>
+  combo(scope, name).locator("input").inputValue();
 
 async function selectStatus(page: Page, value: "Todo" | "Done") {
-  await pick(page.locator("m-task-page").getByRole("button", { name: "Status" }), value);
+  await pick(combo(detailView(page), "Status"), value);
   await page.locator("input[name=title]:visible").first().focus();
 }
 
-async function pick(button: Locator, value: string) {
-  const page = button.page();
-  await button.click();
-  await page.locator("m-popover-menu:popover-open").getByRole("option", {
-    name: value, exact: true,
-  }).click();
+async function pick(field: Locator, value: string) {
+  await field.locator("input").click();
+  await field.getByRole("option", { name: value, exact: true }).click();
 }
+
+async function seedOrder(page: Page) {
+  await page.goto(url, { timeout: 15_000 });
+  await page.evaluate(async () => {
+    // Resolve the app module in the browser, outside Vitest's SSR transform.
+    const loadDB = new Function("return import('/src/db.ts')") as
+      () => Promise<typeof import("./db")>;
+    const { getDB } = await loadDB();
+    const db = await getDB();
+    const date = (day: number) => new Date(Date.UTC(2026, 11, day)).toISOString();
+    await db.write(async (tx) => {
+      await tx.table("projects").set("field", { title: "Field study", description: "",
+        createdAt: date(1) });
+      await tx.table("projects").set("studio", { title: "Studio", description: "",
+        createdAt: date(2) });
+      const tasks = [
+        ["invite", "Invite participants", "todo", "field"],
+        ["brief", "Write interview brief", "todo", "field"],
+        ["book", "Book a room", "todo", ""],
+        ["outline", "Outline the study", "done", "field"],
+      ] as const;
+      for (const [index, [key, title, status, projectId]] of tasks.entries()) {
+        await tx.table("tasks").set(key, { title, status, projectId,
+          description: "", createdAt: date(index + 1) });
+      }
+      const fragments = [
+        ["follow-up", "Follow-up questions", "field", false],
+        ["standalone", "Pick up a notebook", "", false],
+        ["quote", "Quote from the pilot", "field", false],
+        ["old", "Old draft questions", "field", true],
+      ] as const;
+      for (const [index, [key, text, projectId, archived]] of fragments.entries()) {
+        await tx.table("fragments").set(key, { text, projectId, archived,
+          createdAt: date(index + 1) });
+      }
+    });
+  });
+}
+
+it("persists independent keyboard task order and mirrors pointer project moves in the rail",
+  async () => {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const page = await context.newPage();
+    page.setDefaultTimeout(5_000);
+    try {
+      await seedOrder(page);
+      const todo = page.locator('[data-status="todo"] .task-title');
+      const invite = page.getByRole("button", { name: "Move Invite participants" });
+      const brief = "Write interview brief";
+      await expect.poll(() => todo.allTextContents())
+        .toEqual(["Book a room", brief, "Invite participants"]);
+      await invite.press("ArrowUp");
+      await expect.poll(() => todo.allTextContents())
+        .toEqual(["Book a room", "Invite participants", brief]);
+      await expect.poll(() => invite.evaluate((el) => el === document.activeElement)).toBe(true);
+      await workspace(page, "Projects").click();
+      const overview = page.locator(".project-list strong");
+      const studio = page.getByRole("button", { name: "Move Studio" });
+      const from = (await studio.boundingBox())!;
+      const to = (await page.locator('[data-order-key="field"]').boundingBox())!;
+      await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(to.x + to.width - 20, to.y + 8, { steps: 8 });
+      await page.locator('[data-order-key="field"][data-drop-edge="before"]').waitFor();
+      await page.mouse.up();
+      await expect.poll(() => overview.allTextContents()).toEqual(["Studio", "Field study"]);
+      await page.reload();
+      await expect.poll(() => overview.allTextContents()).toEqual(["Studio", "Field study"]);
+      const rail = page.locator(".rail-project-list a");
+      await expect.poll(() => rail.locator("span").allTextContents())
+        .toEqual(["Studio", "Field study"]);
+      await rail.getByText("Field study").click();
+      await expect.poll(() => todo.allTextContents()).toEqual([brief, "Invite participants"]);
+      expect(await page.getByText("Outline the study", { exact: true }).count()).toBe(0);
+      await invite.press("ArrowUp");
+      await expect.poll(() => todo.allTextContents()).toEqual(["Invite participants", brief]);
+      await page.reload();
+      await expect.poll(() => todo.allTextContents()).toEqual(["Invite participants", brief]);
+      await page.getByRole("button", { name: /Show completed/ }).click();
+      await page.locator('[data-status="done"]').getByText("Outline the study").waitFor();
+      await workspace(page, "All tasks").click();
+      await expect.poll(() => todo.allTextContents())
+        .toEqual(["Book a room", "Invite participants", brief]);
+    } finally { await context.close(); }
+  }, 30_000);
+
+it("persists filtered touch moves and preserves archived fragments and search", async () => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 },
+    hasTouch: true, isMobile: true });
+  const page = await context.newPage();
+  page.setDefaultTimeout(5_000);
+  try {
+    await seedOrder(page);
+    await workspace(page, "Fragments").tap();
+    const rows = page.locator(".fragment-preview");
+    const followUp = "Follow-up questions";
+    const quote = "Quote from the pilot";
+    const grip = page.getByRole("button", { name: `Move ${followUp}` });
+    await page.getByRole("button", { name: /Show archived/ }).tap();
+    await page.getByText("Old draft questions").waitFor();
+    await grip.tap();
+    await page.getByRole("button", { name: "Move up" }).tap();
+    await expect.poll(() => rows.allTextContents())
+      .toEqual([quote, followUp, "Pick up a notebook", "Old draft questions"]);
+    await page.getByRole("button", { name: /Hide archived/ }).tap();
+    await page.getByText("Filter by project", { exact: true }).tap();
+    const filter = combo(page, "Fragment project filter");
+    await filter.locator("input").tap();
+    await filter.getByRole("option", { name: "Field study" }).tap();
+    await expect.poll(() => rows.allTextContents()).toEqual([quote, followUp]);
+    const touch = await context.newCDPSession(page);
+    for (const finish of ["touchCancel", "touchEnd"] as const) {
+      const from = (await grip.boundingBox())!;
+      const to = (await page.locator('[data-order-key="quote"]').boundingBox())!;
+      const point = { x: from.x + from.width / 2, y: from.y + from.height / 2 };
+      await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
+      await touch.send("Input.dispatchTouchEvent", { type: "touchMove",
+        touchPoints: [{ ...point, y: to.y + 6 }] });
+      const marker = page.locator('[data-order-key="quote"][data-drop-edge="before"]');
+      await marker.waitFor();
+      await touch.send("Input.dispatchTouchEvent", { type: finish, touchPoints: [] });
+      await marker.waitFor({ state: "detached" });
+      await expect.poll(() => rows.allTextContents())
+        .toEqual(finish === "touchCancel" ? [quote, followUp] : [followUp, quote]);
+    }
+    await touch.detach();
+    expect(await page.getByRole("button", { name: "Move down" }).count()).toBe(0);
+    await page.reload();
+    await expect.poll(() => rows.allTextContents())
+      .toEqual([followUp, quote, "Pick up a notebook"]);
+    await page.getByRole("link", { name: "Search workspace" }).click();
+    await page.getByRole("searchbox").fill("pilot");
+    await fragment(page, quote).waitFor();
+    expect(await page.getByRole("button", { name: /^Move/ }).count()).toBe(0);
+    await page.goto(new URL("/projects/field/fragments", url).href);
+    await expect.poll(() => rows.allTextContents()).toEqual([quote, followUp]);
+  } finally { await context.close(); }
+}, 30_000);
 
 it("shows all tasks and scopes projects without losing assignments or metadata", async () => {
   const context = await browser.newContext();
@@ -67,8 +206,7 @@ it("shows all tasks and scopes projects without losing assignments or metadata",
     await page.getByRole("heading", { name: "All tasks", exact: true }).waitFor();
     expect(await add(page).isVisible()).toBe(true);
     await page.getByRole("link", { name: "Global note", exact: true }).click();
-    await pick(page.locator("m-task-page").getByRole("button", { name: "Project" }),
-      "Website relaunch");
+    await pick(combo(detailView(page), "Project"), "Website relaunch");
     await expect.poll(() => page.locator("m-task-page .save-status").textContent())
       .toContain("Project: Website relaunch. Saved on this device.");
     await page.goto(new URL(projectPath, url).href);
@@ -78,7 +216,7 @@ it("shows all tasks and scopes projects without losing assignments or metadata",
       .toBe("Updated scope");
     await page.getByRole("link", { name: "Tasks", exact: true }).click();
     await page.getByRole("link", { name: "Global note", exact: true }).click();
-    await pick(page.locator("m-task-page").getByRole("button", { name: "Project" }), "No project");
+    await pick(combo(detailView(page), "Project"), "No project");
     await workspace(page, "All tasks").click();
     await page.getByRole("button", { name: "Mark Global note done" }).click();
     await page.getByRole("button", { name: /Show completed/ }).waitFor();
@@ -133,17 +271,16 @@ it("keeps global and project fragments searchable, editable and restorable", asy
     await workspace(page, "Fragments").click();
     await page.getByText("Global feedback about colors").waitFor();
     await page.getByText("Filter by project").click();
-    await pick(page.getByRole("button", { name: "Fragment project filter" }), "No project");
+    await pick(combo(page, "Fragment project filter"), "No project");
     expect(await page.getByText("Add keyboard shortcuts").count()).toBe(0);
-    await pick(page.getByRole("button", { name: "Fragment project filter" }), "All projects");
+    await pick(combo(page, "Fragment project filter"), "All projects");
     await page.getByRole("link", { name: "Search workspace" }).click();
     const query = page.getByRole("searchbox");
     await query.fill("keyboard");
     await fragment(page, "Add keyboard shortcuts").click();
     const row = detailView(page);
     await row.getByRole("button", { name: "Edit", exact: true }).click();
-    expect(await row.getByRole("button", { name: "Fragment project" }).textContent())
-      .toContain("Launch plan");
+    expect(await selection(row, "Fragment project")).toBe("Launch plan");
     await row.getByLabel("Fragment text").fill("Add accessible keyboard shortcuts");
     await expect.poll(() => row.locator("[data-edit-status]").textContent()).toContain("Saved");
     await row.getByRole("button", { name: "Done editing" }).click();
@@ -236,10 +373,11 @@ it("distinguishes empty and search results and supports keyboard and touch picke
     await detailView(page).getByText("Visible idea").waitFor();
     expect(await query.isVisible()).toBe(false);
     await detailView(page).getByRole("button", { name: "Edit", exact: true }).tap();
-    const project = detailView(page).getByRole("button", { name: "Fragment project" });
-    await project.focus();
-    await page.keyboard.press("Enter");
-    await page.locator("m-popover-menu:popover-open m-listbox").waitFor();
+    const project = combo(detailView(page), "Fragment project");
+    await project.locator("input").focus();
+    await page.keyboard.press("ArrowDown");
+    await project.getByRole("option", { name: "No project" }).waitFor();
+    expect(await project.getAttribute("aria-activedescendant")).toBeTruthy();
     await page.keyboard.press("Escape");
     await detailView(page).getByRole("link", { name: "Search" }).tap();
     expect(await query.inputValue()).toBe("visible");
@@ -306,10 +444,10 @@ it("keeps a single selection when switching between phone and desktop", async ()
     await item.tap();
     await detailView(page).getByRole("heading", { name: "Selected task" }).waitFor();
     expect(await item.isVisible()).toBe(false);
-    const selection = page.url();
+    const selectedUrl = page.url();
     await page.setViewportSize({ width: 1280, height: 800 });
     expect(await item.getAttribute("aria-current")).toBe("true");
-    expect(page.url()).toBe(selection);
+    expect(page.url()).toBe(selectedUrl);
     await detailView(page).getByRole("link", { name: "Close details" }).click();
     await item.waitFor();
     expect(await detailView(page).count()).toBe(0);
@@ -397,15 +535,15 @@ it("keeps failed task edits and restores unsaved status and project choices", as
     await page.getByRole("button", { name: "Add task", exact: true }).click();
     await page.getByRole("link", { name: "Safe task", exact: true }).click();
     const status = page.locator("m-task-page .save-status");
-    const project = page.locator("m-task-page").getByRole("button", { name: "Project" });
+    const project = combo(detailView(page), "Project");
     await fail();
     await selectStatus(page, "Done");
     await expect.poll(() => status.textContent()).toContain("Could not change status");
-    expect(await page.getByRole("button", { name: "Status" }).textContent()).toContain("Todo");
+    expect(await selection(detailView(page), "Status")).toBe("Todo");
     await fail();
     await pick(project, "No project");
     await expect.poll(() => status.textContent()).toContain("Could not move task");
-    expect(await project.textContent()).toContain("Safe project");
+    expect(await selection(detailView(page), "Project")).toBe("Safe project");
     const title = page.getByLabel("Title (required)");
     await fail();
     await title.fill("Unsaved draft");
@@ -415,8 +553,8 @@ it("keeps failed task edits and restores unsaved status and project choices", as
     await expect.poll(() => status.textContent()).toContain("Saved on this device");
     await page.reload();
     expect(await title.inputValue()).toBe("Retried draft");
-    expect(await project.textContent()).toContain("Safe project");
-    expect(await page.getByRole("button", { name: "Status" }).textContent()).toContain("Todo");
+    expect(await selection(detailView(page), "Project")).toBe("Safe project");
+    expect(await selection(detailView(page), "Status")).toBe("Todo");
   } finally { await context.close(); }
 }, 30_000);
 
@@ -464,17 +602,17 @@ it("preserves separate quick-add drafts and allows a standalone destination", as
     await page.getByRole("heading", { name: "Next release", exact: true }).waitFor();
     await add(page).click();
     expect(await title.inputValue()).toBe("");
-    const project = capture.getByRole("combobox", { name: "Project" });
-    const selectedProject = () => project.locator("option:checked").textContent();
+    const project = combo(capture, "Project");
+    const selectedProject = () => selection(capture, "Project");
     expect(await selectedProject()).toBe("Next release");
-    await project.selectOption({ label: "No project" });
+    await pick(project, "No project");
     await title.fill("Global from project");
     await capture.getByText("Add description", { exact: true }).click();
     const description = capture.getByLabel("Description (optional)");
     await description.fill("First line\nSecond line");
-    await capture.getByLabel("Type").selectOption("fragment");
+    await pick(combo(capture, "Type"), "Fragment");
     await capture.getByLabel("Fragment text").fill("Fragment draft");
-    await capture.getByLabel("Type").selectOption("task");
+    await pick(combo(capture, "Type"), "Task");
     await title.press("Escape");
     await capture.waitFor({ state: "hidden" });
     expect(await add(page).evaluate((button) => button === document.activeElement)).toBe(true);
@@ -546,12 +684,12 @@ it("creates, edits and reopens tasks with both statuses using durable local data
       .toBe("Enter a task title.");
     await title.fill("Review launch notes");
     await page.locator("textarea[name=description]:visible").fill("Check the scope and examples.");
-    expect(await page.locator("m-task-add").getByRole("button", { name: "Status" }).count())
+    expect(await combo(page.locator("m-task-add"), "Status").count())
       .toBe(0);
     await page.getByRole("button", { name: "Add task", exact: true }).click();
     await page.locator('[data-status="todo"] .task-link').waitFor();
     await page.getByRole("link", { name: "Review launch notes" }).click();
-    expect(await page.getByRole("button", { name: "Status" }).textContent()).toContain("Todo");
+    expect(await selection(detailView(page), "Status")).toBe("Todo");
     await selectStatus(page, "Done");
     const editTitle = page.getByLabel("Title (required)");
     await editTitle.fill("Review revised launch notes");
@@ -562,11 +700,11 @@ it("creates, edits and reopens tasks with both statuses using durable local data
     await workspace(page, "All tasks").click();
     await page.locator('[data-status="todo"] .task-link').waitFor();
     expect(await page.locator(".task-link").textContent()).toContain("Review revised");
-    expect(await page.locator(".task-description").count()).toBe(0);
+    await expect.poll(() => page.locator(".task-description").count()).toBe(0);
     await page.reload();
     await page.getByRole("link", { name: "Review revised launch notes" }).click();
     expect(await editTitle.inputValue()).toBe("Review revised launch notes");
-    expect(await page.getByRole("button", { name: "Status" }).textContent()).toContain("Todo");
+    expect(await selection(detailView(page), "Status")).toBe("Todo");
     await editTitle.fill("");
     await page.locator("textarea[name=description]:visible")
       .fill("Description without replacing title");
@@ -676,7 +814,7 @@ it("creates Todo tasks and rewards completion, but not Todo or muted changes", a
     await page.locator('[data-status="todo"] .task-link').waitFor();
     expect(await notes()).toEqual([]);
     await page.getByRole("link", { name: "Reward task", exact: true }).click();
-    const status = page.locator("m-task-page").getByRole("button", { name: "Status" });
+    const status = combo(detailView(page), "Status");
     await selectStatus(page, "Done");
     await expect.poll(notes).toEqual([523.25, 654.0625, 784.875, 1046.5]);
     await page.getByRole("button", { name: "Mute sounds", exact: true }).click();
@@ -687,6 +825,6 @@ it("creates Todo tasks and rewards completion, but not Todo or muted changes", a
     await page.reload();
     await status.waitFor();
     expect(await notes()).toEqual([]);
-    expect(await status.textContent()).toContain("Done");
+    expect(await selection(detailView(page), "Status")).toBe("Done");
   } finally { await context.close(); }
 });
