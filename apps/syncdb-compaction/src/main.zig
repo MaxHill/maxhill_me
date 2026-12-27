@@ -274,31 +274,40 @@ pub fn main(init: std.process.Init) !void {
 //  Tests
 //  ------------------------------------------------------------------------
 
-test "migration is idempotent and inserts preserve UTF-8 and SQL punctuation" {
+test "repeating migration preserves the saved auth token" {
     const db = try Db.init(":memory:");
     defer db.deinit();
-    try db.migrate();
-    try db.migrate();
-    try std.testing.expectEqual(@as(usize, 2), db.conn.changes());
 
-    var rows = try db.conn.rows("select name from test order by rowid", .{});
-    defer rows.deinit();
-    const first = rows.next() orelse return error.MissingFirstName;
-    try std.testing.expectEqualStrings("O'Brien", first.text(0));
-    const second = rows.next() orelse return error.MissingSecondName;
-    try std.testing.expectEqualStrings("Ғанима", second.text(0));
-    try std.testing.expect(rows.next() == null);
-    if (rows.err) |failure| return failure;
+    try db.migrate();
+    const token: syncdb_compaction.auth.OAuth2Token = .{
+        .access_token = "O'Brien; -- Ғанима",
+        .refresh_token = "refresh-token",
+        .expires_in = 3600,
+        .issued_at = 100,
+        .scope = "read write",
+    };
+    try db.insert_auth_token(token);
+    try db.migrate();
+
+    var token_buffer: [syncdb_compaction.auth.token_buffer_size]u8 = undefined;
+    const saved_token = (try db.get_latest_auth_token(&token_buffer)) orelse
+        return error.MissingAuthToken;
+    try std.testing.expectEqualDeep(token, saved_token);
 }
 
-test "insert before migration fails without writing rows" {
+test "auth token insert requires migration" {
     const db = try Db.init(":memory:");
     defer db.deinit();
-    if (db.insert_names(.{ "Leto", "Ghanima" })) |_| {
-        return error.ExpectedMissingTableError;
-    } else |_| {}
+
+    const token: syncdb_compaction.auth.OAuth2Token = .{
+        .access_token = "access-token",
+        .expires_in = 3600,
+        .issued_at = 100,
+    };
+    try std.testing.expectError(error.Error, db.insert_auth_token(token));
     try std.testing.expectEqual(@as(usize, 0), db.conn.changes());
+
     try db.migrate();
-    try db.insert_names(.{ "Leto", "Ghanima" });
-    try std.testing.expectEqual(@as(usize, 2), db.conn.changes());
+    try db.insert_auth_token(token);
+    try std.testing.expectEqual(@as(usize, 1), db.conn.changes());
 }
