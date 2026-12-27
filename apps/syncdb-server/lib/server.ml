@@ -11,6 +11,8 @@ type context = {
   is_admin : string -> bool;
   membership : tenant_id:string -> authorization:string -> Auth.membership;
       (** Whether this Authorization header belongs to a member of the admin tenant. *)
+  tenant_ids : authorization:string -> Auth.tenant_lookup;
+      (** Tenant ids this Authorization header belongs to. *)
 }
 
 (* Comment frames while blocked on hub await. 15s is enough for typical proxy
@@ -251,6 +253,17 @@ let handle_subscribe (context : context) reqd request uri db_name =
                       raise exn)))
 
 let admin_databases_path = "/admin/databases"
+let databases_path = "/databases"
+
+let encode_databases databases =
+  let database (usage : Repository.database_usage) =
+    `Assoc
+      [ ("tenantId", `String usage.tenant_id);
+        ("dbName", `String usage.db_name);
+        ("clients", `Int usage.clients) ]
+  in
+  Yojson.Safe.to_string
+    (`Assoc [ ("databases", `List (List.map database databases)) ])
 
 (* Which databases each user has synced, for the admin app. Names and
    device counts only: never the rows inside them. *)
@@ -268,16 +281,7 @@ let handle_admin_databases (context : context) reqd request =
         Caqti_eio.Pool.use (fun conn -> Ok (Repository.list_databases conn)) context.db_pool
       with
       | Ok (Ok databases) ->
-          let database (usage : Repository.database_usage) =
-            `Assoc
-              [ ("tenantId", `String usage.tenant_id);
-                ("dbName", `String usage.db_name);
-                ("clients", `Int usage.clients) ]
-          in
-          respond_json reqd
-            { status = `OK;
-              body = Yojson.Safe.to_string
-                  (`Assoc [ ("databases", `List (List.map database databases)) ]) }
+          respond_json reqd { status = `OK; body = encode_databases databases }
       | Ok (Error err) ->
           Log.err (fun m -> m "admin databases error: %s" (Repository.error_to_string err));
           respond_json reqd
@@ -286,6 +290,40 @@ let handle_admin_databases (context : context) reqd request =
           Log.err (fun m -> m "admin databases error: %s" (Caqti_error.show err));
           respond_json reqd
             { status = `Internal_server_error; body = json_error_body "internal server error" })
+
+(* Which databases belong to the authenticated caller's tenants. Names and
+   device counts only: never the rows inside them. *)
+let handle_databases (context : context) reqd request =
+  let authorization = Httpun.Headers.get request.Httpun.Request.headers "authorization" in
+  match Auth.validate_bearer context.auth authorization with
+  | Error err ->
+      respond_json reqd
+        { status = `Unauthorized; body = json_error_body (Auth.error_to_string err) }
+  | Ok _ -> (
+      match context.tenant_ids ~authorization:(Option.value authorization ~default:"") with
+      | Auth.Unauthorized ->
+          respond_json reqd
+            { status = `Unauthorized; body = json_error_body "invalid or expired token" }
+      | Auth.Unavailable ->
+          respond_json reqd
+            { status = `Service_unavailable;
+              body = {|{"code":"AUTH_UNAVAILABLE","message":"Authorization temporarily unavailable"}|} }
+      | Auth.Tenant_ids tenant_ids -> (
+          match
+            Caqti_eio.Pool.use
+              (fun conn -> Ok (Repository.list_databases_for_tenants conn ~tenant_ids))
+              context.db_pool
+          with
+          | Ok (Ok databases) ->
+              respond_json reqd { status = `OK; body = encode_databases databases }
+          | Ok (Error err) ->
+              Log.err (fun m -> m "databases error: %s" (Repository.error_to_string err));
+              respond_json reqd
+                { status = `Internal_server_error; body = json_error_body "internal server error" }
+          | Error err ->
+              Log.err (fun m -> m "databases error: %s" (Caqti_error.show err));
+              respond_json reqd
+                { status = `Internal_server_error; body = json_error_body "internal server error" }))
 
 let request_handler (context : context) _client_addr reqd =
   let reqd = reqd.Gluten.Reqd.reqd in
@@ -298,9 +336,10 @@ let request_handler (context : context) _client_addr reqd =
   match (meth, path) with
   | `OPTIONS, path when path = "/sync" || path = "/v2/sync" || path = "/v3/sync" || path = current_sync_path ->
       respond_text reqd { status = `No_content; body = "" }
-  | `OPTIONS, path when Option.is_some (subscribe_db_name path) || path = admin_databases_path ->
+  | `OPTIONS, path when Option.is_some (subscribe_db_name path) || path = admin_databases_path || path = databases_path ->
       respond_text reqd { status = `No_content; body = "" }
   | `GET, path when path = admin_databases_path -> handle_admin_databases context reqd request
+  | `GET, path when path = databases_path -> handle_databases context reqd request
   | `POST, "/sync" | `POST, "/v2/sync" | `POST, "/v3/sync" -> respond_json reqd legacy_sync_response
   | `POST, path when path = current_sync_path -> (
       let authorization = Httpun.Headers.get request.headers "authorization" in

@@ -41,7 +41,12 @@ let () =
     membership = (fun ~tenant_id:_ ~authorization ->
       if !unavailable then Sync.Auth.Unavailable
       else if !bob_denied && authorization = bob then Sync.Auth.Denied
-      else Sync.Auth.Allowed) } in
+      else Sync.Auth.Allowed);
+    tenant_ids = (fun ~authorization ->
+      if !unavailable then Sync.Auth.Unavailable
+      else if authorization = bob then Sync.Auth.Tenant_ids [ "team" ]
+      else if authorization = alice then Sync.Auth.Tenant_ids [ "team"; "other" ]
+      else Sync.Auth.Unauthorized) } in
   let port = 41237 in
   Eio.Fiber.fork_daemon ~sw (fun () ->
     Sync.Server.start env ~sw ~port ~context; `Stop_daemon);
@@ -52,17 +57,36 @@ let () =
       ~body:(Piaf.Body.of_string (Yojson.Safe.to_string body)) env (uri path)) in
     (Piaf.Status.to_code (Piaf.Response.status response),
       Yojson.Safe.from_string (ok (Piaf.Body.to_string (Piaf.Response.body response)))) in
+  let get ?auth path =
+    let headers = match auth with None -> [] | Some header -> [ ("authorization", header) ] in
+    let response = ok (Piaf.Client.Oneshot.get ~sw ~headers env (uri path)) in
+    (Piaf.Status.to_code (Piaf.Response.status response),
+      Yojson.Safe.from_string (ok (Piaf.Body.to_string (Piaf.Response.body response)))) in
   let operations body = Yojson.Safe.Util.(body |> member "operations" |> to_list) in
+  let databases body = Yojson.Safe.Util.(body |> member "databases" |> to_list) in
   assert (fst (post alice (packet "team" "writer-a" (Some "from-alice"))) = 200);
   let status, response = post bob (packet "team" "reader-b" None) in
   assert (status = 200 && List.length (operations response) = 1);
   assert (fst (post bob (packet "team" "writer-b" (Some "from-bob"))) = 200);
   assert (List.length (operations (snd (post alice (packet "team" "reader-a" None)))) = 2);
   assert (operations (snd (post alice (packet "other" "isolated" None))) = []);
+  assert (fst (get "/databases") = 401);
+  let bob_db_status, bob_db_body = get ~auth:bob "/databases" in
+  assert (bob_db_status = 200);
+  assert (
+    match databases bob_db_body with
+    | [ entry ] ->
+        Yojson.Safe.Util.member "tenantId" entry = `String "team"
+        && Yojson.Safe.Util.member "dbName" entry = `String "work"
+        && Yojson.Safe.Util.member "clients" entry = `Int 4
+    | _ -> false);
+  let alice_db_status, alice_db_body = get ~auth:alice "/databases" in
+  assert (alice_db_status = 200 && List.length (databases alice_db_body) = 2);
   bob_denied := true;
   assert (fst (post bob (packet "team" "denied" (Some "must-not-write"))) = 403);
   unavailable := true;
   assert (fst (post alice (packet "team" "unavailable" (Some "must-not-write"))) = 503);
+  assert (fst (get ~auth:bob "/databases") = 503);
   unavailable := false; bob_denied := false;
   assert (List.length (operations (snd (post alice (packet "team" "verify" None)))) = 2);
   assert (fst (post ~path:"/v3/sync" alice (packet "team" "old" None)) = 410);

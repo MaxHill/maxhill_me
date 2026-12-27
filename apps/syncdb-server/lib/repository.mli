@@ -44,6 +44,12 @@ val init_schema : connection -> (unit, error) result
 
 (** Every tenant database that a client has synced, by tenant and name. *)
 val list_databases : connection -> (database_usage list, error) result
+
+(** Databases synced by any of [tenant_ids], sorted by tenant and name. *)
+val list_databases_for_tenants
+  :  connection
+  -> tenant_ids:string list
+  -> (database_usage list, error) result
 val count_operations : connection -> tenant_id:string -> db_name:string -> (int, error) result
 val insert_crdt_operation : connection -> db_crdt_operation -> (int64, error) result
 

@@ -156,7 +156,7 @@ fn parse_flags(arena: Allocator, args: *std.process.Args.Iterator, comptime CLIA
 
     assert(@typeInfo(CLIArgs) == .@"struct");
 
-    const fields = @typeInfo(CLIArgs).@"union".fields;
+    const fields = @typeInfo(CLIArgs).@"struct".fields;
     comptime var fields_named, var fields_positional: []const std.builtin.Type.StructField =
         for (fields, 0..) |field, index| {
             if (std.mem.eql(u8, field.name, "--")) {

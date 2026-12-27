@@ -12,6 +12,8 @@ type context = {
   is_admin : string -> bool;
   membership : tenant_id:string -> authorization:string -> Auth.membership;
       (** Whether this Authorization header belongs to a member of the admin tenant. *)
+  tenant_ids : authorization:string -> Auth.tenant_lookup;
+      (** Tenant ids this Authorization header belongs to. *)
 }
 
 val route
