@@ -1,6 +1,7 @@
 const std = @import("std");
 const stdx = @import("stdx");
 const assert = std.debug.assert;
+const auth = @import("auth/auth.zig");
 
 const KiB = stdx.KiB;
 
@@ -84,12 +85,18 @@ pub fn fetch_databases(
     try write_databases_url(server_url, &url_writer);
     const databases_endpoint = try std.Uri.parse(url_writer.buffered());
 
-    const authorization = try std.fmt.allocPrint(
-        scratch_allocator.allocator(),
-        "Bearer {s}",
-        .{access_token},
-    );
-    defer scratch_allocator.allocator().free(authorization);
+    var authorization_buffer: [auth.bearer_max_size]u8 = undefined;
+    var authorization_writer: std.Io.Writer = .fixed(&authorization_buffer);
+    try auth.write_bearer_value(access_token, &authorization_writer);
+    const authorization: []const u8 = authorization_writer.buffered();
+    assert(authorization_writer.end > 0);
+
+    // const authorization = try std.fmt.allocPrint(
+    //     scratch_allocator.allocator(),
+    //     "Bearer {s}",
+    //     .{access_token},
+    // );
+    // defer scratch_allocator.allocator().free(authorization);
 
     var request = try client.request(
         .GET,

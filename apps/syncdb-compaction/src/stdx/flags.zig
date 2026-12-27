@@ -38,7 +38,6 @@
 //!   caller to manage the lifetime. The caller should be skipping program name.
 
 const std = @import("std");
-const stdx = @import("stdx.zig");
 const builtin = @import("builtin");
 const assert = std.debug.assert;
 
@@ -140,6 +139,28 @@ fn parse_commands(
     fatal("unknown subcommand: '{s}'", .{first_arg});
 }
 
+const StructField = struct {
+    name: [:0]const u8,
+    type: type,
+    default_value_ptr: ?*const anyopaque,
+
+    fn defaultValue(comptime field: StructField) ?field.type {
+        const pointer = field.default_value_ptr orelse return null;
+        return @as(*const field.type, @ptrCast(@alignCast(pointer))).*;
+    }
+};
+
+fn struct_fields(comptime T: type) [@typeInfo(T).@"struct".field_names.len]StructField {
+    const info = @typeInfo(T).@"struct";
+    assert(info.field_names.len == info.field_types.len);
+    assert(info.field_names.len == info.field_attrs.len);
+    var fields: [info.field_names.len]StructField = undefined;
+    for (info.field_names, info.field_types, info.field_attrs, &fields) |name, field_type, attrs, *field| {
+        field.* = .{ .name = name, .type = field_type, .default_value_ptr = attrs.default_value_ptr };
+    }
+    return fields;
+}
+
 fn parse_flags(arena: Allocator, args: *std.process.Args.Iterator, comptime CLIArgs: type) CLIArgs {
     @setEvalBranchQuota(5_000);
 
@@ -156,8 +177,8 @@ fn parse_flags(arena: Allocator, args: *std.process.Args.Iterator, comptime CLIA
 
     assert(@typeInfo(CLIArgs) == .@"struct");
 
-    const fields = @typeInfo(CLIArgs).@"struct".fields;
-    comptime var fields_named, var fields_positional: []const std.builtin.Type.StructField =
+    const fields = comptime struct_fields(CLIArgs);
+    comptime var fields_named, var fields_positional: []const StructField =
         for (fields, 0..) |field, index| {
             if (std.mem.eql(u8, field.name, "--")) {
                 assert(field.type == void);
@@ -174,7 +195,7 @@ fn parse_flags(arena: Allocator, args: *std.process.Args.Iterator, comptime CLIA
             &.{},
         };
 
-    comptime var field_extended: ?std.builtin.Type.StructField = null;
+    comptime var field_extended: ?StructField = null;
     if (fields_positional.len == 1 and fields_positional[0].type == []const []const u8) {
         field_extended = fields_positional[0];
         fields_positional = fields_positional[1..];
@@ -200,7 +221,7 @@ fn parse_flags(arena: Allocator, args: *std.process.Args.Iterator, comptime CLIA
         for (fields_named[0..], 0..) |*field_right, i| {
             for (fields_named[0..i]) |*field_left| {
                 if (field_left.name.len < field_right.name.len) {
-                    std.mem.swap(std.builtin.Type.StructField, field_left, field_right);
+                    std.mem.swap(StructField, field_left, field_right);
                 }
             }
         }
@@ -352,8 +373,8 @@ fn assert_valid_value_type(comptime T: type) void {
 
         if (@typeInfo(T) == .@"enum") {
             const info = @typeInfo(T).@"enum";
-            assert(info.is_exhaustive);
-            assert(info.fields.len >= 2);
+            assert(info.mode == .exhaustive);
+            assert(info.field_names.len >= 2);
             return;
         }
 
@@ -443,7 +464,7 @@ fn parse_value_int(comptime T: type, flag: []const u8, value: [:0]const u8) T {
 
     // Support only unsigned integers, as a conservative choice.
     comptime assert(@typeInfo(T).int.signedness == .unsigned);
-    return stdx.parse_int(T, value, .{ .allow_separators = true }) catch |err| {
+    return parse_unsigned(T, value) catch |err| {
         switch (err) {
             error.Overflow => fatal(
                 "{s}: value exceeds {d}-bit {s} integer: '{s}'",
@@ -459,6 +480,18 @@ fn parse_value_int(comptime T: type, flag: []const u8, value: [:0]const u8) T {
             ),
         }
     };
+}
+
+fn parse_unsigned(comptime T: type, value: []const u8) error{ InvalidCharacter, LeadingZero, Overflow }!T {
+    if (value.len == 0) return error.InvalidCharacter;
+    for (value, 0..) |c, index| {
+        if (std.ascii.isDigit(c)) continue;
+        if (c != '_' or index == 0 or index + 1 == value.len or
+            !std.ascii.isDigit(value[index - 1]) or !std.ascii.isDigit(value[index + 1]))
+            return error.InvalidCharacter;
+    }
+    if (value.len > 1 and value[0] == '0') return error.LeadingZero;
+    return std.fmt.parseInt(T, value, 10);
 }
 
 fn parse_value_bool(flag: []const u8, value: [:0]const u8) bool {
@@ -477,7 +510,7 @@ fn parse_value_bool(flag: []const u8, value: [:0]const u8) bool {
 
 fn parse_value_enum(comptime E: type, flag: []const u8, value: [:0]const u8) E {
     assert((flag[0] == '-' and flag[1] == '-') or flag[0] == '<');
-    comptime assert(@typeInfo(E).@"enum".is_exhaustive);
+    comptime assert(@typeInfo(E).@"enum".mode == .exhaustive);
 
     return std.meta.stringToEnum(E, value) orelse fatal(
         "{s}: expected one of {s}, but found '{s}'",
@@ -487,12 +520,17 @@ fn parse_value_enum(comptime E: type, flag: []const u8, value: [:0]const u8) E {
 
 fn fields_to_comma_list(comptime E: type) []const u8 {
     comptime {
-        const field_count = @typeInfo(E).@"union".field_names.len;
+        const names = switch (@typeInfo(E)) {
+            .@"union" => |info| info.field_names,
+            .@"enum" => |info| info.field_names,
+            else => unreachable,
+        };
+        const field_count = names.len;
         assert(field_count >= 2);
 
         var result: []const u8 = "";
 
-        for (@typeInfo(E).@"union".field_names, 0..) |field_name, field_index| {
+        for (names, 0..) |field_name, field_index| {
             const separator = switch (field_index) {
                 0 => "",
                 else => ", ",
@@ -504,7 +542,7 @@ fn fields_to_comma_list(comptime E: type) []const u8 {
     }
 }
 
-fn flag_name(comptime field: std.builtin.Type.StructField) []const u8 {
+fn flag_name(comptime field: StructField) []const u8 {
     return comptime blk: {
         assert(!std.mem.eql(u8, field.name, "-"));
         assert(!std.mem.eql(u8, field.name, "--"));
@@ -521,16 +559,15 @@ fn flag_name(comptime field: std.builtin.Type.StructField) []const u8 {
 }
 
 test flag_name {
-    const field = @typeInfo(struct { statsd: bool }).@"struct".fields[0];
+    const field = comptime struct_fields(struct { statsd: bool })[0];
     try std.testing.expectEqualStrings(flag_name(field), "--statsd");
 }
 
-fn flag_name_positional(comptime field: std.builtin.Type.StructField) []const u8 {
+fn flag_name_positional(comptime field: StructField) []const u8 {
     comptime assert(std.mem.indexOfScalar(u8, field.name, '_') == null);
     return "<" ++ field.name ++ ">";
 }
 
-// TODO(max): convert to FRNG or remove
 /// Fuzz parse_flag_value function:
 ///
 /// - Check that ok cases return a value.
@@ -549,9 +586,9 @@ pub fn parse_flag_value_fuzz(
     comptime assert(T.parse_flag_value == parse_flag_value);
 
     const string_size_max = 32;
-
     const gpa = std.testing.allocator;
-    var prng = stdx.PRNG.from_seed_testing();
+    var prng = std.Random.DefaultPrng.init(0);
+    const random = prng.random();
 
     for (cases.ok) |case| {
         const string, const want = case;
@@ -578,7 +615,7 @@ pub fn parse_flag_value_fuzz(
         } else |err| switch (err) {
             error.InvalidFlagValue => {
                 try parse_flag_value_check_diagnostic(string, diagnostic);
-                if (stdx.cut(diagnostic.?, want_message) == null) {
+                if (std.mem.find(u8, diagnostic.?, want_message) == null) {
                     std.debug.print(
                         "expected diagnostic to contain substring='{s}' diagnostic='{s}'",
                         .{ want_message, diagnostic.? },
@@ -591,26 +628,20 @@ pub fn parse_flag_value_fuzz(
 
     var corpus: std.ArrayList(u8) = .empty;
     defer corpus.deinit(gpa);
-
     for (cases.ok) |case| try corpus.appendSlice(gpa, case[0]);
     for (cases.err) |case| try corpus.appendSlice(gpa, case[0]);
-    for (0..5) |_| try corpus.append(gpa, prng.int(u8));
+    for (0..5) |_| try corpus.append(gpa, random.int(u8));
+    const alphabet = unique_bytes(corpus.items);
 
-    std.mem.sort(u8, corpus.items, {}, std.sort.asc(u8));
-
-    const alphabet = stdx.unique(corpus.items);
-
-    var string_buffer: [string_size_max]u8 = @splat(0);
-
-    var iterations: stdx.PRNG.FuzzIterations = .{};
-    while (iterations.more()) {
-        const string_size = prng.range_inclusive(usize, 1, string_size_max);
+    var string_buffer: [string_size_max]u8 = undefined;
+    for (0..1000) |_| {
+        const string_size = random.intRangeAtMost(usize, 1, string_size_max);
         const string = string_buffer[0..string_size];
         assert(string.len > 0);
-        if (prng.boolean()) {
-            for (string) |*c| c.* = alphabet[prng.index(alphabet)];
+        if (random.boolean()) {
+            for (string) |*c| c.* = alphabet[random.uintLessThan(usize, alphabet.len)];
         } else {
-            for (string) |*c| c.* = prng.int(u8);
+            random.bytes(string);
         }
 
         var diagnostic: ?[]const u8 = null;
@@ -620,6 +651,18 @@ pub fn parse_flag_value_fuzz(
             error.InvalidFlagValue => try parse_flag_value_check_diagnostic(string, diagnostic),
         }
     }
+}
+
+fn unique_bytes(bytes: []u8) []const u8 {
+    var present: [256]bool = @splat(false);
+    var count: usize = 0;
+    for (bytes) |byte| {
+        if (present[byte]) continue;
+        present[byte] = true;
+        bytes[count] = byte;
+        count += 1;
+    }
+    return bytes[0..count];
 }
 
 fn parse_flag_value_check_diagnostic(string: []const u8, diagnostic: ?[]const u8) !void {
@@ -648,6 +691,42 @@ fn parse_flag_value_check_diagnostic(string: []const u8, diagnostic: ?[]const u8
 // This is `if __name__ == "__main__":` at comptime!
 pub const main =
     if (@import("root") != @This()) {} else struct {
+        // Exercise the custom value parser with a byte-size fixture.
+        const ByteSize = struct {
+            value: u64,
+
+            pub fn parse_flag_value(input: []const u8, diagnostic: *?[]const u8) error{InvalidFlagValue}!ByteSize {
+                const end = for (input, 0..) |c, index| {
+                    if (!std.ascii.isDigit(c) and c != '_') break index;
+                } else input.len;
+                const count = parse_unsigned(u64, input[0..end]) catch |err| {
+                    diagnostic.* = switch (err) {
+                        error.Overflow => "value exceeds 64-bit unsigned integer:",
+                        else => "expected a size, but found:",
+                    };
+                    return error.InvalidFlagValue;
+                };
+                const unit = input[end..];
+                const factor: u64 = if (unit.len == 0) 1 else if (std.ascii.eqlIgnoreCase(unit, "KiB"))
+                    1 << 10
+                else if (std.ascii.eqlIgnoreCase(unit, "MiB"))
+                    1 << 20
+                else if (std.ascii.eqlIgnoreCase(unit, "GiB"))
+                    1 << 30
+                else if (std.ascii.eqlIgnoreCase(unit, "TiB"))
+                    1 << 40
+                else {
+                    diagnostic.* = "invalid unit in size, needed KiB, MiB, GiB or TiB:";
+                    return error.InvalidFlagValue;
+                };
+                const value = std.math.mul(u64, count, factor) catch {
+                    diagnostic.* = "size in bytes exceeds 64-bit unsigned integer:";
+                    return error.InvalidFlagValue;
+                };
+                return .{ .value = value };
+            }
+        };
+
         const CLIArgs = union(enum) {
             empty,
             prefix: struct {
@@ -676,7 +755,7 @@ pub const main =
             },
             values: struct {
                 int: u32 = 0,
-                size: stdx.ByteSize = .{ .value = 0 },
+                size: ByteSize = .{ .value = 0 },
                 boolean: bool = false,
                 path: []const u8 = "not-set",
                 optional: ?[]const u8 = null,
@@ -733,7 +812,7 @@ pub const main =
                 },
                 .values => |values| {
                     try out_stream.print("int: {}\n", .{values.int});
-                    try out_stream.print("size: {}\n", .{values.size.bytes()});
+                    try out_stream.print("size: {}\n", .{values.size.value});
                     try out_stream.print("boolean: {}\n", .{values.boolean});
                     try out_stream.print("path: {s}\n", .{values.path});
                     try out_stream.print("optional: {?s}\n", .{values.optional});
@@ -750,9 +829,7 @@ pub const main =
     }.main;
 
 test "flags" {
-    const Snap = stdx.Snap;
     const module_path = "src/stdx";
-    const snap = Snap.snap_fn(module_path);
 
     const T = struct {
         const T = @This();
@@ -760,7 +837,7 @@ test "flags" {
         gpa: std.mem.Allocator,
         tmp_dir: std.testing.TmpDir,
         output_buf: std.ArrayList(u8),
-        flags_exe_buf: *[std.fs.max_path_bytes]u8,
+        flags_exe_buf: *[std.Io.Dir.max_path_bytes]u8,
         flags_exe: []const u8,
 
         fn init(gpa: std.mem.Allocator) !T {
@@ -772,7 +849,7 @@ test "flags" {
             var tmp_dir = std.testing.tmpDir(.{});
             errdefer tmp_dir.cleanup();
 
-            const tmp_dir_path = try std.fs.path.join(gpa, &.{
+            const tmp_dir_path = try std.Io.Dir.path.join(gpa, &.{
                 ".zig-cache",
                 "tmp",
                 &tmp_dir.sub_path,
@@ -782,11 +859,11 @@ test "flags" {
             var output_buf: std.ArrayList(u8) = .empty;
             errdefer output_buf.deinit(gpa);
 
-            const flags_exe_buf = try gpa.create([std.fs.max_path_bytes]u8);
+            const flags_exe_buf = try gpa.create([std.Io.Dir.max_path_bytes]u8);
             errdefer gpa.destroy(flags_exe_buf);
 
             { // Compile this file as an executable!
-                const path_relative = try std.fs.path.join(gpa, &.{
+                const path_relative = try std.Io.Dir.path.join(gpa, &.{
                     module_path,
                     @src().file,
                 });
@@ -836,7 +913,7 @@ test "flags" {
             t.* = undefined;
         }
 
-        fn check(t: *T, cli: []const []const u8, want: Snap) !void {
+        fn check(t: *T, cli: []const []const u8, want: []const u8) !void {
             const argv = try t.gpa.alloc([]const u8, cli.len + 1);
             defer t.gpa.free(argv);
 
@@ -866,7 +943,7 @@ test "flags" {
                 try t.output_buf.print(t.gpa, "stderr:\n{s}", .{exec_result.stderr});
             }
 
-            try want.diff(t.output_buf.items);
+            try std.testing.expectEqualStrings(want, t.output_buf.items);
         }
     };
 
@@ -875,110 +952,110 @@ test "flags" {
 
     // Test-cases are roughly in the source order of the corresponding features.
 
-    try t.check(&.{"empty"}, snap(@src(),
+    try t.check(&.{"empty"},
         \\stdout:
         \\empty
         \\
-    ));
+    );
 
-    try t.check(&.{}, snap(@src(),
+    try t.check(&.{},
         \\status: 1
         \\stderr:
         \\error: subcommand required, expected 'empty', 'prefix', 'positional', 'extended', 'required', 'values', or 'subcommand'
         \\
-    ));
+    );
 
-    try t.check(&.{"-h"}, snap(@src(),
+    try t.check(&.{"-h"},
         \\stdout:
         \\ flags-test-program [flags]
         \\
-    ));
+    );
 
-    try t.check(&.{"--help"}, snap(@src(),
+    try t.check(&.{"--help"},
         \\stdout:
         \\ flags-test-program [flags]
         \\
-    ));
+    );
 
-    try t.check(&.{""}, snap(@src(),
+    try t.check(&.{""},
         \\status: 1
         \\stderr:
         \\error: unknown subcommand: ''
         \\
-    ));
+    );
 
-    try t.check(&.{"bogus"}, snap(@src(),
+    try t.check(&.{"bogus"},
         \\status: 1
         \\stderr:
         \\error: unknown subcommand: 'bogus'
         \\
-    ));
+    );
 
-    try t.check(&.{"--int=92"}, snap(@src(),
+    try t.check(&.{"--int=92"},
         \\status: 1
         \\stderr:
         \\error: unknown subcommand: '--int=92'
         \\
-    ));
+    );
 
-    try t.check(&.{ "empty", "--help" }, snap(@src(),
+    try t.check(&.{ "empty", "--help" },
         \\status: 1
         \\stderr:
         \\error: unexpected argument: '--help'
         \\
-    ));
+    );
 
-    try t.check(&.{ "prefix", "--foo=92" }, snap(@src(),
+    try t.check(&.{ "prefix", "--foo=92" },
         \\stdout:
         \\foo: 92
         \\foo-bar: 0
         \\opt: false
         \\option: false
         \\
-    ));
+    );
 
-    try t.check(&.{ "prefix", "--foo-bar=92" }, snap(@src(),
+    try t.check(&.{ "prefix", "--foo-bar=92" },
         \\stdout:
         \\foo: 0
         \\foo-bar: 92
         \\opt: false
         \\option: false
         \\
-    ));
+    );
 
-    try t.check(&.{ "prefix", "--foo-baz=92" }, snap(@src(),
+    try t.check(&.{ "prefix", "--foo-baz=92" },
         \\status: 1
         \\stderr:
         \\error: --foo: expected value separator '=', but found '-' in '--foo-baz=92'
         \\
-    ));
+    );
 
-    try t.check(&.{ "prefix", "--opt" }, snap(@src(),
+    try t.check(&.{ "prefix", "--opt" },
         \\stdout:
         \\foo: 0
         \\foo-bar: 0
         \\opt: true
         \\option: false
         \\
-    ));
+    );
 
-    try t.check(&.{ "prefix", "--option" }, snap(@src(),
+    try t.check(&.{ "prefix", "--option" },
         \\stdout:
         \\foo: 0
         \\foo-bar: 0
         \\opt: false
         \\option: true
         \\
-    ));
+    );
 
-    try t.check(&.{ "prefix", "--optx" }, snap(@src(),
+    try t.check(&.{ "prefix", "--optx" },
         \\status: 1
         \\stderr:
         \\error: --opt: expected value separator '=', but found 'x' in '--optx'
         \\
-    ));
+    );
 
-    try t.check(&.{ "positional", "x", "y" }, snap(@src(),
+    try t.check(&.{ "positional", "x", "y" },
         \\stdout:
         \\p1: x
         \\p2: y
@@ -986,9 +1063,9 @@ test "flags" {
         \\p4: null
         \\flag: false
         \\
-    ));
+    );
 
-    try t.check(&.{ "positional", "x", "y", "1" }, snap(@src(),
+    try t.check(&.{ "positional", "x", "y", "1" },
         \\stdout:
         \\p1: x
         \\p2: y
@@ -996,9 +1073,9 @@ test "flags" {
         \\p4: null
         \\flag: false
         \\
-    ));
+    );
 
-    try t.check(&.{ "positional", "x", "y", "1", "2" }, snap(@src(),
+    try t.check(&.{ "positional", "x", "y", "1", "2" },
         \\stdout:
         \\p1: x
         \\p2: y
@@ -1006,58 +1083,58 @@ test "flags" {
         \\p4: 2
         \\flag: false
         \\
-    ));
+    );
 
-    try t.check(&.{"positional"}, snap(@src(),
+    try t.check(&.{"positional"},
         \\status: 1
         \\stderr:
         \\error: <p1>: argument is required
         \\
-    ));
+    );
 
-    try t.check(&.{ "positional", "x" }, snap(@src(),
+    try t.check(&.{ "positional", "x" },
         \\status: 1
         \\stderr:
         \\error: <p2>: argument is required
         \\
-    ));
+    );
 
-    try t.check(&.{ "positional", "x", "y", "z" }, snap(@src(),
+    try t.check(&.{ "positional", "x", "y", "z" },
         \\status: 1
         \\stderr:
         \\error: <p3>: expected an integer value, but found 'z' (invalid digit)
         \\
-    ));
+    );
 
-    try t.check(&.{ "positional", "x", "y", "1", "2", "3" }, snap(@src(),
+    try t.check(&.{ "positional", "x", "y", "1", "2", "3" },
         \\status: 1
         \\stderr:
         \\error: unexpected argument: '3'
         \\
-    ));
+    );
 
-    try t.check(&.{ "positional", "" }, snap(@src(),
+    try t.check(&.{ "positional", "" },
         \\status: 1
         \\stderr:
         \\error: <p1>: empty argument
         \\
-    ));
+    );
 
-    try t.check(&.{ "positional", "x", "--flag" }, snap(@src(),
+    try t.check(&.{ "positional", "x", "--flag" },
         \\status: 1
         \\stderr:
         \\error: unexpected trailing option: '--flag'
         \\
-    ));
+    );
 
-    try t.check(&.{ "positional", "x", "--flag", "y" }, snap(@src(),
+    try t.check(&.{ "positional", "x", "--flag", "y" },
         \\status: 1
         \\stderr:
         \\error: unexpected trailing option: '--flag'
         \\
-    ));
+    );
 
-    try t.check(&.{ "positional", "--flag", "x", "y" }, snap(@src(),
+    try t.check(&.{ "positional", "--flag", "x", "y" },
         \\stdout:
         \\p1: x
         \\p2: y
@@ -1065,49 +1142,49 @@ test "flags" {
         \\p4: null
         \\flag: true
         \\
-    ));
+    );
 
-    try t.check(&.{ "positional", "--", "x", "y" }, snap(@src(),
+    try t.check(&.{ "positional", "--", "x", "y" },
         \\status: 1
         \\stderr:
         \\error: unexpected argument: '--'
         \\
-    ));
+    );
 
-    try t.check(&.{ "positional", "--flak", "x", "y" }, snap(@src(),
+    try t.check(&.{ "positional", "--flak", "x", "y" },
         \\status: 1
         \\stderr:
         \\error: unexpected argument: '--flak'
         \\
-    ));
+    );
 
-    try t.check(&.{ "required", "--foo=1", "--bar=2" }, snap(@src(),
+    try t.check(&.{ "required", "--foo=1", "--bar=2" },
         \\stdout:
         \\foo: 1
         \\bar: 2
         \\
-    ));
+    );
 
-    try t.check(&.{ "required", "--surprise" }, snap(@src(),
+    try t.check(&.{ "required", "--surprise" },
         \\status: 1
         \\stderr:
         \\error: unexpected argument: '--surprise'
         \\
-    ));
+    );
 
-    try t.check(&.{ "required", "--foo=1" }, snap(@src(),
+    try t.check(&.{ "required", "--foo=1" },
         \\status: 1
         \\stderr:
         \\error: --bar: argument is required
         \\
-    ));
+    );
 
-    try t.check(&.{ "required", "--foo=1", "--bar=2", "--foo=3" }, snap(@src(),
+    try t.check(&.{ "required", "--foo=1", "--bar=2", "--foo=3" },
         \\status: 1
         \\stderr:
         \\error: --foo: duplicate argument
         \\
-    ));
+    );
 
     try t.check(&.{
         "values",
@@ -1117,7 +1194,7 @@ test "flags" {
         "--path=/home",
         "--optional=some",
         "--choice=shakespeare",
-    }, snap(@src(),
+    },
         \\stdout:
         \\int: 92
         \\size: 1073741824
@@ -1126,9 +1203,9 @@ test "flags" {
         \\optional: some
         \\choice: shakespeare
         \\
-    ));
+    );
 
-    try t.check(&.{"values"}, snap(@src(),
+    try t.check(&.{"values"},
         \\stdout:
         \\int: 0
         \\size: 0
@@ -1137,9 +1214,9 @@ test "flags" {
         \\optional: null
         \\choice: marlowe
         \\
-    ));
+    );
 
-    try t.check(&.{ "values", "--boolean=true" }, snap(@src(),
+    try t.check(&.{ "values", "--boolean=true" },
         \\stdout:
         \\int: 0
         \\size: 0
@@ -1148,9 +1225,9 @@ test "flags" {
         \\optional: null
         \\choice: marlowe
         \\
-    ));
+    );
 
-    try t.check(&.{ "values", "--boolean=false" }, snap(@src(),
+    try t.check(&.{ "values", "--boolean=false" },
         \\stdout:
         \\int: 0
         \\size: 0
@@ -1159,65 +1236,65 @@ test "flags" {
         \\optional: null
         \\choice: marlowe
         \\
-    ));
+    );
 
-    try t.check(&.{ "values", "--boolean=foo" }, snap(@src(),
+    try t.check(&.{ "values", "--boolean=foo" },
         \\status: 1
         \\stderr:
         \\error: --boolean: expected one of 'true' or 'false', but found 'foo'
         \\
-    ));
+    );
 
-    try t.check(&.{ "values", "--int" }, snap(@src(),
+    try t.check(&.{ "values", "--int" },
         \\status: 1
         \\stderr:
         \\error: --int: expected value separator '='
         \\
-    ));
+    );
 
-    try t.check(&.{ "values", "--int:" }, snap(@src(),
+    try t.check(&.{ "values", "--int:" },
         \\status: 1
         \\stderr:
         \\error: --int: expected value separator '=', but found ':' in '--int:'
         \\
-    ));
+    );
 
-    try t.check(&.{ "values", "--int=" }, snap(@src(),
+    try t.check(&.{ "values", "--int=" },
         \\status: 1
         \\stderr:
         \\error: --int: argument requires a value
         \\
-    ));
+    );
 
-    try t.check(&.{ "values", "--int=-92" }, snap(@src(),
+    try t.check(&.{ "values", "--int=-92" },
         \\status: 1
         \\stderr:
         \\error: --int: expected an integer value, but found '-92' (invalid digit)
         \\
-    ));
+    );
 
-    try t.check(&.{ "values", "--int=092" }, snap(@src(),
+    try t.check(&.{ "values", "--int=092" },
         \\status: 1
         \\stderr:
         \\error: --int: leading zero disallowed: '092'
         \\
-    ));
+    );
 
-    try t.check(&.{ "values", "--int=_92" }, snap(@src(),
+    try t.check(&.{ "values", "--int=_92" },
         \\status: 1
         \\stderr:
         \\error: --int: expected an integer value, but found '_92' (invalid digit)
         \\
-    ));
+    );
 
-    try t.check(&.{ "values", "--int=92_" }, snap(@src(),
+    try t.check(&.{ "values", "--int=92_" },
         \\status: 1
         \\stderr:
         \\error: --int: expected an integer value, but found '92_' (invalid digit)
         \\
-    ));
+    );
 
-    try t.check(&.{ "values", "--int=92" }, snap(@src(),
+    try t.check(&.{ "values", "--int=92" },
         \\stdout:
         \\int: 92
         \\size: 0
@@ -1226,9 +1303,9 @@ test "flags" {
         \\optional: null
         \\choice: marlowe
         \\
-    ));
+    );
 
-    try t.check(&.{ "values", "--int=900_200" }, snap(@src(),
+    try t.check(&.{ "values", "--int=900_200" },
         \\stdout:
         \\int: 900200
         \\size: 0
@@ -1237,65 +1314,65 @@ test "flags" {
         \\optional: null
         \\choice: marlowe
         \\
-    ));
+    );
 
-    try t.check(&.{ "values", "--int=XCII" }, snap(@src(),
+    try t.check(&.{ "values", "--int=XCII" },
         \\status: 1
         \\stderr:
         \\error: --int: expected an integer value, but found 'XCII' (invalid digit)
         \\
-    ));
+    );
 
-    try t.check(&.{ "values", "--int=44444444444444444444" }, snap(@src(),
+    try t.check(&.{ "values", "--int=44444444444444444444" },
         \\status: 1
         \\stderr:
         \\error: --int: value exceeds 32-bit unsigned integer: '44444444444444444444'
         \\
-    ));
+    );
 
-    try t.check(&.{ "values", "--int=-0" }, snap(@src(),
+    try t.check(&.{ "values", "--int=-0" },
         \\status: 1
         \\stderr:
         \\error: --int: expected an integer value, but found '-0' (invalid digit)
         \\
-    ));
+    );
 
-    try t.check(&.{ "values", "--int=+0" }, snap(@src(),
+    try t.check(&.{ "values", "--int=+0" },
         \\status: 1
         \\stderr:
         \\error: --int: expected an integer value, but found '+0' (invalid digit)
         \\
-    ));
+    );
 
-    try t.check(&.{ "values", "--size=-0" }, snap(@src(),
+    try t.check(&.{ "values", "--size=-0" },
         \\status: 1
         \\stderr:
         \\error: --size: expected a size, but found: '-0'
         \\
-    ));
+    );
 
-    try t.check(&.{ "values", "--size=+0" }, snap(@src(),
+    try t.check(&.{ "values", "--size=+0" },
         \\status: 1
         \\stderr:
         \\error: --size: expected a size, but found: '+0'
         \\
-    ));
+    );
 
-    try t.check(&.{ "values", "--size=_1000KiB" }, snap(@src(),
+    try t.check(&.{ "values", "--size=_1000KiB" },
         \\status: 1
         \\stderr:
         \\error: --size: expected a size, but found: '_1000KiB'
         \\
-    ));
+    );
 
-    try t.check(&.{ "values", "--size=1000_KiB" }, snap(@src(),
+    try t.check(&.{ "values", "--size=1000_KiB" },
         \\status: 1
         \\stderr:
         \\error: --size: expected a size, but found: '1000_KiB'
         \\
-    ));
+    );
 
-    try t.check(&.{ "values", "--size=1_000KiB" }, snap(@src(),
+    try t.check(&.{ "values", "--size=1_000KiB" },
         \\stdout:
         \\int: 0
         \\size: 1024000
@@ -1304,9 +1381,9 @@ test "flags" {
         \\optional: null
         \\choice: marlowe
         \\
-    ));
+    );
 
-    try t.check(&.{ "values", "--size=3MiB" }, snap(@src(),
+    try t.check(&.{ "values", "--size=3MiB" },
         \\stdout:
         \\int: 0
         \\size: 3145728
@@ -1315,16 +1392,16 @@ test "flags" {
         \\optional: null
         \\choice: marlowe
         \\
-    ));
+    );
 
-    try t.check(&.{ "values", "--size=44444444444444444444" }, snap(@src(),
+    try t.check(&.{ "values", "--size=44444444444444444444" },
         \\status: 1
         \\stderr:
         \\error: --size: value exceeds 64-bit unsigned integer: '44444444444444444444'
         \\
-    ));
+    );
 
-    try t.check(&.{ "values", "--size=100000000000000000" }, snap(@src(),
+    try t.check(&.{ "values", "--size=100000000000000000" },
         \\stdout:
         \\int: 0
         \\size: 100000000000000000
@@ -1333,147 +1410,147 @@ test "flags" {
         \\optional: null
         \\choice: marlowe
         \\
-    ));
+    );
 
-    try t.check(&.{ "values", "--size=100000000000000000kib" }, snap(@src(),
+    try t.check(&.{ "values", "--size=100000000000000000kib" },
         \\status: 1
         \\stderr:
         \\error: --size: size in bytes exceeds 64-bit unsigned integer: '100000000000000000kib'
         \\
-    ));
+    );
 
-    try t.check(&.{ "values", "--size=3bogus" }, snap(@src(),
+    try t.check(&.{ "values", "--size=3bogus" },
         \\status: 1
         \\stderr:
         \\error: --size: invalid unit in size, needed KiB, MiB, GiB or TiB: '3bogus'
         \\
-    ));
+    );
 
-    try t.check(&.{ "values", "--size=MiB" }, snap(@src(),
+    try t.check(&.{ "values", "--size=MiB" },
         \\status: 1
         \\stderr:
         \\error: --size: expected a size, but found: 'MiB'
         \\
-    ));
+    );
 
-    try t.check(&.{ "values", "--path=" }, snap(@src(),
+    try t.check(&.{ "values", "--path=" },
         \\status: 1
         \\stderr:
         \\error: --path: argument requires a value
         \\
-    ));
+    );
 
-    try t.check(&.{ "values", "--optional=" }, snap(@src(),
+    try t.check(&.{ "values", "--optional=" },
         \\status: 1
         \\stderr:
         \\error: --optional: argument requires a value
         \\
-    ));
+    );
 
-    try t.check(&.{ "values", "--choice=molière" }, snap(@src(),
+    try t.check(&.{ "values", "--choice=molière" },
         \\status: 1
         \\stderr:
         \\error: --choice: expected one of 'marlowe' or 'shakespeare', but found 'molière'
         \\
-    ));
+    );
 
-    try t.check(&.{"subcommand"}, snap(@src(),
+    try t.check(&.{"subcommand"},
         \\status: 1
         \\stderr:
         \\error: subcommand required, expected 'c1' or 'c2'
         \\
-    ));
-    try t.check(&.{ "subcommand", "c1", "--a" }, snap(@src(),
+    );
+    try t.check(&.{ "subcommand", "c1", "--a" },
         \\stdout:
         \\c1.a: true
         \\
-    ));
-    try t.check(&.{ "subcommand", "c2", "--b" }, snap(@src(),
+    );
+    try t.check(&.{ "subcommand", "c2", "--b" },
         \\stdout:
         \\c2.b: true
         \\
-    ));
-    try t.check(&.{ "subcommand", "c1", "--b" }, snap(@src(),
+    );
+    try t.check(&.{ "subcommand", "c1", "--b" },
         \\status: 1
         \\stderr:
         \\error: unexpected argument: '--b'
         \\
-    ));
-    try t.check(&.{ "subcommand", "c2", "--a" }, snap(@src(),
+    );
+    try t.check(&.{ "subcommand", "c2", "--a" },
         \\status: 1
         \\stderr:
         \\error: unexpected argument: '--a'
         \\
-    ));
-    try t.check(&.{ "subcommand", "--help" }, snap(@src(),
+    );
+    try t.check(&.{ "subcommand", "--help" },
         \\stdout:
         \\subcommand help
         \\
-    ));
-    try t.check(&.{ "subcommand", "-h" }, snap(@src(),
+    );
+    try t.check(&.{ "subcommand", "-h" },
         \\stdout:
         \\subcommand help
         \\
-    ));
+    );
 
-    try t.check(&.{"extended"}, snap(@src(),
+    try t.check(&.{"extended"},
         \\stdout:
         \\flag: false
         \\
-    ));
-    try t.check(&.{ "extended", "--" }, snap(@src(),
+    );
+    try t.check(&.{ "extended", "--" },
         \\stdout:
         \\flag: false
         \\
-    ));
-    try t.check(&.{ "extended", "--flag", "--" }, snap(@src(),
+    );
+    try t.check(&.{ "extended", "--flag", "--" },
         \\stdout:
         \\flag: true
         \\
-    ));
-    try t.check(&.{ "extended", "a" }, snap(@src(),
+    );
+    try t.check(&.{ "extended", "a" },
         \\status: 1
         \\stderr:
         \\error: unexpected argument: 'a'; expected '-- ...'
         \\
-    ));
-    try t.check(&.{ "extended", "--", "a" }, snap(@src(),
+    );
+    try t.check(&.{ "extended", "--", "a" },
         \\stdout:
         \\flag: false
         \\arg: a
         \\
-    ));
-    try t.check(&.{ "extended", "--flag", "--", "a" }, snap(@src(),
+    );
+    try t.check(&.{ "extended", "--flag", "--", "a" },
         \\stdout:
         \\flag: true
         \\arg: a
         \\
-    ));
-    try t.check(&.{ "extended", "--", "a", "b" }, snap(@src(),
+    );
+    try t.check(&.{ "extended", "--", "a", "b" },
         \\stdout:
         \\flag: false
         \\arg: a
         \\arg: b
         \\
-    ));
-    try t.check(&.{ "extended", "--flag", "--", "a", "b" }, snap(@src(),
+    );
+    try t.check(&.{ "extended", "--flag", "--", "a", "b" },
         \\stdout:
         \\flag: true
         \\arg: a
         \\arg: b
         \\
-    ));
-    try t.check(&.{ "extended", "--", "--flag" }, snap(@src(),
+    );
+    try t.check(&.{ "extended", "--", "--flag" },
         \\stdout:
         \\flag: false
         \\arg: --flag
         \\
-    ));
-    try t.check(&.{ "extended", "--", "--", "--" }, snap(@src(),
+    );
+    try t.check(&.{ "extended", "--", "--", "--" },
         \\stdout:
         \\flag: false
         \\arg: --
         \\arg: --
         \\
-    ));
+    );
 }

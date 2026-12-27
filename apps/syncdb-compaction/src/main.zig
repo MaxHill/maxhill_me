@@ -28,8 +28,6 @@ const Db = struct {
     pub fn migrate(self: @This()) !void {
         //  Auth table
         //  ------------------------------------------------------------------------
-        //  TODO(max): Not sure we need the auto-incrementing id here.
-        //  I added it so i would be able to get the latest credentials
         try self.conn.exec(
             \\ CREATE TABLE IF NOT EXISTS auth_tokens
             \\ (
@@ -71,18 +69,6 @@ const Db = struct {
         if (columns.err) |failure| return failure;
     }
 
-    pub fn insert_names(
-        self: @This(),
-        names: (struct { []const u8, []const u8 }),
-    ) !void {
-        assert(names[0].len > 0);
-        assert(names[1].len > 0);
-        assert(std.unicode.utf8ValidateSlice(names[0]));
-        assert(std.unicode.utf8ValidateSlice(names[1]));
-        try self.conn.exec("INSERT INTO test (name) VALUES (?1), (?2)", names);
-        assert(self.conn.changes() == 2);
-    }
-
     pub fn insert_auth_token(self: @This(), token: syncdb_compaction.auth.OAuth2Token) !void {
         token.assert_valid();
         try self.conn.exec(
@@ -116,9 +102,11 @@ const Db = struct {
 
     pub fn get_latest_auth_token(
         self: @This(),
-        token_allocator: std.mem.Allocator,
+        token_buffer: []u8,
     ) !?syncdb_compaction.auth.OAuth2Token {
-        // TODO(max): assert token_allocator capacity > token_size
+        assert(token_buffer.len >= syncdb_compaction.auth.token_buffer_size);
+        var token_buffer_allocator = std.heap.FixedBufferAllocator.init(token_buffer);
+        var token_allocator = token_buffer_allocator.allocator();
         const query =
             \\ SELECT access_token, refresh_token, token_type,
             \\ expires_in, issued_at, scope
@@ -209,7 +197,6 @@ pub fn main(init: std.process.Init) !void {
     defer db.deinit();
 
     try db.migrate();
-    try db.insert_names(.{ "Leto", "Ghanima" });
 
     // In order to do I/O operations need an `Io` instance.
     const io = init.io;
@@ -292,7 +279,6 @@ test "migration is idempotent and inserts preserve UTF-8 and SQL punctuation" {
     defer db.deinit();
     try db.migrate();
     try db.migrate();
-    try db.insert_names(.{ "O'Brien", "Ғанима" });
     try std.testing.expectEqual(@as(usize, 2), db.conn.changes());
 
     var rows = try db.conn.rows("select name from test order by rowid", .{});

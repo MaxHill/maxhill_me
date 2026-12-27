@@ -135,6 +135,58 @@ fn checkName(
     try appendError(gpa, errors, filename, start_line, end_line, message);
 }
 
+const NameCase = enum { snake_case, capital_case };
+
+fn matches_name_case(name: []const u8, name_case: NameCase) bool {
+    assert(name.len > 0);
+    switch (name_case) {
+        .snake_case => {
+            if (!std.ascii.isLower(name[0])) return false;
+            var separator = false;
+            for (name[1..]) |byte| {
+                if (byte == '_') {
+                    if (separator) return false;
+                    separator = true;
+                } else {
+                    if (!std.ascii.isLower(byte) and !std.ascii.isDigit(byte)) return false;
+                    separator = false;
+                }
+            }
+            return !separator;
+        },
+        .capital_case => {
+            if (!std.ascii.isUpper(name[0])) return false;
+            for (name[1..]) |byte| {
+                if (!std.ascii.isAlphanumeric(byte)) return false;
+            }
+            return true;
+        },
+    }
+}
+
+fn check_name_case(
+    gpa: Allocator,
+    tree: Ast,
+    errors: *std.ArrayList(LintError),
+    filename: []const u8,
+    name_token: Ast.TokenIndex,
+    kind: []const u8,
+    name_case: NameCase,
+) !void {
+    const spelling = tree.tokenSlice(name_token);
+    assert(spelling.len != 0);
+    assert(kind.len != 0);
+    if (std.mem.eql(u8, spelling, "_")) return;
+    const name = if (std.mem.startsWith(u8, spelling, "@\"")) spelling[2 .. spelling.len - 1] else spelling;
+    if (name.len != 0 and matches_name_case(name, name_case)) return;
+    const line: u32 = @intCast(tree.tokenLocation(0, name_token).line + 1);
+    const message = try std.fmt.allocPrint(gpa, "{s} '{s}' must use {s}", .{
+        kind, spelling, if (name_case == .snake_case) "snake_case" else "CapitalCase",
+    });
+    errdefer gpa.free(message);
+    try appendError(gpa, errors, filename, line, line, message);
+}
+
 fn nameIsAssertLike(name: []const u8) bool {
     assert(name.len > 0);
     if (std.mem.eql(u8, name, "assert")) return true;
@@ -172,7 +224,7 @@ fn countAssertionsInNode(tree: Ast, root: Ast.Node.Index) u32 {
     var count: u32 = 0;
     var index: u32 = 0;
     while (index < tree.nodes.len) : (index += 1) {
-        const node: Ast.Node.Index = @enumFromInt(index);
+        const node: Ast.Node.Index = @fromBackingInt(@intCast(index));
         const main_token = tree.nodeMainToken(node);
         if (main_token < first_token or main_token > last_token) continue;
 
@@ -267,7 +319,7 @@ fn nodeContainsNode(tree: Ast, outer: Ast.Node.Index, inner: Ast.Node.Index) boo
 fn nodeIsInsideNodeWithTag(tree: Ast, child: Ast.Node.Index, node_tag: Ast.Node.Tag) bool {
     var index: u32 = 0;
     while (index < tree.nodes.len) : (index += 1) {
-        const possible_parent: Ast.Node.Index = @enumFromInt(index);
+        const possible_parent: Ast.Node.Index = @fromBackingInt(@intCast(index));
         if (possible_parent == child) continue;
         if (tree.nodeTag(possible_parent) != node_tag) continue;
         if (nodeContainsNode(tree, possible_parent, child)) return true;
@@ -348,6 +400,71 @@ fn checkFunction(
     }
 }
 
+// The AST does not resolve aliases or know what an arbitrary call returns.
+// An explicit `: type` annotation makes such declarations checkable.
+fn initializer_name_case(tree: Ast, node: Ast.Node.Index) ?NameCase {
+    var members: [2]Ast.Node.Index = undefined;
+    if (tree.fullContainerDecl(&members, node) != null) return .capital_case;
+    return switch (tree.nodeTag(node)) {
+        .array_type,
+        .array_type_sentinel,
+        .optional_type,
+        .ptr_type,
+        .ptr_type_aligned,
+        .ptr_type_sentinel,
+        .ptr_type_bit_range,
+        .error_set_decl,
+        .error_union,
+        .fn_proto,
+        .fn_proto_one,
+        .fn_proto_multi,
+        .fn_proto_simple,
+        => .capital_case,
+        .grouped_expression => initializer_name_case(tree, tree.nodeData(node).node_and_token[0]),
+        .identifier => blk: {
+            const name = tree.tokenSlice(tree.nodeMainToken(node));
+            for ([_][]const u8{ "true", "false", "undefined", "null" }) |value| {
+                if (std.mem.eql(u8, name, value)) break :blk .snake_case;
+            }
+            break :blk if (std.zig.isPrimitive(name)) .capital_case else null;
+        },
+        .builtin_call, .builtin_call_comma, .builtin_call_two, .builtin_call_two_comma => blk: {
+            const name = tree.tokenSlice(tree.nodeMainToken(node));
+            for ([_][]const u8{ "@This", "@TypeOf", "@Struct", "@Union", "@Enum", "@Int", "@Tuple", "@Pointer", "@Fn", "@Type" }) |builtin_name| {
+                if (std.mem.eql(u8, name, builtin_name)) break :blk .capital_case;
+            }
+            break :blk null;
+        },
+        .number_literal,
+        .char_literal,
+        .string_literal,
+        .multiline_string_literal,
+        .enum_literal,
+        .error_value,
+        .bool_not,
+        .negation,
+        .negation_wrap,
+        .add,
+        .sub,
+        .mul,
+        .div,
+        .mod,
+        .equal_equal,
+        .bang_equal,
+        .less_than,
+        .less_or_equal,
+        .greater_than,
+        .greater_or_equal,
+        .bool_and,
+        .bool_or,
+        => .snake_case,
+        else => if (tree.fullStructInit(&members, node) != null or tree.fullArrayInit(&members, node) != null)
+            .snake_case
+        else
+            null,
+    };
+}
+
 fn checkVarDecl(
     gpa: Allocator,
     tree: Ast,
@@ -359,6 +476,17 @@ fn checkVarDecl(
     const name = tree.tokenSlice(name_token);
     const span = nodeLineSpan(tree, node);
     try checkName(gpa, errors, filename, name, span.start_line, span.end_line);
+
+    const declaration = tree.fullVarDecl(node).?;
+    const name_case: NameCase = if (declaration.ast.type_node.unwrap()) |type_node| blk: {
+        const type_name = tree.tokenSlice(tree.firstToken(type_node));
+        break :blk if (tree.firstToken(type_node) == tree.lastToken(type_node) and
+            std.mem.eql(u8, type_name, "type")) .capital_case else .snake_case;
+    } else if (declaration.ast.init_node.unwrap()) |initializer|
+        initializer_name_case(tree, initializer) orelse return
+    else
+        return;
+    try check_name_case(gpa, tree, errors, filename, name_token, "variable", name_case);
 }
 
 fn checkContainerField(
@@ -404,9 +532,16 @@ pub fn lintSource(
 
     var index: u32 = 0;
     while (index < tree.nodes.len) : (index += 1) {
-        const node: Ast.Node.Index = @enumFromInt(index);
+        const node: Ast.Node.Index = @fromBackingInt(@intCast(index));
         switch (tree.nodeTag(node)) {
             .fn_decl => try checkFunction(gpa, tree, errors, filename, node, &assertion_density),
+            .fn_proto, .fn_proto_one, .fn_proto_multi, .fn_proto_simple => {
+                var buffer: [1]Ast.Node.Index = undefined;
+                const prototype = tree.fullFnProto(&buffer, node).?;
+                if (prototype.name_token) |name_token| {
+                    try check_name_case(gpa, tree, errors, filename, name_token, "function", .snake_case);
+                }
+            },
             .@"comptime" => {
                 if (comptimeBlockCountsForAssertionDensity(tree, node)) {
                     assertion_density.assertion_count += countAssertionsInNode(tree, node);
@@ -592,7 +727,7 @@ test "lint skips assertion floor for Zig entry points" {
 test "lint skips assertion floor for fuzz callbacks" {
     const source =
         \\const std = @import("std");
-        \\fn checkFuzzCase(context: void, smith: *std.testing.Smith) !void {
+        \\fn check_fuzz_case(context: void, smith: *std.testing.Smith) !void {
         \\    _ = context;
         \\    _ = smith;
         \\}
@@ -636,7 +771,7 @@ test "lint skips line limit for type factories" {
     defer source_list.deinit(std.testing.allocator);
 
     try source_list.appendSlice(std.testing.allocator, "const std = @import(\"std\");\n");
-    try source_list.appendSlice(std.testing.allocator, "fn makePool(comptime Slot: type) type {\n");
+    try source_list.appendSlice(std.testing.allocator, "fn make_pool(comptime Slot: type) type {\n");
     try source_list.appendSlice(std.testing.allocator, "    return struct {\n");
     try source_list.appendSlice(std.testing.allocator, "        pub fn check() void {\n");
     try source_list.appendSlice(std.testing.allocator, "            std.debug.assert(true);\n");
@@ -660,6 +795,34 @@ test "lint skips line limit for type factories" {
         &errors,
     );
     try std.testing.expectEqual(@as(usize, 0), errors.items.len);
+}
+
+test "lint checks function and variable naming conventions" {
+    const source =
+        \\const bad_type = enum { ready };
+        \\const BAD_VALUE = 40 + 2;
+        \\const explicit_type: type = make_type();
+        \\const GoodType = struct {};
+        \\const GoodAlias: type = GoodType;
+        \\const good_value = GoodType{};
+        \\const external_alias = other.member;
+        \\extern fn ExternalFunction() void;
+        \\fn badFunction() void {
+        \\    const UpperLocal: bool = true;
+        \\    assert(UpperLocal);
+        \\    assert(true);
+        \\}
+    ;
+    var errors: std.ArrayList(LintError) = .empty;
+    defer freeErrors(std.testing.allocator, &errors);
+    try lintSource(std.testing.allocator, "synthetic.zig", source, &errors);
+    try expectMessageContains(errors.items, "function 'badFunction' must use snake_case");
+    try expectMessageContains(errors.items, "function 'ExternalFunction' must use snake_case");
+    try expectMessageContains(errors.items, "variable 'bad_type' must use CapitalCase");
+    try expectMessageContains(errors.items, "variable 'BAD_VALUE' must use snake_case");
+    try expectMessageContains(errors.items, "variable 'UpperLocal' must use snake_case");
+    try expectMessageContains(errors.items, "variable 'explicit_type' must use CapitalCase");
+    try std.testing.expectEqual(@as(usize, 6), errors.items.len);
 }
 
 test "lint project sources" {

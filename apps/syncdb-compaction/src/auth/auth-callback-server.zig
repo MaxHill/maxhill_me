@@ -37,6 +37,7 @@ pub fn listen(
 }
 
 fn accept(stream: net.Stream, io: Io, code: *[]u8, state: *const [64]u8) !bool {
+    assert(code.len > 0);
     defer stream.close(io);
 
     var recv_buffer: [10 * KiB]u8 = undefined;
@@ -92,6 +93,7 @@ fn accept(stream: net.Stream, io: Io, code: *[]u8, state: *const [64]u8) !bool {
 }
 
 pub fn parse_authorization_callback(target: []const u8) !struct { []const u8, []const u8 } {
+    assert(target.len > 0);
     const index = std.mem.findScalar(u8, target, '?') orelse
         return error.NoQueryParameter;
     var code: ?[]const u8 = null;

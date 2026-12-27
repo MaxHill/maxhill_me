@@ -14,6 +14,7 @@ pub const token_buffer_size = 2 * KiB;
 pub const url_buffer_size = 4 * KiB;
 pub const buffer_size = token_buffer_size + user_buffer_size * url_buffer_size;
 pub const scratch_buffer_min_size = 16 * KiB;
+pub const bearer_max_size = 2 * KiB;
 
 pub const OAuth2Config = struct {
     authorization_endpoint: []const u8,
@@ -80,9 +81,14 @@ pub const PKCE = struct {
     }
 };
 
-//  ------------------------------------------------------------------------
-//  Actions
-//  ------------------------------------------------------------------------
+pub fn write_bearer_value(
+    access_token: []const u8,
+    writer: *std.Io.Writer,
+) !void {
+    try writer.writeAll("Bearer ");
+    try writer.writeAll(access_token);
+}
+
 pub fn write_authorization_url(
     config: OAuth2Config,
     writer: *std.Io.Writer,
@@ -186,10 +192,11 @@ pub fn exchange_authorization_code(
     code: []const u8,
     pkce: ?*const PKCE,
     io: std.Io,
-    // TODO(max): We should not pass the allocator here, but rather the buffer.
-    token_allocator: std.mem.Allocator,
+    token_buffer: []u8,
     scratch_buffer: []u8,
 ) !OAuth2Token {
+    assert(token_buffer.len >= token_buffer_size);
+    var token_allocator = std.heap.FixedBufferAllocator.init(token_buffer);
     assert(scratch_buffer.len >= scratch_buffer_min_size);
     var scratch_allocator = std.heap.FixedBufferAllocator.init(scratch_buffer);
 
@@ -232,7 +239,7 @@ pub fn exchange_authorization_code(
 
     var token = try std.json.parseFromSliceLeaky(
         OAuth2Token,
-        token_allocator,
+        token_allocator.allocator(),
         received_body,
         .{
             .allocate = .alloc_always,
@@ -241,7 +248,7 @@ pub fn exchange_authorization_code(
     );
     token.issued_at = std.Io.Timestamp.now(io, .real).toSeconds();
 
-    assert(token.issued_at != 0);
+    token.assert_valid();
     return token;
 }
 
@@ -249,9 +256,11 @@ pub fn exchange_refresh_token(
     config: OAuth2Config,
     refresh_token: []const u8,
     io: std.Io,
-    token_allocator: std.mem.Allocator,
+    token_buffer: []u8,
     scratch_buffer: []u8,
 ) !OAuth2Token {
+    assert(token_buffer.len >= token_buffer_size);
+    var token_allocator = std.heap.FixedBufferAllocator.init(token_buffer);
     assert(scratch_buffer.len >= scratch_buffer_min_size);
     var scratch_allocator = std.heap.FixedBufferAllocator.init(scratch_buffer);
 
@@ -294,7 +303,7 @@ pub fn exchange_refresh_token(
 
     var token = try std.json.parseFromSliceLeaky(
         OAuth2Token,
-        token_allocator,
+        token_allocator.allocator(),
         received_body,
         .{
             .allocate = .alloc_always,
@@ -303,7 +312,8 @@ pub fn exchange_refresh_token(
     );
     token.issued_at = std.Io.Timestamp.now(io, .real).toSeconds();
 
-    assert(token.issued_at != 0);
+    token.assert_valid();
+    assert(!token.is_expired(io));
     return token;
 }
 
@@ -348,6 +358,7 @@ fn write_authorization_header(
     token: OAuth2Token,
     writer: *std.Io.Writer,
 ) !void {
+    token.assert_valid();
     try writer.writeAll(token.token_type);
     try writer.writeAll(" ");
     try writer.writeAll(token.access_token);
@@ -386,22 +397,25 @@ pub fn acquire_token(
     assert(scratch_buffer.len >= scratch_buffer_min_size);
     const token_buffer = buffer[0..token_buffer_size];
 
-    var token_allocator = std.heap.FixedBufferAllocator.init(token_buffer);
     const token: OAuth2Token =
-        try db.get_latest_auth_token(token_allocator.allocator()) orelse return null;
+        try db.get_latest_auth_token(token_buffer) orelse return null;
+    token.assert_valid();
 
     if (!token.is_expired(io)) {
         return token;
     } else if (token.refresh_token != null) {
-        const refreshed = try exchange_refresh_token(
+        const refreshed_token = try exchange_refresh_token(
             config,
             token.refresh_token.?,
             io,
-            token_allocator.allocator(),
+            buffer,
             scratch_buffer,
         );
-        try db.insert_auth_token(refreshed);
-        return refreshed;
+        assert(!refreshed_token.is_expired(io));
+        try db.insert_auth_token(refreshed_token);
+
+        refreshed_token.assert_valid();
+        return refreshed_token;
     } else {
         return null;
     }
@@ -434,13 +448,11 @@ pub fn fetch_user_information(
     defer client.deinit();
 
     // Auth Header
-    // TODO(max): use writer instead of allocating
-    const authorization = try std.fmt.allocPrint(
-        scratch_allocator.allocator(),
-        "Bearer {s}",
-        .{access_token},
-    );
-    defer scratch_allocator.allocator().free(authorization);
+    var authorization_buffer: [bearer_max_size]u8 = undefined;
+    var authorization_writer: std.Io.Writer = .fixed(&authorization_buffer);
+    try write_bearer_value(access_token, &authorization_writer);
+    const authorization: []const u8 = authorization_writer.buffered();
+    assert(authorization_writer.end > 0);
 
     // Make POST request to token endpoint
     const me_endpoint = try std.Uri.parse("http://localhost:3002/me");
