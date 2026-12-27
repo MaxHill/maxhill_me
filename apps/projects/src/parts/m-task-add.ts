@@ -179,27 +179,28 @@ export class MTaskAdd extends MElement {
           }
         }}>
         <fieldset ?inert=${this.busy} class="capture-fields stack" data-gap="3">
-          ${picker({ label: "Type", value: this.kind,
-            choices: [{ value: "task", label: "Task" }, { value: "fragment", label: "Fragment" }],
-            onPick: (value) => { if (value === "task" || value === "fragment") {
-              this.selectKind(value);
-            } } })}
+          <div class="capture-pickers stack" data-gap="3">
+            ${picker({ label: "Type", value: this.kind,
+              choices: [{ value: "task", label: "Task" }, { value: "fragment", label: "Fragment" }],
+              onPick: (value) => { if (value === "task" || value === "fragment") {
+                this.selectKind(value);
+              } } })}
+            ${picker({ label: "Project", value: draft.projectId,
+              choices: [{ value: "", label: "No project" },
+                ...(draft.projectId && !this.projects.some(({ _key }) => _key === draft.projectId)
+                  ? [{ value: draft.projectId, label: "Unavailable project" }] : []),
+                ...this.projects.map((project) => ({ value: project._key, label: project.title }))],
+              onPick: (value) => { draft.projectId = value; } })}
+          </div>
           ${this.kind === "task" ? html`
             <label class="field">New task title<input name="title" autofocus required
               autocomplete="off" .value=${live(draft.text)} @input=${updateText}></label>
-            <details class="disclosure"><summary>Add description</summary>
-              <label class="field">Description (optional)<textarea rows="3" name="description"
-                .value=${live(draft.description)} @input=${(event: Event) => {
-                  draft.description = (event.target as HTMLTextAreaElement).value;
-                }}></textarea></label></details>` : html`
+            <label class="field">Description (optional)<textarea rows="2" name="description"
+              .value=${live(draft.description)} @input=${(event: Event) => {
+                draft.description = (event.target as HTMLTextAreaElement).value;
+              }}></textarea></label>` : html`
             <label class="field">Fragment text<textarea name="text" autofocus required rows="4"
               .value=${live(draft.text)} @input=${updateText}></textarea></label>`}
-          ${picker({ label: "Project", value: draft.projectId,
-            choices: [{ value: "", label: "No project" },
-              ...(draft.projectId && !this.projects.some(({ _key }) => _key === draft.projectId)
-                ? [{ value: draft.projectId, label: "Unavailable project" }] : []),
-              ...this.projects.map((project) => ({ value: project._key, label: project.title }))],
-            onPick: (value) => { draft.projectId = value; } })}
         </fieldset>
         <p class="save-status" role="status" data-error="true">${this.message}</p>
         <div class="form-actions"><button class="button" type="submit"

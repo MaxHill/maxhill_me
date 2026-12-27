@@ -607,8 +607,8 @@ it("preserves separate quick-add drafts and allows a standalone destination", as
     expect(await selectedProject()).toBe("Next release");
     await pick(project, "No project");
     await title.fill("Global from project");
-    await capture.getByText("Add description", { exact: true }).click();
     const description = capture.getByLabel("Description (optional)");
+    expect(await description.getAttribute("rows")).toBe("2");
     await description.fill("First line\nSecond line");
     await pick(combo(capture, "Type"), "Fragment");
     await capture.getByLabel("Fragment text").fill("Fragment draft");
@@ -619,7 +619,6 @@ it("preserves separate quick-add drafts and allows a standalone destination", as
     await workspace(page, "Projects").click();
     await add(page).click();
     expect(await title.inputValue()).toBe("Global from project");
-    if (!await description.isVisible()) { await capture.getByText("Add description").click(); }
     expect(await description.inputValue()).toBe("First line\nSecond line");
     expect(await selectedProject()).toBe("No project");
     await description.press("Control+Enter");
@@ -633,38 +632,104 @@ it("preserves separate quick-add drafts and allows a standalone destination", as
   } finally { await context.close(); }
 }, 30_000);
 
-it("keeps mobile content reachable above resized and overlay keyboard viewports", async () => {
-  const context = await browser.newContext({ viewport: { width: 390, height: 844 },
+it("fits Quick add above the keyboard and stacks the pickers when needed", async () => {
+  const context = await browser.newContext({ viewport: { width: 430, height: 932 },
     isMobile: true, hasTouch: true });
   const page = await context.newPage();
   page.setDefaultTimeout(5_000);
   try {
     await page.goto(url);
     expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches)).toBe(true);
-    const title = page.getByLabel("New task title");
     const cdp = await context.newCDPSession(page);
-    await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets: { bottom: 34 } });
+    await cdp.send("Emulation.setSafeAreaInsetsOverride", {
+      insets: { top: 59, left: 12, right: 8, bottom: 34 },
+    });
     const nav = page.getByRole("navigation", { name: "Workspace" });
     expect(await nav.evaluate((bar) => getComputedStyle(bar).paddingBottom)).toBe("34px");
     await add(page).tap();
     const capture = page.getByRole("dialog", { name: "Quick add" });
-    await title.fill("Keep this reachable");
-    await capture.getByText("Add description").tap();
-    await page.setViewportSize({ width: 390, height: 180 });
-    await expect.poll(() => capture.evaluate((node) => node.scrollHeight > node.clientHeight))
-      .toBe(true);
-    await page.setViewportSize({ width: 390, height: 844 });
-    await page.evaluate(() => {
-      Object.defineProperty(visualViewport!, "height", { configurable: true, value: 430 });
-      Object.defineProperty(visualViewport!, "offsetTop", { configurable: true, value: 30 });
+    const type = combo(capture, "Type");
+    const project = combo(capture, "Project");
+    const onSameRow = async () => {
+      const first = (await type.locator("input").boundingBox())!;
+      const second = (await project.locator("input").boundingBox())!;
+      return Math.abs(first.y - second.y) < 1 && first.x + first.width <= second.x &&
+        Math.min(first.height, second.height) >= 44;
+    };
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+      Object.defineProperty(visualViewport!, "height", { configurable: true, value: 458 });
+      Object.defineProperty(visualViewport!, "offsetTop", { configurable: true, value: 32 });
       visualViewport!.dispatchEvent(new Event("resize"));
     });
-    expect(await capture.evaluate((dialog) => {
+    const fits = () => capture.evaluate((dialog) => {
       const { top, bottom } = dialog.getBoundingClientRect();
-      return top >= 30 && bottom <= 460;
-    })).toBe(true);
-    await capture.getByRole("button", { name: "Add task" }).tap();
-    await page.getByRole("link", { name: "Keep this reachable" }).waitFor();
+      const button = dialog.querySelector("button[type=submit]")!.getBoundingClientRect();
+      return dialog.scrollHeight <= dialog.clientHeight + 1 && dialog.scrollTop === 0 &&
+        button.top >= top && button.bottom <= bottom &&
+        bottom <= visualViewport!.offsetTop + visualViewport!.height &&
+        document.elementFromPoint(button.x + button.width / 2, button.y + button.height / 2)
+          === dialog.querySelector("button[type=submit]");
+    });
+    await expect.poll(fits).toBe(true);
+    await expect.poll(onSameRow).toBe(true);
+    const overlay = (await capture.boundingBox())!;
+    expect(overlay.y).toBeGreaterThanOrEqual(59);
+    expect(overlay.y).toBeLessThanOrEqual(69);
+    expect(overlay.x).toBeGreaterThan(12);
+    expect(overlay.x + overlay.width).toBeLessThan(422);
+    await page.evaluate(() => {
+      Reflect.deleteProperty(visualViewport!, "height");
+      Reflect.deleteProperty(visualViewport!, "offsetTop");
+      visualViewport!.dispatchEvent(new Event("scroll"));
+    });
+    await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets: {} });
+    await page.setViewportSize({ width: 320, height: 430 });
+    const stacked = async () => (await project.boundingBox())!.y > (await type.boundingBox())!.y;
+    await expect.poll(stacked).toBe(true);
+    await page.setViewportSize({ width: 390, height: 430 });
+    await expect.poll(onSameRow).toBe(true);
+    const largeText = await page.addStyleTag({ content: "html { font-size: 150%; }" });
+    await expect.poll(stacked).toBe(true);
+    await largeText.evaluate((style) => style.parentNode?.removeChild(style));
+    await expect.poll(fits).toBe(true);
+    await page.setViewportSize({ width: 390, height: 250 });
+    await expect.poll(() => capture.evaluate((node) => node.scrollHeight > node.clientHeight))
+      .toBe(true);
+    await capture.getByLabel("New task title").fill("Still reachable when stacked or scrolling");
+    await capture.getByRole("button", { name: "Add task", exact: true }).tap();
+    await page.getByRole("link", { name: "Still reachable when stacked or scrolling" }).waitFor();
+  } finally { await context.close(); }
+}, 30_000);
+
+it("creates a task and a fragment through the pickers in a keyboard-sized viewport", async () => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 430 },
+    isMobile: true, hasTouch: true });
+  const page = await context.newPage();
+  page.setDefaultTimeout(5_000);
+  try {
+    await seedOrder(page);
+    await add(page).tap();
+    const capture = page.getByRole("dialog", { name: "Quick add" });
+    const type = combo(capture, "Type");
+    const project = combo(capture, "Project");
+    await project.locator("input").tap();
+    await project.getByRole("option", { name: "Studio", exact: true }).tap();
+    await capture.getByLabel("New task title").fill("Keep this reachable");
+    await capture.getByRole("button", { name: "Add task", exact: true }).tap();
+    const task = page.getByRole("link", { name: "Keep this reachable", exact: true });
+    await page.locator(".task-row").filter({ has: task }).getByText("Studio", { exact: true })
+      .waitFor();
+
+    await add(page).tap();
+    await type.locator("input").tap();
+    await type.getByRole("option", { name: "Fragment", exact: true }).tap();
+    await project.locator("input").tap();
+    await project.getByRole("option", { name: "Field study", exact: true }).tap();
+    await capture.getByLabel("Fragment text").fill("Short viewport fragment");
+    await capture.getByRole("button", { name: "Add fragment", exact: true }).tap();
+    await page.waitForURL("**/projects/field/fragments");
+    await fragment(page, "Short viewport fragment").waitFor();
   } finally { await context.close(); }
 }, 30_000);
 
@@ -676,7 +741,6 @@ it("creates, edits and reopens tasks with both statuses using durable local data
   try {
     await page.goto(url);
     await add(page).click();
-    await page.getByText("Add description", { exact: true }).click();
     const title = page.getByLabel("New task title");
     await title.fill("   ");
     await page.getByRole("button", { name: "Add task", exact: true }).click();
