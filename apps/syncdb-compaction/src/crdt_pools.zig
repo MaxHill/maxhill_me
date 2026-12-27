@@ -42,15 +42,17 @@ pub const CRDTOperationPoolSlot = struct {
         self.pool_state = .acquired;
     }
 
+    pub const SetRowField = struct {
+        field_key: []const u8,
+        json_value: crdt.JsonValueBytes,
+    };
+
     pub fn init_set_row_operation(
         self: *@This(),
         table: []const u8,
         row_key: []const u8,
         dot: crdt.Dot,
-        fields: []const struct {
-            field_key: []const u8,
-            json_value: crdt.JsonValueBytes,
-        },
+        fields: []const SetRowField,
     ) !void {
         assert(self.active_operation == null);
         assert(fields.len <= constants.crdt_fields_count_max);

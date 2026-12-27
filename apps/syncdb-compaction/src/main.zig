@@ -7,6 +7,7 @@ const zqlite = @import("zqlite");
 const syncdb_compaction = @import("syncdb_compaction");
 const cli_auth = @import("./cli/auth.zig");
 const cli_databases = @import("./cli/databases.zig");
+const cli_rows = @import("./cli/rows.zig");
 
 const KiB = stdx.KiB;
 
@@ -171,6 +172,12 @@ const CLIArgs = union(enum) {
     databases: struct {
         server_url: []const u8 = syncdb_compaction.databases.default_server_url,
     },
+    rows: struct {
+        tenant_id: []const u8,
+        db_name: []const u8,
+        table: []const u8,
+        server_url: []const u8 = syncdb_compaction.sync.default_server_url,
+    },
     version: void,
 
     pub const help =
@@ -179,9 +186,16 @@ const CLIArgs = union(enum) {
         \\Commands:
         \\  auth       Sign in or check your saved credentials.
         \\  databases  List the logged-in user's databases from syncdb-server.
+        \\  rows       Sync a database into memory and print a table's rows.
         \\  help       Show this help.
         \\
         \\Options for 'databases':
+        \\  --server-url=<url>  Base URL for syncdb-server (default: http://localhost:3001).
+        \\
+        \\Options for 'rows':
+        \\  --tenant-id=<id>    Tenant id of the database.
+        \\  --db-name=<name>    Database name.
+        \\  --table=<name>      Table name to display.
         \\  --server-url=<url>  Base URL for syncdb-server (default: http://localhost:3001).
         \\
         \\Run 'syncdb-compaction auth --help' for authentication commands.
@@ -255,6 +269,20 @@ pub fn main(init: std.process.Init) !void {
                 databases_args.server_url,
                 output_buffer,
                 database_scratch_buffer,
+            );
+        },
+        .rows => |rows_args| {
+            try cli_rows.rows_main(
+                io,
+                db,
+                config,
+                secure_rand,
+                rows_args.server_url,
+                rows_args.tenant_id,
+                rows_args.db_name,
+                rows_args.table,
+                arena,
+                &scratch_buffer,
             );
         },
         .auth => |auth_args| switch (auth_args) {

@@ -9,6 +9,7 @@ pub const lint = @import("lint.zig");
 pub const auth = @import("auth/auth.zig");
 pub const auth_callback_server = @import("auth/auth-callback-server.zig");
 pub const databases = @import("databases.zig");
+pub const sync = @import("sync.zig");
 
 test {
     // Pull module tests into the package test binary.
@@ -18,4 +19,5 @@ test {
     _ = auth;
     _ = auth_callback_server;
     _ = databases;
+    _ = sync;
 }
