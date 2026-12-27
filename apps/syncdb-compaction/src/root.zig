@@ -10,6 +10,8 @@ pub const auth = @import("auth/auth.zig");
 pub const auth_callback_server = @import("auth/auth-callback-server.zig");
 pub const databases = @import("databases.zig");
 pub const sync = @import("sync.zig");
+pub const sync_protocol = @import("sync_protocol.zig");
+pub const TableState = @import("table_state.zig").TableState;
 
 test {
     // Pull module tests into the package test binary.
@@ -20,5 +22,6 @@ test {
     _ = auth_callback_server;
     _ = databases;
     _ = sync;
-    _ = sync.protocol;
+    _ = sync_protocol;
+    _ = @import("table_state.zig");
 }

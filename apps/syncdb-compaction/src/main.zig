@@ -260,15 +260,17 @@ pub fn main(init: std.process.Init) !void {
         .rows => |rows_args| {
             try cli_rows.rows_main(
                 io,
+                std.heap.page_allocator,
                 db,
                 config,
                 secure_rand,
-                rows_args.server_url,
-                rows_args.tenant_id,
-                rows_args.db_name,
-                rows_args.table,
-                std.heap.page_allocator,
                 &scratch_buffer,
+                .{
+                    .server_url = rows_args.server_url,
+                    .tenant_id = rows_args.tenant_id,
+                    .db_name = rows_args.db_name,
+                    .table_name = rows_args.table,
+                },
             );
         },
         .auth => |auth_args| switch (auth_args) {

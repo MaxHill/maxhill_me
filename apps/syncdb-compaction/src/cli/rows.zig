@@ -6,20 +6,17 @@ const sync = syncdb_compaction.sync;
 
 pub fn rows_main(
     io: std.Io,
+    gpa: std.mem.Allocator,
     db: anytype,
     config: auth.OAuth2Config,
     secure_rand: std.Random,
-    server_url: []const u8,
-    tenant_id: []const u8,
-    db_name: []const u8,
-    table_name: []const u8,
-    allocator: std.mem.Allocator,
     scratch_buffer: []u8,
+    options: sync.Options,
 ) !void {
-    assert(server_url.len > 0);
-    assert(tenant_id.len > 0);
-    assert(db_name.len > 0);
-    assert(table_name.len > 0);
+    assert(options.server_url.len > 0);
+    assert(options.tenant_id.len > 0);
+    assert(options.db_name.len > 0);
+    assert(options.table_name.len > 0);
     assert(scratch_buffer.len >= auth.scratch_buffer_min_size);
 
     var token_buffer: [auth.token_buffer_size]u8 = undefined;
@@ -39,13 +36,10 @@ pub fn rows_main(
 
     var table_state = sync.sync_table(
         io,
+        gpa,
         secure_rand,
-        server_url,
         token.access_token,
-        tenant_id,
-        db_name,
-        table_name,
-        allocator,
+        options,
     ) catch |failure| {
         std.debug.print("Error syncing database: {any}\n", .{failure});
         return failure;
@@ -55,6 +49,6 @@ pub fn rows_main(
     var stdout_buffer: [1024]u8 = undefined;
     var stdout_file_writer: std.Io.File.Writer = .init(.stdout(), io, &stdout_buffer);
     const stdout_writer = &stdout_file_writer.interface;
-    try sync.write_table_rows(table_state.rows.items, stdout_writer);
+    try table_state.write_rows(stdout_writer);
     try stdout_writer.flush();
 }
