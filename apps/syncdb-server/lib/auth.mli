@@ -32,6 +32,17 @@ val validate_bearer : t -> string option -> (user, error) result
 
 type membership = Allowed | Denied | Unavailable
 
+type tenant_lookup = Tenant_ids of string list | Unauthorized | Unavailable
+
+(** Ask auth's [/me/roles], with the caller's own Authorization header, for
+    the tenant ids the caller belongs to. *)
+val list_tenant_ids
+  :  Eio_unix.Stdenv.base
+  -> sw:Eio.Switch.t
+  -> issuer_url:string
+  -> authorization:string
+  -> tenant_lookup
+
 val check_tenant_member
   : Eio_unix.Stdenv.base
   -> sw:Eio.Switch.t

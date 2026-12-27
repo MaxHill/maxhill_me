@@ -6,6 +6,7 @@ const http = std.http;
 const zqlite = @import("zqlite");
 const syncdb_compaction = @import("syncdb_compaction");
 const cli_auth = @import("./cli/auth.zig");
+const cli_databases = @import("./cli/databases.zig");
 
 const KiB = stdx.KiB;
 
@@ -167,16 +168,24 @@ const CLIArgs = union(enum) {
             \\
         ;
     },
+    databases: struct {
+        server_url: []const u8 = syncdb_compaction.databases.default_server_url,
+    },
     version: void,
 
     pub const help =
         \\Usage: syncdb-compaction <command>
         \\
         \\Commands:
-        \\  auth    Sign in or check your saved credentials.
-        \\  help    Show this help.
+        \\  auth       Sign in or check your saved credentials.
+        \\  databases  List the logged-in user's databases from syncdb-server.
+        \\  help       Show this help.
         \\
-        \\Run 'syncdb-compaction auth help' for authentication commands.
+        \\Options for 'databases':
+        \\  --server-url=<url>  Base URL for syncdb-server (default: http://localhost:3001).
+        \\
+        \\Run 'syncdb-compaction auth --help' for authentication commands.
+        \\
     ;
 };
 
@@ -230,6 +239,24 @@ pub fn main(init: std.process.Init) !void {
 
     switch (cli_args) {
         .version => std.debug.print("0.0.0", .{}),
+        .databases => |databases_args| {
+            const output_buffer = try arena.alloc(
+                u8,
+                syncdb_compaction.databases.output_buffer_size,
+            );
+            const database_scratch_buffer = try arena.alloc(
+                u8,
+                syncdb_compaction.databases.scratch_buffer_min_size,
+            );
+            try cli_databases.list_main(
+                io,
+                db,
+                config,
+                databases_args.server_url,
+                output_buffer,
+                database_scratch_buffer,
+            );
+        },
         .auth => |auth_args| switch (auth_args) {
             .status => try cli_auth.status_main(
                 io,

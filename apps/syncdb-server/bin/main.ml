@@ -63,6 +63,10 @@ let () =
         Eio.Switch.run (fun sw ->
           Sync.Auth.check_tenant_member env ~sw ~issuer_url:config.auth.issuer
             ~tenant_id ~authorization));
+      tenant_ids = (fun ~authorization ->
+        Eio.Switch.run (fun sw ->
+          Sync.Auth.list_tenant_ids env ~sw ~issuer_url:config.auth.issuer
+            ~authorization));
       is_admin =
         (match config.admin_tenant_id with
         | None -> fun _ -> false

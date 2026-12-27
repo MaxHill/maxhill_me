@@ -169,13 +169,16 @@ let validate_bearer t authorization_header =
 
 type membership = Allowed | Denied | Unavailable
 
-let lookup_tenant_member env ~sw ~issuer_url ~tenant_id ~authorization =
+type tenant_lookup = Tenant_ids of string list | Unauthorized | Unavailable
+
+let lookup_tenant_ids env ~sw ~issuer_url ~authorization =
   let uri = Uri.of_string (String.trim issuer_url ^ "/me/roles") in
   match Piaf.Client.Oneshot.get ~sw ~headers:[ ("authorization", authorization) ] env uri with
   | Error err ->
       Log.err (fun m -> m "membership lookup failed: %s" (Piaf.Error.to_string err));
       Unavailable
-  | Ok response when List.mem (Piaf.Status.to_code (Piaf.Response.status response)) [401; 403] -> Denied
+  | Ok response when List.mem (Piaf.Status.to_code (Piaf.Response.status response)) [401; 403] ->
+      Unauthorized
   | Ok response when Piaf.Status.to_code (Piaf.Response.status response) <> 200 -> Unavailable
   | Ok response -> (
       match Piaf.Body.to_string (Piaf.Response.body response) with
@@ -183,12 +186,29 @@ let lookup_tenant_member env ~sw ~issuer_url ~tenant_id ~authorization =
       | Ok body -> (
           match Yojson.Safe.from_string body with
           | `List memberships ->
-              if List.exists
-                (fun membership ->
-                  Yojson.Safe.Util.member "tenant_id" membership = `String tenant_id)
-                memberships then Allowed else Denied
+              let tenant_ids =
+                List.filter_map
+                  (fun membership ->
+                    match Yojson.Safe.Util.member "tenant_id" membership with
+                    | `String tenant_id when tenant_id <> "" -> Some tenant_id
+                    | _ -> None)
+                  memberships
+              in
+              Tenant_ids tenant_ids
           | _ -> Unavailable
           | exception Yojson.Json_error _ -> Unavailable))
+
+let list_tenant_ids env ~sw ~issuer_url ~authorization =
+  match Eio.Time.with_timeout (Eio.Stdenv.clock env) 5.0 (fun () ->
+      Ok (lookup_tenant_ids env ~sw ~issuer_url ~authorization)) with
+  | Ok result -> result
+  | Error `Timeout -> Unavailable
+
+let lookup_tenant_member env ~sw ~issuer_url ~tenant_id ~authorization =
+  match lookup_tenant_ids env ~sw ~issuer_url ~authorization with
+  | Tenant_ids tenant_ids -> if List.mem tenant_id tenant_ids then Allowed else Denied
+  | Unauthorized -> Denied
+  | Unavailable -> Unavailable
 
 let check_tenant_member env ~sw ~issuer_url ~tenant_id ~authorization =
   match Eio.Time.with_timeout (Eio.Stdenv.clock env) 5.0 (fun () ->

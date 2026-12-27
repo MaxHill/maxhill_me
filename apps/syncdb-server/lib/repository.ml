@@ -139,6 +139,13 @@ let list_databases_query =
     "SELECT tenant_id, db_name, COUNT(*) FROM client_sync_state \
      GROUP BY tenant_id, db_name ORDER BY tenant_id, db_name"
 
+let list_databases_for_tenant_query =
+  let open Caqti_request.Infix in
+  (Caqti_type.string ->* Caqti_type.(t3 string string int))
+    "SELECT tenant_id, db_name, COUNT(*) FROM client_sync_state \
+     WHERE tenant_id = ? \
+     GROUP BY tenant_id, db_name ORDER BY db_name"
+
 let count_operations_query =
   let open Caqti_request.Infix in
   (Caqti_type.(t2 string string) ->! Caqti_type.int)
@@ -395,3 +402,21 @@ let list_databases (module Db : Caqti_eio.CONNECTION) =
   | Ok rows ->
       Ok (List.map (fun (tenant_id, db_name, clients) -> { tenant_id; db_name; clients }) rows)
   | Error err -> Error (Database (Caqti_error.show err))
+
+let list_databases_for_tenants (module Db : Caqti_eio.CONNECTION) ~tenant_ids =
+  let unique_tenant_ids = List.sort_uniq String.compare tenant_ids in
+  let rec loop acc = function
+    | [] -> Ok (List.rev acc)
+    | tenant_id :: rest -> (
+        match Db.collect_list list_databases_for_tenant_query tenant_id with
+        | Ok rows ->
+            let entries =
+              List.map
+                (fun (row_tenant_id, db_name, clients) ->
+                  { tenant_id = row_tenant_id; db_name; clients })
+                rows
+            in
+            loop (List.rev_append entries acc) rest
+        | Error err -> Error (Database (Caqti_error.show err)))
+  in
+  loop [] unique_tenant_ids
