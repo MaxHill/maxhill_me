@@ -293,7 +293,8 @@ it("keeps global and project fragments searchable, editable and restorable", asy
     await expect.poll(() => row.locator("[data-edit-status]").textContent()).toContain("Saved");
     await row.getByRole("button", { name: "Done editing" }).click();
     await row.getByRole("button", { name: "Archive", exact: true }).click();
-    await row.getByRole("link", { name: "Close details" }).click();
+    await row.getByRole("navigation", { name: "Detail navigation" })
+      .getByRole("link", { name: "Close details" }).click();
     expect(await query.inputValue()).toBe("keyboard");
     await page.getByText("No matches. Try another word.").waitFor();
     await page.getByLabel("Include completed and archived").check();
@@ -387,7 +388,8 @@ it("distinguishes empty and search results and supports keyboard and touch picke
     await project.getByRole("option", { name: "No project" }).waitFor();
     expect(await project.getAttribute("aria-activedescendant")).toBeTruthy();
     await page.keyboard.press("Escape");
-    await detailView(page).getByRole("link", { name: "Search" }).tap();
+    await detailView(page).getByRole("navigation", { name: "Detail navigation" })
+      .getByRole("link", { name: "Search" }).tap();
     expect(await query.inputValue()).toBe("visible");
   } finally { await context.close(); }
 }, 30_000);
@@ -451,16 +453,53 @@ it("keeps a single selection when switching between phone and desktop", async ()
     const item = page.getByRole("link", { name: "Selected task", exact: true });
     await item.tap();
     await detailView(page).getByRole("heading", { name: "Selected task" }).waitFor();
+    const submenu = detailView(page).getByRole("navigation", { name: "Detail navigation" });
+    const mobileBack = submenu.getByRole("link", { name: "All tasks" });
+    expect(await mobileBack.getAttribute("href")).toBe("/");
     expect(await item.isVisible()).toBe(false);
     const selectedUrl = page.url();
     await page.setViewportSize({ width: 1280, height: 800 });
     expect(await item.getAttribute("aria-current")).toBe("true");
     expect(page.url()).toBe(selectedUrl);
-    await detailView(page).getByRole("link", { name: "Close details" }).click();
+    await submenu.getByRole("link", { name: "Close details" }).press("Enter");
     await item.waitFor();
     expect(await detailView(page).count()).toBe(0);
   } finally { await context.close(); }
 });
+
+it("returns from a project, its task and fragment pages, and a standalone fragment", async () => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 },
+    hasTouch: true, isMobile: true });
+  const page = await context.newPage();
+  page.setDefaultTimeout(5_000);
+  try {
+    await seedOrder(page);
+    await workspace(page, "Projects").tap();
+    const project = page.getByRole("link", { name: /Field study/ });
+    const pageNav = page.getByRole("navigation", { name: "Page navigation", exact: true });
+    const detailNav = page.getByRole("navigation", { name: "Detail navigation", exact: true });
+    expect(await pageNav.count()).toBe(0);
+    await project.tap();
+    await pageNav.getByRole("link", { name: "Projects" }).tap();
+    await page.waitForURL("**/projects");
+
+    await project.tap();
+    await page.getByRole("link", { name: "Invite participants", exact: true }).tap();
+    await detailNav.getByRole("link", { name: "Field study" }).tap();
+    await page.waitForURL("**/projects/field");
+    await page.getByRole("navigation", { name: "Project views" })
+      .getByRole("link", { name: "Fragments" }).tap();
+    await fragment(page, "Follow-up questions").tap();
+    await detailNav.getByRole("link", { name: "Field study" }).tap();
+    await page.waitForURL("**/projects/field/fragments");
+
+    await workspace(page, "Fragments").tap();
+    await fragment(page, "Pick up a notebook").tap();
+    await detailNav.getByRole("link", { name: "Fragments" }).tap();
+    await page.waitForURL(new URL("/fragments", url).href);
+    await fragment(page, "Pick up a notebook").waitFor();
+  } finally { await context.close(); }
+}, 30_000);
 
 it("makes project creation progressive and keeps navigation and editing clear", async () => {
   const context = await browser.newContext({ viewport: { width: 320, height: 640 } });
@@ -486,7 +525,7 @@ it("makes project creation progressive and keeps navigation and editing clear", 
     expect(await page.title()).toBe("Launch revised · Projects");
     await title.fill("");
     await page.getByLabel("Project description (optional)").focus();
-    await expect.poll(() => page.locator("m-projects-page > .page > .save-status").textContent())
+    await expect.poll(() => page.locator("m-projects-page").getByRole("status").textContent())
       .toContain("previous title is retained");
     await page.reload();
     expect(await title.inputValue()).toBe("Launch revised");

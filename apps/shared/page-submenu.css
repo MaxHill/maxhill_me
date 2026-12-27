@@ -1,0 +1,29 @@
+.base-layout {
+  --content-max: 64rem;
+  min-inline-size: 0;
+}
+
+/* Span the pane with the hairline and align links with its content column. */
+.base-layout-submenu {
+  display: flex;
+  align-items: center;
+  gap: var(--size-2);
+  min-height: var(--size-7);
+  padding-inline: max(var(--body-margin), calc((100% - var(--content-max)) / 2 + var(--body-margin)));
+  padding-block: var(--size-1);
+  border-bottom: var(--border);
+}
+
+.base-layout-submenu a {
+  color: var(--color-text-softer);
+  font: var(--p2);
+  font-family: var(--ff-display);
+  letter-spacing: 0.05em;
+  text-decoration: none;
+  text-transform: uppercase;
+}
+
+.base-layout-submenu a:hover,
+.base-layout-submenu a:focus-visible {
+  color: var(--color-text);
+}

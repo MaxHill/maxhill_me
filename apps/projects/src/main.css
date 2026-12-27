@@ -1,7 +1,9 @@
 @import "@maxhill/css";
 @import "../../shared/drag-handle.css";
+@import "../../shared/page-submenu.css";
 
-:root { --projects-width: calc(var(--size-content-3) + var(--size-12)); }
+:root { --projects-width: calc(var(--size-content-3) + var(--size-12));
+  --page-gutter: var(--size-6); }
 html { scroll-padding-top: var(--menu-height); }
 body { padding-top: var(--menu-height); }
 .main-menu { position: fixed; inset: 0 0 auto; z-index: 10; display: flex;
@@ -36,22 +38,20 @@ select:focus-visible, summary:focus-visible { outline: var(--outline); outline-o
   min-height: calc(100dvh - var(--menu-height)); max-height: calc(100dvh - var(--menu-height));
   overflow: auto; border-left: var(--border); background: var(--color-surface); }
 .page { max-width: var(--projects-width); margin-inline: auto;
-  padding: var(--size-8) var(--size-6); display: flex;
+  padding: var(--size-8) var(--page-gutter); display: flex;
   flex-direction: column; gap: var(--size-4); }
+.base-layout-submenu + .page { max-width: var(--content-max);
+  padding-block-start: var(--size-3); padding-inline: var(--body-margin); }
+.base-layout-submenu a { overflow-wrap: anywhere; }
 .page-header { display: flex; align-items: center; justify-content: space-between;
   gap: var(--size-3);
   & > div { min-width: 0; }
   h1 { margin: 0; font: var(--h1);
     overflow-wrap: anywhere; }
 }
-.page-back { font: var(--p2); color: var(--color-text-softer); text-decoration: none;
-  align-self: start; display: flex; align-items: center; min-height: var(--size-7); }
-.page-back:hover { color: var(--color-text-link); }
 .page-context { margin: 0 0 var(--size-2); font: var(--p2); color: var(--color-text-softer);
   overflow-wrap: anywhere; }
-.close-label, .workspace-detail .back-label { display: inline; }
 .workspace-detail .back-label { display: none; }
-.workspace-detail .page-back { align-self: end; }
 .workspace-detail h1 { font: var(--h2); font-family: var(--ff-display); }
 .project-tabs { display: flex; gap: var(--size-4); border-bottom: var(--border); }
 .project-tabs a { display: flex; align-items: center; min-height: var(--size-8); color: var(--color-text-mid);
@@ -195,6 +195,7 @@ m-workspace-nav { position: fixed; inset: var(--menu-height) auto 0 0;
   background: var(--color-primary-fill-soft);
   color: var(--color-text); font-weight: 600; }
 @media (width < 56rem) {
+  :root { --page-gutter: var(--size-3); }
   html { scroll-padding-bottom: calc(var(--size-9) + env(safe-area-inset-bottom)); }
   #app { padding-left: 0; }
   #app:has(m-workspace-nav) { padding-bottom: calc(var(--size-9) + env(safe-area-inset-bottom)); }
@@ -204,7 +205,6 @@ m-workspace-nav { position: fixed; inset: var(--menu-height) auto 0 0;
   .workspace-content[data-inspecting] .workspace-list { display: none; }
   .workspace-detail { position: static; min-height: 0; max-height: none; overflow: visible;
     border: none; background: var(--color-background); }
-  .workspace-detail .page-back { align-self: start; }
   .workspace-detail .back-label { display: inline; }
   .workspace-detail .close-label { display: none; }
   m-workspace-nav { inset: auto 0 0; width: auto; border: none; border-top: var(--border);
@@ -243,7 +243,7 @@ m-workspace-nav { position: fixed; inset: var(--menu-height) auto 0 0;
   .quick-add .field { gap: var(--size-1); }
   .quick-add .field :is(input, textarea) { padding-block: var(--size-1); }
   .capture-notice { bottom: calc(var(--size-9) + env(safe-area-inset-bottom)); }
-  .page { padding: var(--size-4) var(--size-3) var(--size-8); }
+  .page { padding-block: var(--size-4) var(--size-8); }
   .page-header { align-items: start; }
   .page-header h1 { font: var(--h1); }
   .page-header > button { font: var(--p2); }
