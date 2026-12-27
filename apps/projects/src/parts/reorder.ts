@@ -1,5 +1,4 @@
 import { html } from "lit-html";
-import { startDrag } from "../../../shared/drag-handle";
 import type { DB, Fragment, Project, Task } from "../db";
 import { moveRow } from "../order";
 
@@ -40,16 +39,7 @@ export function reorder<T extends Row>(options: {
   return html`<button id=${id} type="button" class="icon-button drag-handle"
     aria-label=${`Move ${label}`} aria-keyshortcuts="ArrowUp ArrowDown"
     title="Drag, or use the arrow keys, to reorder" popovertarget=${menu}
-    @pointerdown=${(event: PointerEvent) => startDrag(event, move)}
-    @click=${(event: MouseEvent) => {
-      const button = event.currentTarget as HTMLElement;
-      if (event.detail && button.dataset["dragged"] !== undefined) { event.preventDefault(); }
-    }}
-    @keydown=${(event: KeyboardEvent) => {
-      if (event.key !== "ArrowUp" && event.key !== "ArrowDown") { return; }
-      event.preventDefault();
-      void move(event.key === "ArrowUp" ? -1 : 1);
-    }}>
+    @reorder=${(event: CustomEvent<{ offset: number }>) => void move(event.detail.offset)}>
     <svg width="12" height="18" viewBox="0 0 12 18" aria-hidden="true" fill="currentColor">
       <circle cx="3" cy="3" r="1.5"/><circle cx="9" cy="3" r="1.5"/>
       <circle cx="3" cy="9" r="1.5"/><circle cx="9" cy="9" r="1.5"/>

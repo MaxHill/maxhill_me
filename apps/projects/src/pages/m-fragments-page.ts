@@ -207,7 +207,8 @@ export class MFragmentsPage extends MElement {
   private list(fragments: Fragment[], projectKey: string | null, rows: Fragment[]) {
     const from = projectKey ? `/projects/${encodeURIComponent(projectKey)}/fragments`
       : "/fragments";
-    return html`<ul class="fragment-list">${repeat(fragments, (fragment) => fragment._key,
+    return html`<m-reorder-list><ul class="fragment-list">
+      ${repeat(fragments, (fragment) => fragment._key,
       (fragment) => html`<li class="fragment-row">
       <a data-item class="fragment-link"
         href=${itemPath("fragments", fragment._key, from)}>
@@ -216,7 +217,8 @@ export class MFragmentsPage extends MElement {
           ${this.projectName(fragment.projectId)}</span>`}
       </a>${reorder({ db: this.db!, table: "fragments", projectId: projectKey,
         rows, visible: fragments, row: fragment, label: fragment.text.split("\n")[0]!.slice(0, 80),
-        result: (message) => { this.message = message; this.render(); } })}</li>`)}</ul>`;
+        result: (message) => { this.message = message; this.render(); } })}</li>`)}
+      </ul></m-reorder-list>`;
   }
 
   private render() {

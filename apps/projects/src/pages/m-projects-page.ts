@@ -186,7 +186,8 @@ export class MProjectsPage extends MElement {
             <div class="project-overview" ?hidden=${this.adding}>
             ${this.projects.length ? html`<div class="list-heading"><span>Project</span>
               <span>Progress</span></div>` : ""}
-            <ul class="project-list">${repeat(this.projects, (item) => item._key, (item) => {
+            <m-reorder-list><ul class="project-list">
+            ${repeat(this.projects, (item) => item._key, (item) => {
               const count = this.counts.get(item._key) ?? { total: 0, done: 0 };
               return html`<li><a href=${`/projects/${item._key}`}>
                 <div class="project-copy"><strong>${item.title}</strong>
@@ -200,7 +201,7 @@ export class MProjectsPage extends MElement {
                 visible: this.projects, row: item, label: item.title, result: (message, error) => {
                   this.message = message; this.error = error; this.render();
                 } })}</li>`;
-            })}</ul></div>
+            })}</ul></m-reorder-list></div>
             ${this.projects.length ? "" : html`<m-empty-state title="$ projects --list"
               message="Keep related tasks together. Create a project, or start with a task.">
             </m-empty-state>`}

@@ -1,0 +1,19 @@
+m-reorder-list { display: contents; }
+
+m-reorder-list button.drag-handle {
+  cursor: grab;
+  touch-action: none;
+}
+
+m-reorder-list .dragging .drag-handle { cursor: grabbing; }
+
+m-reorder-list .reordering > .dragging {
+  position: relative;
+  z-index: 5;
+  background: var(--color-background);
+  box-shadow: var(--shadow-4);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  m-reorder-list .reordering > :not(.dragging) { transition: transform 150ms ease; }
+}

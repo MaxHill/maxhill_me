@@ -1,5 +1,4 @@
 @import "@maxhill/css";
-@import "../../shared/drag-handle.css";
 @import "../../shared/page-submenu.css";
 
 :root { --projects-width: calc(var(--size-content-3) + var(--size-12));

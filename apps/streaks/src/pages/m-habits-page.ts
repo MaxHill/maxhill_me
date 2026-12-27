@@ -213,7 +213,7 @@ export class MHabitsPage extends MElement {
     }
     return html`
       ${this.renderWeekNavigation(start)}
-      <ul class="habit-list">
+      <m-reorder-list><ul class="habit-list">
         ${repeat(this.habits, (habit) => habit._key, (habit, index) => {
           const dates = this.dates(habit);
           return habitRow({
@@ -229,7 +229,7 @@ export class MHabitsPage extends MElement {
             onMove: (offset) => this.move(habit, offset),
           });
         })}
-      </ul>
+      </ul></m-reorder-list>
     `;
   }
 

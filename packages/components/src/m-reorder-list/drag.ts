@@ -3,15 +3,18 @@
  * siblings. The other items slide aside while dragging; on drop,
  * `onMove` receives how many places the item moved (negative is up).
  */
-export function startDrag(event: PointerEvent, onMove: (offset: number) => void): void {
+export function startDrag(
+  event: PointerEvent, handle: HTMLButtonElement, onMove: (offset: number) => void,
+): void {
   if (!event.isPrimary || event.button !== 0) { return; }
-  const handle = event.currentTarget as HTMLButtonElement;
   delete handle.dataset["dragged"];
   const item = handle.closest("li");
   const list = item?.parentElement;
   if (!item || !list || list.classList.contains("reordering")) { return; }
-  const items = [...list.children] as HTMLElement[];
+  const items = [...list.children].filter((element) => element.getClientRects().length) as
+    HTMLElement[];
   const index = items.indexOf(item);
+  if (index < 0) { return; }
   const rects = items.map((element) => element.getBoundingClientRect());
   const rect = rects[index]!;
   const listTop = list.getBoundingClientRect().top;
@@ -54,8 +57,9 @@ export function startDrag(event: PointerEvent, onMove: (offset: number) => void)
     list.classList.remove("reordering");
     item.classList.remove("dragging");
     // A sync or filter change can replace the measured order during a drag.
+    const visible = [...list.children].filter((row) => row.getClientRects().length);
     if (finish.type === "pointerup" && target !== index && list.isConnected &&
-      list.children.length === items.length && items.every((row, i) => row === list.children[i])) {
+      items.length === visible.length && items.every((row, i) => row === visible[i])) {
       navigator.vibrate?.(10);
       onMove(target - index);
     }

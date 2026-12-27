@@ -78,7 +78,7 @@ export class MTasksPage extends MElement {
     const label = status === "todo" ? "To do" : "Completed";
     return html`<section class="task-group" aria-labelledby=${`group-${status}`}>
       <h2 id=${`group-${status}`}>${label}<span class="count">${tasks.length}</span></h2>
-      ${tasks.length ? html`<ul class="task-list">
+      ${tasks.length ? html`<m-reorder-list><ul class="task-list">
         ${repeat(tasks, (task) => task._key, (task) => html`
           <li class="task-row" data-status=${status}>
             <button type="button" class="icon-button task-status"
@@ -102,7 +102,8 @@ export class MTasksPage extends MElement {
               rows: this.tasks, visible: tasks, row: task, label: task.title,
               result: (message) => { this.message = message; this.render(); } })}
           </li>`)}
-      </ul>` : html`<m-empty-state title="$ tasks --list" message=${status === "todo"
+      </ul></m-reorder-list>` : html`<m-empty-state title="$ tasks --list"
+        message=${status === "todo"
         ? "All clear. Add a task when you need one." : "Completed tasks will appear here."}>
       </m-empty-state>`}
     </section>`;

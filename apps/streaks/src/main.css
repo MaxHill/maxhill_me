@@ -1,5 +1,4 @@
 @import "@maxhill/css";
-@import "../../shared/drag-handle.css";
 
 body {
   padding-top: var(--menu-height);

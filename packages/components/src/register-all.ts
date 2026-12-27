@@ -12,6 +12,7 @@ import "./m-input";
 import "./m-listbox";
 import "./m-option";
 import "./m-popover-menu";
+import "./m-reorder-list";
 import "./m-search-list";
 import "./m-tab";
 import "./m-tab-list";
