@@ -156,8 +156,15 @@ fn parse_flags(arena: Allocator, args: *std.process.Args.Iterator, comptime CLIA
 
     assert(@typeInfo(CLIArgs) == .@"struct");
 
-    const fields = @typeInfo(CLIArgs).@"struct".fields;
-    comptime var fields_named, var fields_positional: []const std.builtin.Type.StructField =
+    const fields = comptime fields: {
+        const info = @typeInfo(CLIArgs).@"struct";
+        var result: [info.field_names.len]FlagField = undefined;
+        for (info.field_names, info.field_types, info.field_attrs, 0..) |name, field_type, attributes, index| {
+            result[index] = .{ .name = name, .type = field_type, .attributes = attributes };
+        }
+        break :fields result;
+    };
+    comptime var fields_named, var fields_positional: []const FlagField =
         for (fields, 0..) |field, index| {
             if (std.mem.eql(u8, field.name, "--")) {
                 assert(field.type == void);
@@ -174,7 +181,7 @@ fn parse_flags(arena: Allocator, args: *std.process.Args.Iterator, comptime CLIA
             &.{},
         };
 
-    comptime var field_extended: ?std.builtin.Type.StructField = null;
+    comptime var field_extended: ?FlagField = null;
     if (fields_positional.len == 1 and fields_positional[0].type == []const []const u8) {
         field_extended = fields_positional[0];
         fields_positional = fields_positional[1..];
@@ -200,7 +207,7 @@ fn parse_flags(arena: Allocator, args: *std.process.Args.Iterator, comptime CLIA
         for (fields_named[0..], 0..) |*field_right, i| {
             for (fields_named[0..i]) |*field_left| {
                 if (field_left.name.len < field_right.name.len) {
-                    std.mem.swap(std.builtin.Type.StructField, field_left, field_right);
+                    std.mem.swap(FlagField, field_left, field_right);
                 }
             }
         }
@@ -209,13 +216,13 @@ fn parse_flags(arena: Allocator, args: *std.process.Args.Iterator, comptime CLIA
             switch (@typeInfo(field.type)) {
                 .bool => {
                     // Boolean flags must have a default.
-                    assert(field.defaultValue() != null);
-                    assert(field.defaultValue().? == false);
+                    assert(field.attributes.defaultValue(field.type) != null);
+                    assert(field.attributes.defaultValue(field.type).? == false);
                 },
                 .optional => |optional| {
                     // Optional flags must have a default.
-                    assert(field.defaultValue() != null);
-                    assert(field.defaultValue().? == null);
+                    assert(field.attributes.defaultValue(field.type) != null);
+                    assert(field.attributes.defaultValue(field.type).? == null);
 
                     assert_valid_value_type(optional.child);
                 },
@@ -227,7 +234,7 @@ fn parse_flags(arena: Allocator, args: *std.process.Args.Iterator, comptime CLIA
 
         var optional_tail: bool = false;
         for (fields_positional) |field| {
-            if (field.defaultValue() == null) {
+            if (field.attributes.defaultValue(field.type) == null) {
                 if (optional_tail) @panic("optional positional arguments must be trailing");
             } else {
                 optional_tail = true;
@@ -235,8 +242,8 @@ fn parse_flags(arena: Allocator, args: *std.process.Args.Iterator, comptime CLIA
             switch (@typeInfo(field.type)) {
                 .optional => |optional| {
                     // optional flags should have a default
-                    assert(field.defaultValue() != null);
-                    assert(field.defaultValue().? == null);
+                    assert(field.attributes.defaultValue(field.type) != null);
+                    assert(field.attributes.defaultValue(field.type).? == null);
                     assert_valid_value_type(optional.child);
                 },
                 else => {
@@ -312,7 +319,7 @@ fn parse_flags(arena: Allocator, args: *std.process.Args.Iterator, comptime CLIA
     inline for (fields_named) |field| {
         const flag = flag_name(field);
         switch (@field(counts, field.name)) {
-            0 => if (field.defaultValue()) |default| {
+            0 => if (field.attributes.defaultValue(field.type)) |default| {
                 @field(result, field.name) = default;
             } else {
                 fatal("{s}: argument is required", .{flag});
@@ -328,7 +335,7 @@ fn parse_flags(arena: Allocator, args: *std.process.Args.Iterator, comptime CLIA
         inline for (fields_positional, 0..) |field, field_index| {
             if (field_index >= counts.@"--") {
                 const flag = comptime flag_name_positional(field);
-                if (field.defaultValue()) |default| {
+                if (field.attributes.defaultValue(field.type)) |default| {
                     @field(result, field.name) = default;
                 } else {
                     fatal("{s}: argument is required", .{flag});
@@ -504,7 +511,13 @@ fn fields_to_comma_list(comptime E: type) []const u8 {
     }
 }
 
-fn flag_name(comptime field: std.builtin.Type.StructField) []const u8 {
+const FlagField = struct {
+    name: [:0]const u8,
+    type: type,
+    attributes: std.builtin.Type.Struct.FieldAttributes,
+};
+
+fn flag_name(comptime field: FlagField) []const u8 {
     return comptime blk: {
         assert(!std.mem.eql(u8, field.name, "-"));
         assert(!std.mem.eql(u8, field.name, "--"));
@@ -521,11 +534,11 @@ fn flag_name(comptime field: std.builtin.Type.StructField) []const u8 {
 }
 
 test flag_name {
-    const field = @typeInfo(struct { statsd: bool }).@"struct".fields[0];
+    const field: FlagField = .{ .name = "statsd", .type = bool, .attributes = .{} };
     try std.testing.expectEqualStrings(flag_name(field), "--statsd");
 }
 
-fn flag_name_positional(comptime field: std.builtin.Type.StructField) []const u8 {
+fn flag_name_positional(comptime field: FlagField) []const u8 {
     comptime assert(std.mem.indexOfScalar(u8, field.name, '_') == null);
     return "<" ++ field.name ++ ">";
 }

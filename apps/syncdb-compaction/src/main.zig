@@ -72,18 +72,6 @@ const Db = struct {
         if (columns.err) |failure| return failure;
     }
 
-    pub fn insert_names(
-        self: @This(),
-        names: (struct { []const u8, []const u8 }),
-    ) !void {
-        assert(names[0].len > 0);
-        assert(names[1].len > 0);
-        assert(std.unicode.utf8ValidateSlice(names[0]));
-        assert(std.unicode.utf8ValidateSlice(names[1]));
-        try self.conn.exec("INSERT INTO test (name) VALUES (?1), (?2)", names);
-        assert(self.conn.changes() == 2);
-    }
-
     pub fn insert_auth_token(self: @This(), token: syncdb_compaction.auth.OAuth2Token) !void {
         token.assert_valid();
         try self.conn.exec(
@@ -131,16 +119,15 @@ const Db = struct {
 
             var token: syncdb_compaction.auth.OAuth2Token = undefined;
             token.access_token = try token_allocator.dupe(u8, row.text(0));
-            token.refresh_token = try token_allocator.dupe(u8, row.text(1));
+            token.refresh_token = if (row.nullableText(1)) |text| try token_allocator.dupe(u8, text) else null;
             token.token_type = try token_allocator.dupe(u8, row.text(2));
             token.expires_in = row.nullableInt(3);
             token.issued_at = row.int(4);
-            token.scope = try token_allocator.dupe(u8, row.text(5));
+            token.scope = if (row.nullableText(5)) |text| try token_allocator.dupe(u8, text) else null;
 
             return token;
         }
 
-        assert(self.conn.changes() == 1);
         return null;
     }
 };
@@ -223,7 +210,6 @@ pub fn main(init: std.process.Init) !void {
     defer db.deinit();
 
     try db.migrate();
-    try db.insert_names(.{ "Leto", "Ghanima" });
 
     // In order to do I/O operations need an `Io` instance.
     const io = init.io;
@@ -281,7 +267,7 @@ pub fn main(init: std.process.Init) !void {
                 rows_args.tenant_id,
                 rows_args.db_name,
                 rows_args.table,
-                arena,
+                std.heap.page_allocator,
                 &scratch_buffer,
             );
         },
@@ -315,32 +301,23 @@ pub fn main(init: std.process.Init) !void {
 //  Tests
 //  ------------------------------------------------------------------------
 
-test "migration is idempotent and inserts preserve UTF-8 and SQL punctuation" {
+test "migration is idempotent and saved credentials preserve optional fields" {
     const db = try Db.init(":memory:");
     defer db.deinit();
     try db.migrate();
     try db.migrate();
-    try db.insert_names(.{ "O'Brien", "Ғанима" });
-    try std.testing.expectEqual(@as(usize, 2), db.conn.changes());
-
-    var rows = try db.conn.rows("select name from test order by rowid", .{});
-    defer rows.deinit();
-    const first = rows.next() orelse return error.MissingFirstName;
-    try std.testing.expectEqualStrings("O'Brien", first.text(0));
-    const second = rows.next() orelse return error.MissingSecondName;
-    try std.testing.expectEqualStrings("Ғанима", second.text(0));
-    try std.testing.expect(rows.next() == null);
-    if (rows.err) |failure| return failure;
-}
-
-test "insert before migration fails without writing rows" {
-    const db = try Db.init(":memory:");
-    defer db.deinit();
-    if (db.insert_names(.{ "Leto", "Ghanima" })) |_| {
-        return error.ExpectedMissingTableError;
-    } else |_| {}
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    try std.testing.expect(try db.get_latest_auth_token(arena.allocator()) == null);
     try std.testing.expectEqual(@as(usize, 0), db.conn.changes());
-    try db.migrate();
-    try db.insert_names(.{ "Leto", "Ghanima" });
-    try std.testing.expectEqual(@as(usize, 2), db.conn.changes());
+    try db.insert_auth_token(.{ .access_token = "test-token", .expires_in = 3600, .issued_at = 1 });
+    const first = (try db.get_latest_auth_token(arena.allocator())).?;
+    try std.testing.expectEqualStrings("test-token", first.access_token);
+    try std.testing.expect(first.refresh_token == null);
+    try std.testing.expect(first.scope == null);
+    try db.insert_auth_token(.{ .access_token = "new-token", .refresh_token = "refresh", .scope = "Ғанима's scope", .expires_in = 7200, .issued_at = 2 });
+    const second = (try db.get_latest_auth_token(arena.allocator())).?;
+    try std.testing.expectEqualStrings("new-token", second.access_token);
+    try std.testing.expectEqualStrings("refresh", second.refresh_token.?);
+    try std.testing.expectEqualStrings("Ғанима's scope", second.scope.?);
 }

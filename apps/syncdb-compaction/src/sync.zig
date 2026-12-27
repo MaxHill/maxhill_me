@@ -130,8 +130,9 @@ fn write_json_value(writer: *std.Io.Writer, value: std.json.Value) !void {
 fn encode_json_value(allocator: std.mem.Allocator, value: std.json.Value) ![]const u8 {
     assert(response_limit_bytes > 0);
     var output: std.Io.Writer.Allocating = .init(allocator);
+    errdefer output.deinit();
     try write_json_value(&output.writer, value);
-    const bytes = output.written();
+    const bytes = try output.toOwnedSlice();
     assert(bytes.len > 0);
     return bytes;
 }
@@ -207,6 +208,7 @@ fn parse_dot(value: std.json.Value) !crdt.Dot {
         .client_id = try crdt.ClientId.from_string(client_id_text),
         .version = try parse_json_i32(version_value),
     };
+    if (std.mem.allEqual(u8, &dot.client_id, 0)) return error.InvalidClientId;
     assert(!std.mem.allEqual(u8, &dot.client_id, 0));
     assert(dot.version >= 0);
     return dot;
@@ -221,6 +223,7 @@ fn parse_version_vector(value: std.json.Value) !crdt.VersionVector {
     var iterator = object.iterator();
     while (iterator.next()) |entry| {
         const client_id = try crdt.ClientId.from_string(entry.key_ptr.*);
+        if (std.mem.allEqual(u8, &client_id, 0)) return error.InvalidClientId;
         const version = try parse_json_i32(entry.value_ptr.*);
         if (version_vector.get(client_id) == null and
             version_vector.count >= constants.crdt_tombstone_vectors_count_max)
@@ -256,6 +259,7 @@ fn add_checkpoint_candidate(
     field_key: []const u8,
     candidate_value: std.json.Value,
 ) !void {
+    if (field_key.len == 0 or std.mem.eql(u8, field_key, "_key")) return error.InvalidFieldKey;
     assert(field_key.len > 0);
     const candidate_object = switch (candidate_value) {
         .object => |map| map,
@@ -270,7 +274,7 @@ fn add_checkpoint_candidate(
     {
         return error.RowFieldsFull;
     }
-    registers.put(field_key, encoded_value, dot);
+    registers.put(try allocator.dupe(u8, field_key), encoded_value, dot);
     assert(registers.count <= constants.crdt_fields_count_max);
 }
 
@@ -324,8 +328,9 @@ fn stabilize_set_row_slices(
 
 pub const TableState = struct {
     allocator: std.mem.Allocator,
+    arena: std.heap.ArenaAllocator,
     table_name: []const u8,
-    row_pool: crdt_pools.ORMapRowPool,
+    row_pools: std.ArrayList(crdt_pools.ORMapRowPool),
     operation_pool: crdt_pools.CRDTOperationPool,
     rows: std.ArrayList(*crdt_pools.ORMapRowPoolSlot),
 
@@ -338,14 +343,22 @@ pub const TableState = struct {
         assert(row_capacity > 0);
         var row_pool = try crdt_pools.ORMapRowPool.init(allocator, row_capacity);
         errdefer row_pool.deinit();
-        const operation_pool = try crdt_pools.CRDTOperationPool.init(
+        var row_pools: std.ArrayList(crdt_pools.ORMapRowPool) = .empty;
+        errdefer row_pools.deinit(allocator);
+        try row_pools.append(allocator, row_pool);
+        var operation_pool = try crdt_pools.CRDTOperationPool.init(
             allocator,
             operation_pool_capacity,
         );
+        errdefer operation_pool.deinit();
+        var arena = std.heap.ArenaAllocator.init(allocator);
+        errdefer arena.deinit();
+        const stored_table_name = try arena.allocator().dupe(u8, table_name);
         return .{
             .allocator = allocator,
-            .table_name = table_name,
-            .row_pool = row_pool,
+            .arena = arena,
+            .table_name = stored_table_name,
+            .row_pools = row_pools,
             .operation_pool = operation_pool,
             .rows = .empty,
         };
@@ -353,13 +366,12 @@ pub const TableState = struct {
 
     pub fn deinit(self: *TableState) void {
         assert(self.table_name.len > 0);
-        assert(self.rows.items.len <= self.row_pool.slots.len);
-        for (self.rows.items) |row_slot| {
-            self.row_pool.release(row_slot);
-        }
+        assert(self.row_pools.items.len > 0);
         self.rows.deinit(self.allocator);
         self.operation_pool.deinit();
-        self.row_pool.deinit();
+        for (self.row_pools.items) |*pool| pool.deinit();
+        self.row_pools.deinit(self.allocator);
+        self.arena.deinit();
     }
 
     fn get_or_create_row(self: *TableState, row_key: []const u8) !*crdt_pools.ORMapRowPoolSlot {
@@ -367,8 +379,15 @@ pub const TableState = struct {
         for (self.rows.items) |row_slot| {
             if (std.mem.eql(u8, row_slot.row.row_key, row_key)) return row_slot;
         }
-        const row_slot = try self.row_pool.acquire();
-        errdefer self.row_pool.release(row_slot);
+        var pool = &self.row_pools.items[self.row_pools.items.len - 1];
+        if (pool.free_head_index == null) {
+            var new_pool = try crdt_pools.ORMapRowPool.init(self.allocator, @intCast(pool.slots.len));
+            errdefer new_pool.deinit();
+            try self.row_pools.append(self.allocator, new_pool);
+            pool = &self.row_pools.items[self.row_pools.items.len - 1];
+        }
+        const row_slot = try pool.acquire();
+        errdefer pool.release(row_slot);
         try row_slot.init_row(self.table_name, row_key);
         try self.rows.append(self.allocator, row_slot);
         assert(std.mem.eql(u8, row_slot.row.row_key, row_key));
@@ -388,11 +407,15 @@ pub const TableState = struct {
             .object => |map| map,
             else => return error.InvalidSetRowFields,
         };
+        if (fields_object.count() > constants.crdt_fields_count_max) return error.RowFieldsFull;
+        var scratch = std.heap.ArenaAllocator.init(self.allocator);
+        defer scratch.deinit();
         var field_inputs: std.ArrayList(crdt_pools.CRDTOperationPoolSlot.SetRowField) = .empty;
         var iterator = fields_object.iterator();
         while (iterator.next()) |entry| {
-            const encoded = try encode_json_value(self.allocator, entry.value_ptr.*);
-            try field_inputs.append(self.allocator, .{
+            if (entry.key_ptr.len == 0 or std.mem.eql(u8, entry.key_ptr.*, "_key")) return error.InvalidFieldKey;
+            const encoded = try encode_json_value(scratch.allocator(), entry.value_ptr.*);
+            try field_inputs.append(scratch.allocator(), .{
                 .field_key = entry.key_ptr.*,
                 .json_value = encoded,
             });
@@ -407,9 +430,9 @@ pub const TableState = struct {
             dot,
             field_inputs.items,
         );
-        crdt.apply_operation_to_row(&row_slot.row, operation_slot.operation);
+        try self.apply_operation(row_slot, operation_slot.operation);
         // Copy winning slices out of the reusable operation slot before release resets it.
-        try stabilize_set_row_slices(&row_slot.row, dot, self.allocator);
+        try stabilize_set_row_slices(&row_slot.row, dot, self.arena.allocator());
         assert(row_slot.row.fields.count <= constants.crdt_fields_count_max);
     }
 
@@ -427,7 +450,7 @@ pub const TableState = struct {
             row_slot.row.row_key,
             tombstone,
         );
-        crdt.apply_operation_to_row(&row_slot.row, operation_slot.operation);
+        try self.apply_operation(row_slot, operation_slot.operation);
         assert(row_slot.row.tombstone.is_active());
     }
 
@@ -441,7 +464,8 @@ pub const TableState = struct {
             return error.MissingField;
         const fields_value = object.get("fields") orelse return error.MissingField;
         const seen_version = try parse_json_i64(seen_value);
-        const registers = try parse_checkpoint_fields(self.allocator, fields_value);
+        if (seen_version < 0) return error.VersionOutOfRange;
+        const registers = try parse_checkpoint_fields(self.arena.allocator(), fields_value);
         const tombstone: crdt.Tombstone = if (object.get("tombstone")) |tombstone_value|
             switch (tombstone_value) {
                 .null => .{ .dot = null, .version_vector = .{} },
@@ -456,8 +480,40 @@ pub const TableState = struct {
             .fields = registers,
             .tombstone = tombstone,
         } };
-        crdt.apply_operation_to_row(&row_slot.row, operation);
+        for (registers.field_dots[0..registers.count]) |dot| {
+            if (tombstone.observes(dot)) return error.InvalidCheckpointFields;
+        }
+        try self.apply_operation(row_slot, operation);
         assert(seen_version >= 0);
+    }
+
+    fn apply_operation(self: *TableState, row_slot: *crdt_pools.ORMapRowPoolSlot, operation: crdt.CRDTOperation) !void {
+        assert(self.table_name.len > 0);
+        const row = &row_slot.row;
+        assert(std.mem.eql(u8, row.table_name, self.table_name));
+        var missing_fields: usize = 0;
+        const vector: crdt.VersionVector = switch (operation) {
+            .set_row => |set| vector: {
+                for (set.fields.field_keys[0..set.fields.count]) |key| {
+                    if (row.fields.get_client_index(key, set.dot.client_id) == null) missing_fields += 1;
+                }
+                break :vector .{};
+            },
+            .remove_row => |remove| remove.tombstone.version_vector,
+            .checkpoint_row => |checkpoint| vector: {
+                for (checkpoint.fields.field_keys[0..checkpoint.fields.count], checkpoint.fields.field_dots[0..checkpoint.fields.count]) |key, dot| {
+                    if (row.fields.get_client_index(key, dot.client_id) == null) missing_fields += 1;
+                }
+                break :vector checkpoint.tombstone.version_vector;
+            },
+        };
+        if (row.fields.count + missing_fields > constants.crdt_fields_count_max) return error.RowFieldsFull;
+        var missing_clients: usize = 0;
+        for (vector.client_ids[0..vector.count]) |client_id| {
+            if (row.tombstone.version_vector.get(client_id) == null) missing_clients += 1;
+        }
+        if (row.tombstone.version_vector.count + missing_clients > constants.crdt_tombstone_vectors_count_max) return error.VersionVectorFull;
+        crdt.apply_operation_to_row(row, operation);
     }
 
     pub fn apply_operation_json(self: *TableState, operation_value: std.json.Value) !void {
@@ -509,6 +565,7 @@ fn fetch_sync_page(
     const sync_endpoint = try std.Uri.parse(url_writer.buffered());
 
     const authorization = try std.fmt.allocPrint(allocator, "Bearer {s}", .{access_token});
+    defer allocator.free(authorization);
     var request = try client.request(.POST, sync_endpoint, .{
         .extra_headers = &.{
             .{ .name = "Content-Type", .value = "application/json" },
@@ -528,6 +585,7 @@ fn fetch_sync_page(
         allocator,
         .limited(response_limit_bytes),
     );
+    errdefer allocator.free(received_body);
     assert(received_body.len <= response_limit_bytes);
 
     if (response.head.status != .ok) {
@@ -562,7 +620,10 @@ pub fn sync_table(
 
     var last_seen_server_version: i64 = -1;
     while (true) {
-        var request_writer: std.Io.Writer.Allocating = .init(allocator);
+        var scratch = std.heap.ArenaAllocator.init(allocator);
+        defer scratch.deinit();
+        const page_allocator = scratch.allocator();
+        var request_writer: std.Io.Writer.Allocating = .init(page_allocator);
         try write_empty_sync_request(
             tenant_id,
             db_name,
@@ -575,31 +636,29 @@ pub fn sync_table(
             server_url,
             access_token,
             request_writer.written(),
-            allocator,
+            page_allocator,
         );
-        const parsed = try std.json.parseFromSliceLeaky(std.json.Value, allocator, body, .{});
-        const root_object = switch (parsed) {
-            .object => |map| map,
-            else => return error.InvalidSyncResponse,
-        };
-        const operations_value = root_object.get("operations") orelse
-            return error.InvalidSyncResponse;
-        const operations = switch (operations_value) {
-            .array => |array| array.items,
-            else => return error.InvalidSyncResponse,
-        };
-        for (operations) |operation_value| {
+        const response = try std.json.parseFromSliceLeaky(struct {
+            wireVersion: u32,
+            protocolVersion: u32,
+            tenantId: []const u8,
+            clientId: []const u8,
+            baseServerVersion: i64,
+            latestServerVersion: i64,
+            operations: []std.json.Value,
+        }, page_allocator, body, .{ .parse_numbers = false, .ignore_unknown_fields = true });
+        if (response.wireVersion != 4 or response.protocolVersion != 3 or
+            !std.mem.eql(u8, response.tenantId, tenant_id) or
+            !std.mem.eql(u8, response.clientId, &client_id) or
+            response.baseServerVersion != last_seen_server_version or
+            response.latestServerVersion < last_seen_server_version or
+            response.latestServerVersion > 9_007_199_254_740_991 or
+            (response.operations.len > 0 and response.latestServerVersion == last_seen_server_version)) return error.InvalidSyncResponse;
+        for (response.operations) |operation_value| {
             try table_state.apply_operation_json(operation_value);
         }
-        const latest_value = root_object.get("latestServerVersion") orelse
-            return error.InvalidSyncResponse;
-        const latest_server_version = try parse_json_i64(latest_value);
-        if (operations.len < sync_page_limit or
-            latest_server_version <= last_seen_server_version)
-        {
-            break;
-        }
-        last_seen_server_version = latest_server_version;
+        if (response.operations.len < sync_page_limit) break;
+        last_seen_server_version = response.latestServerVersion;
     }
     return table_state;
 }
@@ -669,11 +728,7 @@ test "write_empty_sync_request encodes wireVersion 4 empty packet" {
 }
 
 test "TableState folds setRow, removeRow, checkpointRow and formats winning fields" {
-    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena.deinit();
-    const allocator = arena.allocator();
-
-    var table_state = try TableState.init(allocator, "holes", 4);
+    var table_state = try TableState.init(std.testing.allocator, "holes", 1);
     defer table_state.deinit();
 
     const json_text =
@@ -686,9 +741,12 @@ test "TableState folds setRow, removeRow, checkpointRow and formats winning fiel
         \\  {"type":"checkpointRow","tableName":"holes","rowKey":"row-3","dot":{"clientId":"checkpoint:holes:row-3","version":5},"checkpointSeenServerVersion":5,"fields":{"par":{"value":5,"dot":{"clientId":"22222222-2222-4222-8222-222222222222","version":3},"contenders":[{"value":4,"dot":{"clientId":"11111111-1111-4111-8111-111111111111","version":2}}]}}}
         \\]
     ;
-    const parsed = try std.json.parseFromSliceLeaky(std.json.Value, allocator, json_text, .{});
-    for (parsed.array.items) |operation_value| {
-        try table_state.apply_operation_json(operation_value);
+    {
+        const parsed = try std.json.parseFromSlice(std.json.Value, std.testing.allocator, json_text, .{ .allocate = .alloc_always });
+        defer parsed.deinit();
+        for (parsed.value.array.items) |operation_value| {
+            try table_state.apply_operation_json(operation_value);
+        }
     }
 
     var text_buffer: [2 * KiB]u8 = undefined;
@@ -698,4 +756,79 @@ test "TableState folds setRow, removeRow, checkpointRow and formats winning fiel
         "row-1\t{\"par\":4,\"name\":\"Winner\"}\nrow-3\t{\"par\":5}\n",
         writer.buffered(),
     );
+}
+
+test "TableState grows beyond the initial row pool and preserves every row" {
+    var table_state = try TableState.init(std.testing.allocator, "holes", row_pool_capacity);
+    defer table_state.deinit();
+    for (0..row_pool_capacity + 1) |index| {
+        var buffer: [512]u8 = undefined;
+        const json = try std.fmt.bufPrint(&buffer,
+            \\{{"type":"setRow","tableName":"holes","rowKey":"row-{d}","dot":{{"clientId":"11111111-1111-4111-8111-111111111111","version":1}},"fields":{{"par":{d}}}}}
+        , .{ index, index });
+        const parsed = try std.json.parseFromSlice(std.json.Value, std.testing.allocator, json, .{});
+        defer parsed.deinit();
+        try table_state.apply_operation_json(parsed.value);
+    }
+    var output: std.Io.Writer.Allocating = .init(std.testing.allocator);
+    defer output.deinit();
+    try write_table_rows(table_state.rows.items, &output.writer);
+    var expected: std.Io.Writer.Allocating = .init(std.testing.allocator);
+    defer expected.deinit();
+    for (0..257) |index| try expected.writer.print("row-{d}\t{{\"par\":{d}}}\n", .{ index, index });
+    try std.testing.expectEqualStrings(expected.written(), output.written());
+}
+
+test "TableState rejects invalid remote fields, dots and checkpoints without asserting" {
+    const invalid_operations = .{
+        .{
+            error.InvalidFieldKey,
+            \\{"type":"setRow","tableName":"holes","rowKey":"row","dot":{"clientId":"11111111-1111-4111-8111-111111111111","version":1},"fields":{"_key":"bad"}}
+        },
+        .{
+            error.InvalidFieldKey,
+            \\{"type":"setRow","tableName":"holes","rowKey":"row","dot":{"clientId":"11111111-1111-4111-8111-111111111111","version":1},"fields":{"":"bad"}}
+        },
+        .{
+            error.InvalidClientId,
+            \\{"type":"setRow","tableName":"holes","rowKey":"row","dot":{"clientId":"00000000-0000-0000-0000-000000000000","version":1},"fields":{"par":4}}
+        },
+        .{
+            error.VersionOutOfRange,
+            \\{"type":"checkpointRow","tableName":"holes","rowKey":"row","checkpointSeenServerVersion":-1,"fields":{}}
+        },
+        .{
+            error.InvalidCheckpointFields,
+            \\{"type":"checkpointRow","tableName":"holes","rowKey":"row","checkpointSeenServerVersion":1,"fields":{"par":{"value":4,"dot":{"clientId":"11111111-1111-4111-8111-111111111111","version":1}}},"tombstone":{"dot":{"clientId":"11111111-1111-4111-8111-111111111111","version":2},"versionVector":{"11111111-1111-4111-8111-111111111111":1}}}
+        },
+    };
+    inline for (invalid_operations) |case| {
+        var table_state = try TableState.init(std.testing.allocator, "holes", 1);
+        defer table_state.deinit();
+        const parsed = try std.json.parseFromSlice(std.json.Value, std.testing.allocator, case[1], .{});
+        defer parsed.deinit();
+        try std.testing.expectError(case[0], table_state.apply_operation_json(parsed.value));
+    }
+}
+
+test "TableState rejects a row that exceeds contender capacity" {
+    var table_state = try TableState.init(std.testing.allocator, "holes", 1);
+    defer table_state.deinit();
+    for (0..constants.crdt_fields_count_max + 1) |index| {
+        var buffer: [512]u8 = undefined;
+        const json = try std.fmt.bufPrint(&buffer,
+            \\{{"type":"setRow","tableName":"holes","rowKey":"row","dot":{{"clientId":"11111111-1111-4111-8111-{x:0>12}","version":1}},"fields":{{"par":4}}}}
+        , .{index});
+        const parsed = try std.json.parseFromSlice(std.json.Value, std.testing.allocator, json, .{});
+        defer parsed.deinit();
+        if (index == constants.crdt_fields_count_max) {
+            try std.testing.expectError(error.RowFieldsFull, table_state.apply_operation_json(parsed.value));
+        } else {
+            try table_state.apply_operation_json(parsed.value);
+        }
+    }
+    var output: [64]u8 = undefined;
+    var writer: std.Io.Writer = .fixed(&output);
+    try write_table_rows(table_state.rows.items, &writer);
+    try std.testing.expectEqualStrings("row\t{\"par\":4}\n", writer.buffered());
 }

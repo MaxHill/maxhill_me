@@ -65,8 +65,8 @@ pub const ClientId = struct {
         var client_id: Bytes = undefined;
         var byte_index: usize = 0;
         var high_nibble: ?u8 = null;
-        for (client_id_string) |char| {
-            if (char == '-') continue;
+        for (client_id_string, 0..) |char, index| {
+            if (index == 8 or index == 13 or index == 18 or index == 23) continue;
             const nibble: u8 = switch (char) {
                 '0'...'9' => char - '0',
                 'a'...'f' => char - 'a' + 10,
@@ -765,6 +765,8 @@ test "ClientId.from_string rejects malformed UUID strings" {
     try std.testing.expectError(error.InvalidClientIdString, ClientId.from_string("too short"));
     try std.testing.expectError(error.InvalidClientIdString, ClientId.from_string("0d676a81_7600-4afb-95ff-e6925cffb955"));
     try std.testing.expectError(error.InvalidClientIdString, ClientId.from_string("0d676a81-7600-4afb-95ff-e6925cffb95g"));
+    try std.testing.expectError(error.InvalidClientIdString, ClientId.from_string("-d676a81-7600-4afb-95ff-e6925cffb955"));
+    try std.testing.expectError(error.InvalidClientIdString, ClientId.from_string("0d676a81-7600-4afb-95ff-e6925cffb9--"));
 }
 
 test "to_user_row" {
