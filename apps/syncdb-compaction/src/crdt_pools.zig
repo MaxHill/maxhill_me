@@ -13,6 +13,27 @@ const PoolSlotState = union(enum) {
     next_free: i32,
 };
 
+fn check_identity(table: []const u8, row_key: []const u8) !void {
+    if (table.len > constants.crdt_table_name_byte_capacity) return error.TableNameTooLong;
+    if (row_key.len > constants.crdt_row_key_byte_capacity) return error.RowKeyTooLong;
+}
+
+fn store_identity(slot: anytype, table: []const u8, row_key: []const u8) void {
+    @memcpy(slot.table_name_storage[0..table.len], table);
+    @memcpy(slot.row_key_storage[0..row_key.len], row_key);
+    slot.table_name_bytes_count = table.len;
+    slot.row_key_bytes_count = row_key.len;
+}
+
+fn store_bytes(storage: []u8, used: *usize, bytes: []const u8) []const u8 {
+    assert(used.* <= storage.len);
+    assert(bytes.len <= storage.len - used.*);
+    const destination = storage[used.*..][0..bytes.len];
+    @memcpy(destination, bytes);
+    used.* += bytes.len;
+    return destination;
+}
+
 pub const CRDTOperationPoolSlot = struct {
     table_name_storage: [constants.crdt_table_name_byte_capacity]u8 = undefined,
     table_name_bytes_count: usize = 0,
@@ -55,8 +76,17 @@ pub const CRDTOperationPoolSlot = struct {
         assert(self.active_operation == null);
         assert(fields.len <= constants.crdt_fields_count_max);
 
-        try self.put_table_name(table);
-        try self.put_row_key(row_key);
+        try check_identity(table, row_key);
+        var keys_left = self.field_key_storage.len - self.field_key_bytes_count;
+        var values_left = self.json_value_storage.len - self.json_value_bytes_count;
+        for (fields) |field| {
+            if (field.field_key.len > keys_left) return error.FieldKeyStorageTooSmall;
+            if (field.json_value.len > values_left) return error.ValueStorageTooSmall;
+            keys_left -= field.field_key.len;
+            values_left -= field.json_value.len;
+        }
+
+        store_identity(self, table, row_key);
         const stored_dot = self.copy_dot(dot);
 
         self.operation = .{ .set_row = .{
@@ -68,7 +98,7 @@ pub const CRDTOperationPoolSlot = struct {
         self.active_operation = .set_row;
 
         for (fields) |field| {
-            try self.put_set_row_field(field.field_key, field.json_value);
+            self.put_set_row_field(field.field_key, field.json_value);
         }
 
         assert(self.active_operation == .set_row);
@@ -85,7 +115,7 @@ pub const CRDTOperationPoolSlot = struct {
         self: *@This(),
         field_key: []const u8,
         json_value: crdt.JsonValueBytes,
-    ) !void {
+    ) void {
         assert(self.active_operation == .set_row);
 
         const field_exists_before = self.operation.set_row.fields.contains(field_key);
@@ -93,8 +123,8 @@ pub const CRDTOperationPoolSlot = struct {
             self.operation.set_row.fields.count < constants.crdt_fields_count_max);
         const fields_count_before = self.operation.set_row.fields.count;
 
-        const stored_field_key = try self.copy_field_key(field_key);
-        const stored_json_value = try self.copy_json_value(json_value);
+        const stored_field_key = store_bytes(&self.field_key_storage, &self.field_key_bytes_count, field_key);
+        const stored_json_value = store_bytes(&self.json_value_storage, &self.json_value_bytes_count, json_value);
 
         self.operation.set_row.fields.put(stored_field_key, stored_json_value);
 
@@ -118,8 +148,8 @@ pub const CRDTOperationPoolSlot = struct {
         assert(self.active_operation == null);
         tombstone.assert_valid();
 
-        try self.put_table_name(table);
-        try self.put_row_key(row_key);
+        try check_identity(table, row_key);
+        store_identity(self, table, row_key);
 
         self.operation = .{ .remove_row = .{
             .table_name = self.table_name_storage[0..self.table_name_bytes_count],
@@ -135,43 +165,6 @@ pub const CRDTOperationPoolSlot = struct {
         assert(std.mem.eql(u8, self.operation.remove_row.table_name, table));
         assert(std.mem.eql(u8, self.operation.remove_row.row_key, row_key));
         assert(std.meta.eql(self.operation.remove_row.tombstone, tombstone));
-    }
-
-    fn put_table_name(self: *@This(), table_name: []const u8) !void {
-        if (table_name.len > self.table_name_storage.len) return error.TableNameTooLong;
-
-        @memcpy(self.table_name_storage[0..table_name.len], table_name);
-        self.table_name_bytes_count = table_name.len;
-    }
-
-    fn put_row_key(self: *@This(), row_key: []const u8) !void {
-        if (row_key.len > self.row_key_storage.len) return error.RowKeyTooLong;
-
-        @memcpy(self.row_key_storage[0..row_key.len], row_key);
-        self.row_key_bytes_count = row_key.len;
-    }
-
-    fn copy_field_key(self: *@This(), field_key: []const u8) ![]const u8 {
-        assert(field_key.len > 0);
-        if (field_key.len > self.field_key_storage.len - self.field_key_bytes_count) {
-            return error.FieldKeyStorageTooSmall;
-        }
-
-        const start = self.field_key_bytes_count;
-        self.field_key_bytes_count += field_key.len;
-        @memcpy(self.field_key_storage[start..self.field_key_bytes_count], field_key);
-        return self.field_key_storage[start..self.field_key_bytes_count];
-    }
-
-    fn copy_json_value(self: *@This(), json_value: crdt.JsonValueBytes) !crdt.JsonValueBytes {
-        if (json_value.len > self.json_value_storage.len - self.json_value_bytes_count) {
-            return error.ValueStorageTooSmall;
-        }
-
-        const start = self.json_value_bytes_count;
-        self.json_value_bytes_count += json_value.len;
-        @memcpy(self.json_value_storage[start..self.json_value_bytes_count], json_value);
-        return self.json_value_storage[start..self.json_value_bytes_count];
     }
 
     fn copy_dot(self: *@This(), dot: crdt.Dot) crdt.Dot {
@@ -243,9 +236,11 @@ pub const ORMapRowPoolSlot = struct {
         table_name: []const u8,
         row_key: crdt.RowKey,
     ) !void {
+        try check_identity(table_name, row_key);
         self.reset();
-        try self.put_table_name(table_name);
-        try self.put_row_key(row_key);
+        store_identity(self, table_name, row_key);
+        self.row.table_name = self.table_name_storage[0..table_name.len];
+        self.row.row_key = self.row_key_storage[0..row_key.len];
 
         assert(self.row.table_name.len == table_name.len);
         assert(self.row.row_key.len == row_key.len);
@@ -254,22 +249,6 @@ pub const ORMapRowPoolSlot = struct {
         assert(self.row.fields.count == 0);
         assert(!self.row.tombstone.is_active());
         assert(self.row.tombstone.version_vector.count == 0);
-    }
-
-    fn put_table_name(self: *@This(), table_name: []const u8) !void {
-        if (table_name.len > self.table_name_storage.len) return error.TableNameTooLong;
-
-        @memcpy(self.table_name_storage[0..table_name.len], table_name);
-        self.table_name_bytes_count = table_name.len;
-        self.row.table_name = self.table_name_storage[0..self.table_name_bytes_count];
-    }
-
-    fn put_row_key(self: *@This(), row_key: []const u8) !void {
-        if (row_key.len > self.row_key_storage.len) return error.RowKeyTooLong;
-
-        @memcpy(self.row_key_storage[0..row_key.len], row_key);
-        self.row_key_bytes_count = row_key.len;
-        self.row.row_key = self.row_key_storage[0..self.row_key_bytes_count];
     }
 
     pub fn put_field(
@@ -286,8 +265,11 @@ pub const ORMapRowPoolSlot = struct {
         assert(field_exists_before or self.row.fields.count < constants.crdt_fields_count_max);
         const fields_count_before = self.row.fields.count;
 
-        const stored_field_key = try self.copy_field_key(field_key);
-        const stored_json_value = try self.copy_json_value(json_value);
+        if (field_key.len > self.field_key_storage.len - self.field_key_bytes_count) return error.FieldKeyStorageTooSmall;
+        if (json_value.len > self.json_value_storage.len - self.json_value_bytes_count) return error.ValueStorageTooSmall;
+
+        const stored_field_key = store_bytes(&self.field_key_storage, &self.field_key_bytes_count, field_key);
+        const stored_json_value = store_bytes(&self.json_value_storage, &self.json_value_bytes_count, json_value);
         self.row.fields.put(stored_field_key, stored_json_value, dot);
 
         const client_index = self.row.fields.get_client_index(field_key, dot.client_id).?;
@@ -312,29 +294,6 @@ pub const ORMapRowPoolSlot = struct {
         assert(self.row.tombstone.is_active());
         assert(std.meta.eql(self.row.tombstone.dot.?, dot));
         assert(self.row.tombstone.version_vector.count == 0);
-    }
-
-    fn copy_field_key(self: *@This(), field_key: []const u8) ![]const u8 {
-        assert(field_key.len > 0);
-        if (field_key.len > self.field_key_storage.len - self.field_key_bytes_count) {
-            return error.FieldKeyStorageTooSmall;
-        }
-
-        const start = self.field_key_bytes_count;
-        self.field_key_bytes_count += field_key.len;
-        @memcpy(self.field_key_storage[start..self.field_key_bytes_count], field_key);
-        return self.field_key_storage[start..self.field_key_bytes_count];
-    }
-
-    fn copy_json_value(self: *@This(), json_value: crdt.JsonValueBytes) !crdt.JsonValueBytes {
-        if (json_value.len > self.json_value_storage.len - self.json_value_bytes_count) {
-            return error.ValueStorageTooSmall;
-        }
-
-        const start = self.json_value_bytes_count;
-        self.json_value_bytes_count += json_value.len;
-        @memcpy(self.json_value_storage[start..self.json_value_bytes_count], json_value);
-        return self.json_value_storage[start..self.json_value_bytes_count];
     }
 
     fn reset(self: *@This()) void {
@@ -555,6 +514,46 @@ test "pool slots reserve operation storage" {
     try std.testing.expectEqual(@as(usize, 0), row_slot.row.fields.count);
     row_slot.put_tombstone_dot(.{ .client_id = test_client_id("client"), .version = 1 });
     try std.testing.expectEqual(@as(usize, 0), row_slot.row.tombstone.version_vector.count);
+}
+
+test "failed writes preserve the row and leave room for an exact-fit retry" {
+    var slot: ORMapRowPoolSlot = undefined;
+    try slot.init();
+    try slot.init_row("users", "r");
+    const dot = crdt.Dot{ .client_id = test_client_id("a"), .version = 1 };
+    try slot.put_field("x", "1", dot);
+
+    const value: *const [constants.crdt_json_value_byte_capacity]u8 = &@splat('1');
+    const key: *const [constants.crdt_field_key_byte_capacity]u8 = &@splat('k');
+    try std.testing.expectError(error.ValueStorageTooSmall, slot.put_field("y", value, dot));
+    try std.testing.expectError(error.FieldKeyStorageTooSmall, slot.put_field(key, "2", dot));
+    try slot.put_field(key[1..], value[1..], dot);
+    const long_key: [constants.crdt_row_key_byte_capacity + 1]u8 = @splat('r');
+    try std.testing.expectError(error.RowKeyTooLong, slot.init_row("other", &long_key));
+    try std.testing.expectEqualStrings("users", slot.row.table_name);
+    try std.testing.expectEqualStrings("r", slot.row.row_key);
+    try std.testing.expectEqualStrings("1", slot.row.fields.get("x").?.value);
+    try std.testing.expectEqualStrings(value[1..], slot.row.fields.get(key[1..]).?.value);
+}
+
+test "failed batches leave the operation slot available for retry" {
+    var slot: CRDTOperationPoolSlot = undefined;
+    try slot.init();
+    const dot = crdt.Dot{ .client_id = test_client_id("a"), .version = 1 };
+    const value: *const [constants.crdt_json_value_byte_capacity]u8 = &@splat('1');
+    const key: *const [constants.crdt_field_key_byte_capacity]u8 = &@splat('k');
+    try std.testing.expectError(error.ValueStorageTooSmall, slot.init_set_row_operation("users", "r", dot, &.{
+        .{ .field_key = "x", .json_value = "1" },
+        .{ .field_key = "y", .json_value = value },
+    }));
+    try std.testing.expect(slot.active_operation == null);
+    try std.testing.expectError(error.FieldKeyStorageTooSmall, slot.init_set_row_operation("users", "r", dot, &.{
+        .{ .field_key = "x", .json_value = "1" },
+        .{ .field_key = key, .json_value = "2" },
+    }));
+    try std.testing.expect(slot.active_operation == null);
+    try slot.init_set_row_operation("users", "r", dot, &.{.{ .field_key = key, .json_value = value }});
+    try std.testing.expectEqualStrings(value, slot.operation.set_row.fields.get(key).?);
 }
 
 test "operation slot copies operation identity strings" {
