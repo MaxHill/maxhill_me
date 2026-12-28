@@ -15,7 +15,9 @@ export function picker(options: {
         const selected = event.detail.selected[0];
         const value = selected === "no-project" ? "" : selected;
         if (value !== undefined && value !== options.value) { options.onPick(value); }
-      }}>${options.choices.map((choice) => html`<m-option value=${choice.value || "no-project"}
+      }}><svg slot="after" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"
+        fill="none" stroke="currentColor" stroke-width="1.5"><path d="m4 6 4 4 4-4"/></svg>
+      ${options.choices.map((choice) => html`<m-option value=${choice.value || "no-project"}
         ?selected=${live(choice.value === options.value)}>${choice.label}</m-option>`)}
     </m-combobox>`);
 }

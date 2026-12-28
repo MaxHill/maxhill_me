@@ -2,8 +2,10 @@ import { MElement } from "@maxhill/web-component-utils";
 import { html, svg, render } from "lit-html";
 import { repeat } from "lit-html/directives/repeat.js";
 import { getDB, type DB, type Task, type Project } from "../db";
-import { itemPath, page } from "../parts/page";
-import { reorder } from "../parts/reorder";
+import { itemPath, page, projectLink } from "../parts/page";
+import { tenantInPath } from "../../../shared/tenant-data";
+import { listHeading, reorder } from "../parts/reorder";
+import { offerUndo } from "../parts/notice";
 import { ordered } from "../order";
 import { goTo, PageCommands } from "../page-commands";
 import { playCompletionReward } from "@maxhill/button-sounds/reward";
@@ -57,16 +59,24 @@ export class MTasksPage extends MElement {
     this.projects = projects;
     this.tasks = ordered(tasks, "tasks", projectId);
     this.loaded = true;
+    const focused = this.querySelector(".task-status:focus");
+    const row = focused?.closest("li");
+    const neighbor = row?.nextElementSibling ?? row?.previousElementSibling;
     this.render();
+    if (focused && !focused.isConnected) {
+      const next = neighbor?.isConnected && neighbor.querySelector<HTMLElement>(".task-status");
+      (next || this.querySelector<HTMLElement>(".completed-tasks > button")
+        || this.querySelector<HTMLElement>(".task-status"))?.focus();
+    }
   }
 
   private toggle = async (task: Task) => {
     try {
-      await this.db.table("tasks").set(task._key, {
-        status: task.status === "todo" ? "done" : "todo",
-      });
+      const status = task.status === "todo" ? "done" : "todo";
+      await this.db.table("tasks").set(task._key, { status });
       if (task.status === "todo") { playCompletionReward(); }
-      this.message = `${task.title}: ${task.status === "todo" ? "done" : "todo"}.`;
+      this.message = "";
+      offerUndo(this, this.db, { ...task, status });
     } catch (error) {
       this.message = `Could not change status: ${String(error)}`;
     }
@@ -77,7 +87,7 @@ export class MTasksPage extends MElement {
     const tasks = this.tasks.filter((task) => task.status === status);
     const label = status === "todo" ? "To do" : "Completed";
     return html`<section class="task-group" aria-labelledby=${`group-${status}`}>
-      <h2 id=${`group-${status}`}>${label}<span class="count">${tasks.length}</span></h2>
+      ${listHeading(status, label, tasks.length)}
       ${tasks.length ? html`<m-reorder-list><ul class="task-list">
         ${repeat(tasks, (task) => task._key, (task) => html`
           <li class="task-row" data-status=${status}>
@@ -95,9 +105,8 @@ export class MTasksPage extends MElement {
               ${task.description
                 ? html`<span class="task-description">${task.description}</span>` : ""}
             </a>
-            ${this.hasAttribute("project-key") ? "" : html`<span class="task-project">
-              ${this.projects.find((project) => project._key === task.projectId)?.title
-                ?? (task.projectId ? "Unavailable project" : "No project")}</span>`}
+            ${this.hasAttribute("project-key") ? ""
+              : projectLink(this.projects, task.projectId, "tasks")}
             ${reorder({ db: this.db, table: "tasks", projectId: this.getAttribute("project-key"),
               rows: this.tasks, visible: tasks, row: task, label: task.title,
               result: (message) => { this.message = message; this.render(); } })}
@@ -126,6 +135,7 @@ export class MTasksPage extends MElement {
           group: "Status", run: () => void this.toggle(task) },
     ]) : []);
     const content = html`
+        <div class="inline-capture"></div>
         <p class="save-status" role="status" data-error=${this.failed
           || this.message.startsWith("Could not")}>${this.message}</p>
         ${this.failed ? html`<p>Your local data has not been changed.</p>
@@ -140,7 +150,8 @@ export class MTasksPage extends MElement {
                     <span class="count">${this.tasks.filter((task) => task.status === "done")
                       .length}</span></button>
                   ${this.showCompleted ? this.group("done") : ""}</div>` : ""}`
-          : html`<p class="empty-copy">No tasks yet. Use + Add to capture one.</p>`}`;
+          : html`<p class="empty-copy">No tasks yet.</p>
+            ${tenantInPath() ? "" : html`<p class="empty-copy">Saved in this browser only.</p>`}`}`;
     render(this.hasAttribute("project-key") ? html`<section class="project-tasks"
       aria-label="Project tasks">${content}</section>`
       : page({ title: "All tasks", content }), this);

@@ -105,7 +105,7 @@ async function show(pathname = window.location.pathname,
   const itemKey = pathKey(item?.[2] ?? "");
   const fragment = item ? item[1] === "fragments" : list?.endsWith("/fragments");
   document.querySelector<HTMLButtonElement>(".toolbar-add")!.hidden = path === null;
-  document.querySelector<HTMLAnchorElement>(".app-home")!.href = scopedPath("/projects");
+  document.querySelector<HTMLAnchorElement>(".app-home")!.href = scopedPath("/");
   document.querySelector<HTMLAnchorElement>(".search-link")!.href = scopedPath("/search");
   render(html`${prepared.controls}${path === null ? html`` : html`
     <m-workspace-nav path=${list} project-key=${projectKey}></m-workspace-nav>
@@ -118,11 +118,14 @@ async function show(pathname = window.location.pathname,
           return-path=${origin}></m-task-page>`}
       </section>` : ""}
     </div>
-    <m-task-add project-key=${projectKey} kind=${fragment ? "fragment" : "task"}></m-task-add>`}`,
+    <m-task-add project-key=${projectKey} kind=${fragment ? "fragment" : "task"}></m-task-add>
+    <div class="workspace-notice" role="status"></div>`}`,
   app);
   const selected = item ? contentPath(pathname) : "";
   app.dataset["selectedPath"] = selected;
   if (previousPath && previousPath !== pathname) {
+    const notice = app.querySelector<HTMLElement>(".workspace-notice:not(:has(button))");
+    if (notice) { render(html``, notice); }
     if (scrollToTop && (!desktop.matches || list !== previousList)) { window.scrollTo(0, 0); }
     requestAnimationFrame(() => {
       if (version === routeVersion) {
@@ -138,12 +141,16 @@ async function show(pathname = window.location.pathname,
 }
 
 const markSelected = () => {
+  const listVisible = desktop.matches || !app.querySelector(".workspace-detail");
+  app.querySelector<MTaskAdd>("m-task-add")?.attachTo(listVisible
+    ? app.querySelector<HTMLElement>(".workspace-list .inline-capture") : null);
   for (const link of app.querySelectorAll<HTMLAnchorElement>(".workspace-list a[data-item]")) {
     const selected = contentPath(link.pathname) === app.dataset["selectedPath"];
     if (selected) { link.setAttribute("aria-current", "true"); }
     else { link.removeAttribute("aria-current"); }
   }
 };
+desktop.addEventListener("change", markSelected);
 new MutationObserver(markSelected).observe(app, { childList: true, subtree: true,
   attributes: true, attributeFilter: ["data-selected-path", "href"] });
 

@@ -3,6 +3,7 @@ import { html, render } from "lit-html";
 import { getDB, type DB, type Task, type Project } from "../db";
 import { page } from "../parts/page";
 import { taskForm } from "../parts/task-form";
+import { offerUndo } from "../parts/notice";
 import { picker } from "../parts/picker";
 import { goTo, PageCommands } from "../page-commands";
 import { playCompletionReward } from "@maxhill/button-sounds/reward";
@@ -132,6 +133,7 @@ export class MTaskPage extends MElement {
     try {
       await this.db.table("tasks").set(task._key, { status });
       if (completed) { playCompletionReward(); }
+      offerUndo(this, this.db, { ...task, status });
       this.setMessage("Saved on this device. Changes sync when connected.");
     } catch (error) {
       if (this.task === task) {

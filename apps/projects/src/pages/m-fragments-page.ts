@@ -3,9 +3,11 @@ import { html, render } from "lit-html";
 import { repeat } from "lit-html/directives/repeat.js";
 import { live } from "lit-html/directives/live.js";
 import { getDB, type DB, type Fragment, type Project } from "../db";
-import { itemPath, page, pathKey } from "../parts/page";
+import { itemPath, page, pathKey, projectLink } from "../parts/page";
+import { signal } from "../parts/fragment-help";
+import { offerUndo } from "../parts/notice";
 import { picker } from "../parts/picker";
-import { reorder } from "../parts/reorder";
+import { listHeading, reorder } from "../parts/reorder";
 import { ordered } from "../order";
 import { tenantInPath } from "../../../shared/tenant-data";
 
@@ -152,7 +154,8 @@ export class MFragmentsPage extends MElement {
     if (!this.db) { return; }
     try {
       await this.db.table("fragments").set(fragment._key, { archived: !fragment.archived });
-      this.message = fragment.archived ? "Fragment restored." : "Fragment archived.";
+      this.message = "";
+      offerUndo(this, this.db, { ...fragment, archived: !fragment.archived });
     } catch (error) { this.message = `Could not change fragment: ${String(error)}.`; }
     this.render();
   }
@@ -207,15 +210,19 @@ export class MFragmentsPage extends MElement {
   private list(fragments: Fragment[], projectKey: string | null, rows: Fragment[]) {
     const from = projectKey ? `/projects/${encodeURIComponent(projectKey)}/fragments`
       : "/fragments";
-    return html`<m-reorder-list><ul class="fragment-list">
+    const archived = fragments[0]?.archived;
+    return html`${listHeading(archived ? "archived" : "active",
+      archived ? "Archived" : "Active", fragments.length)}
+      <m-reorder-list><ul class="fragment-list">
       ${repeat(fragments, (fragment) => fragment._key,
       (fragment) => html`<li class="fragment-row">
+      ${signal}
       <a data-item class="fragment-link"
         href=${itemPath("fragments", fragment._key, from)}>
         <span class="fragment-preview">${fragment.text}</span>
-        ${projectKey ? "" : html`<span class="fragment-meta">
-          ${this.projectName(fragment.projectId)}</span>`}
-      </a>${reorder({ db: this.db!, table: "fragments", projectId: projectKey,
+      </a>
+      ${projectKey ? "" : projectLink(this.projects, fragment.projectId, "fragments")}
+      ${reorder({ db: this.db!, table: "fragments", projectId: projectKey,
         rows, visible: fragments, row: fragment, label: fragment.text.split("\n")[0]!.slice(0, 80),
         result: (message) => { this.message = message; this.render(); } })}</li>`)}
       </ul></m-reorder-list>`;
@@ -250,6 +257,7 @@ export class MFragmentsPage extends MElement {
     const active = fragments.filter((fragment) => !fragment.archived);
     const archived = fragments.filter((fragment) => fragment.archived);
     const content = html`<section class="fragments" aria-label="Fragments">
+      <div class="inline-capture"></div>
       <p class="save-status" role="status" data-error=${this.failed ||
         this.message.startsWith("Could not")}>${this.message}</p>
       ${this.failed ? html`<p>Your local data has not been changed.</p>` : !this.loaded
@@ -269,6 +277,6 @@ export class MFragmentsPage extends MElement {
           <span class="count">${archived.length}</span>
         </button>${this.showArchived ? this.list(archived, projectKey, rows) : ""}</div>` : ""}
       `}</section>`;
-    render(projectKey ? content : page({ title: "Fragments", content }), this);
+    render(projectKey ? content : page({ title: "All fragments", content }), this);
   }
 }

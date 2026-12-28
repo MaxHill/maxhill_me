@@ -1,8 +1,22 @@
 import { html } from "lit-html";
 import type { DB, Fragment, Project, Task } from "../db";
 import { moveRow } from "../order";
+import { notice } from "./notice";
 
 type Row = Task | Project | Fragment;
+
+export function listHeading(id: string, label: string, count: number) {
+  return html`<div class="list-heading">
+    <h2 id=${`group-${id}`}>${label}<span class="count">${count}</span></h2>
+    ${count < 2 ? "" : html`<button type="button" id=${`reorder-${id}`} class="quiet-action"
+      aria-pressed="false" @click=${(event: Event) => {
+        const button = event.currentTarget as HTMLButtonElement;
+        button.ariaPressed = String(button.ariaPressed !== "true");
+      }}><span>Reorder</span><span>Done</span></button>
+      <m-command command="click" commandfor=${`#reorder-${id}`} data-group="Order"
+        data-label=${`Toggle reorder: ${label}`}></m-command>`}
+  </div>`;
+}
 
 export function reorder<T extends Row>(options: {
   db: DB;
@@ -26,7 +40,8 @@ export function reorder<T extends Row>(options: {
     handle.dataset["moving"] = "";
     try {
       await moveRow({ db, table, projectId, rows, source: row, target, after: offset > 0 });
-      result(`Moved ${label} to ${index + offset + 1} of ${visible.length}.`, false);
+      result("", false);
+      notice(handle, `Moved ${label} to ${index + offset + 1} of ${visible.length}.`);
     } catch (error) {
       result(`Could not move ${label}. ${error instanceof Error ? error.message : error}`, true);
     } finally {

@@ -1,12 +1,14 @@
 import { MElement } from "@maxhill/web-component-utils";
-import { html, render } from "lit-html";
+import { html, nothing, render } from "lit-html";
 import { live } from "lit-html/directives/live.js";
 import { getDB, type DB, type Project } from "../db";
-import { goTo, PageCommands } from "../page-commands";
+import { PageCommands } from "../page-commands";
+import { notice } from "./notice";
+import { fragmentHelp } from "./fragment-help";
 import { picker } from "./picker";
 
 type Kind = "task" | "fragment";
-type Draft = { text: string; description: string; projectId: string };
+type Draft = { text: string; description: string; projectId: string; error: string };
 
 /** One on-demand composer, with a draft per item type and workspace. */
 export class MTaskAdd extends MElement {
@@ -14,19 +16,40 @@ export class MTaskAdd extends MElement {
   private commands = new PageCommands();
   private db?: DB;
   private projects: Project[] = [];
-  private drafts: Partial<Record<Kind, Draft>> = {};
+  private drafts = new Map<string, Draft>();
+  private inline: HTMLElement | null = null;
+  private expanded = false;
+  private origin = "";
+  private defaultKind: Kind = "task";
   private kind: Kind = "task";
   private busy = false;
   private message = "";
-  private notice = "";
   private unsubscribe?: () => void;
-  private stopNotice?: number;
   private version = 0;
+  private get draftKey() { return `${this.kind}:${this.origin}`; }
   private get draft(): Draft {
-    return this.drafts[this.kind] ??= { text: "", description: "",
-      projectId: this.getAttribute("project-key") ?? "" };
+    let draft = this.drafts.get(this.draftKey);
+    if (!draft) {
+      draft = { text: "", description: "", projectId: this.origin, error: "" };
+      this.drafts.set(this.draftKey, draft);
+    }
+    return draft;
   }
   private get dialog() { return this.querySelector("dialog"); }
+
+  // The router retains this element for the workspace, even when a list unmounts.
+  attachTo(target: HTMLElement | null) {
+    const origin = this.getAttribute("project-key") ?? "";
+    const kind = this.getAttribute("kind") === "fragment" ? "fragment" : "task";
+    if (target === this.inline && origin === this.origin && kind === this.defaultKind) { return; }
+    if (this.inline) { render(nothing, this.inline); }
+    this.dialog?.close();
+    this.inline = target;
+    this.origin = origin;
+    this.defaultKind = this.kind = kind;
+    this.expanded = false;
+    this.render();
+  }
 
   async connectedCallback() {
     this.render();
@@ -53,7 +76,6 @@ export class MTaskAdd extends MElement {
     this.stopTrackingViewport();
     this.commands.clear();
     this.unsubscribe?.();
-    clearTimeout(this.stopNotice);
     this.version++;
   }
 
@@ -76,18 +98,24 @@ export class MTaskAdd extends MElement {
 
   private trigger = (event: MouseEvent) => {
     if ((event.target as Element).closest("[data-quick-add]")) {
-      this.open(this.getAttribute("kind") === "fragment" ? "fragment" : "task");
+      this.open(this.kind);
     }
   };
 
   private open(kind: Kind) {
     if (this.dialog?.open) { return; }
-    this.selectKind(kind);
-    this.dialog?.showModal();
-    visualViewport?.addEventListener("resize", this.positionDialog);
-    visualViewport?.addEventListener("scroll", this.positionDialog);
-    this.positionDialog();
-    this.querySelector<HTMLElement>("[autofocus]")?.focus();
+    this.expanded = true;
+    this.kind = kind;
+    this.render();
+    if (this.inline) {
+      this.inline.scrollIntoView({ block: "nearest" });
+    } else {
+      this.dialog?.showModal();
+      visualViewport?.addEventListener("resize", this.positionDialog);
+      visualViewport?.addEventListener("scroll", this.positionDialog);
+      this.positionDialog();
+    }
+    (this.inline ?? this).querySelector<HTMLElement>("[data-entry]")?.focus();
   }
 
   private positionDialog = () => {
@@ -108,28 +136,31 @@ export class MTaskAdd extends MElement {
     visualViewport?.removeEventListener("scroll", this.positionDialog);
   };
 
-  private selectKind(kind: Kind) {
-    this.kind = kind;
-    if (!this.draft.text && !this.draft.description) { delete this.drafts[kind]; }
+  private minimise = () => {
+    if (this.busy) { return; }
+    this.dialog?.close();
+    this.expanded = false;
     this.render();
-  }
+    this.inline?.querySelector<HTMLElement>(".capture-preview")?.focus();
+  };
 
   private create = async (event: SubmitEvent) => {
     event.preventDefault();
     const form = event.currentTarget as HTMLFormElement;
     const draft = this.draft;
+    const draftKey = this.draftKey;
     const kind = this.kind;
     const text = draft.text.trim();
-    const input = form.querySelector<HTMLInputElement | HTMLTextAreaElement>("[autofocus]")!;
+    const input = form.querySelector<HTMLInputElement | HTMLTextAreaElement>("[data-entry]")!;
     const field = kind === "task" ? "a task title" : "fragment text";
     input.setCustomValidity(text ? "" : `Enter ${field}.`);
     if (!form.reportValidity() || this.busy || !this.db) { return; }
     if (draft.projectId && !this.projects.some((project) => project._key === draft.projectId)) {
-      this.message = "Choose an available project or No project.";
+      draft.error = "Choose an available project or No project.";
       this.render(); return;
     }
     this.busy = true;
-    this.message = "";
+    draft.error = "";
     this.render();
     try {
       const key = crypto.randomUUID();
@@ -141,72 +172,117 @@ export class MTaskAdd extends MElement {
         await this.db.table("fragments").set(key, { ...fields, text, archived: false });
       }
       if (!this.isConnected) { return; }
-      delete this.drafts[kind];
-      this.dialog?.close();
-      this.notice = kind === "task" ? "Task added." : "Fragment added.";
-      clearTimeout(this.stopNotice);
-      this.stopNotice = window.setTimeout(() => { this.notice = ""; this.render(); }, 2500);
-      const project = this.getAttribute("project-key");
+      this.drafts.delete(draftKey);
+      if (draftKey === this.draftKey) {
+        this.dialog?.close();
+        this.kind = this.defaultKind;
+        this.expanded = false;
+      }
+      const name = this.projects.find((project) => project._key === draft.projectId)?.title;
+      const message = `${kind === "task" ? "Task" : "Fragment"} added${name ? ` to ${name}` : ""}.`;
       const scope = draft.projectId ? `/projects/${encodeURIComponent(draft.projectId)}` : "";
       const destination = kind === "fragment" ? `${scope}/fragments` : scope || "/";
-      if ((project && project !== draft.projectId) || kind !== this.getAttribute("kind") ||
-        /\/(?:details|search|projects)$/.test(location.pathname)) {
-        goTo(destination);
-      }
+      notice(this, message, html`<a href=${destination}>View</a>`);
     } catch (error) {
-      this.message = `Could not add ${kind}: ${String(error)}. Your draft is kept.`;
+      draft.error = `Could not add ${kind}: ${String(error)}. Your draft is kept. Try again.`;
     }
     finally { this.busy = false; if (this.isConnected) { this.render(); } }
   };
 
-  private render() {
+  private form() {
     const draft = this.draft;
     const updateText = (event: Event) => {
       const input = event.target as HTMLInputElement | HTMLTextAreaElement;
       draft.text = input.value;
       input.setCustomValidity("");
     };
-    render(html`<dialog class="quick-add" aria-labelledby="quick-add-title"
-      @close=${this.stopTrackingViewport}
-      @cancel=${(event: Event) => { if (this.busy) { event.preventDefault(); } }}>
-      <div class="quick-add-heading"><h2 id="quick-add-title">Quick add</h2>
-        <button type="button" class="quiet-action" ?disabled=${this.busy}
-          @click=${() => this.dialog?.close()}>Close ×</button></div>
-      <form class="stack" data-gap="4" @submit=${(event: SubmitEvent) => void this.create(event)}
-        @keydown=${(event: KeyboardEvent) => {
-          if ((event.ctrlKey || event.metaKey) && event.key === "Enter" && !event.isComposing) {
-            event.preventDefault(); (event.currentTarget as HTMLFormElement).requestSubmit();
-          }
-        }}>
+    return html`<form class="stack capture-form" data-gap="2" aria-label="Quick add"
+      @submit=${this.create}>
         <fieldset ?inert=${this.busy} class="capture-fields stack" data-gap="3">
+          <div class="capture-entry">
+            ${this.kind === "task" ? html`<label class="field">New task title
+              <input name="title" data-entry required autocomplete="off" placeholder="Add a task…"
+                .value=${live(draft.text)} @input=${updateText}></label>` : html`
+              <label class="field">Fragment text<textarea name="text" data-entry required rows="2"
+                placeholder="What have you noticed?"
+                .value=${live(draft.text)} @input=${updateText}></textarea></label>`}
+            ${this.kind === "fragment" ? fragmentHelp("capture") : nothing}
+            ${this.inline ? html`<button type="button" class="icon-button minimise"
+              aria-label="Minimise capture" title="Minimise capture (Esc)" @click=${this.minimise}>
+              <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor"
+                stroke-width="1.5" aria-hidden="true"><path d="m4 13 6-6 6 6"/></svg>
+            </button>` : nothing}
+          </div>
+          ${this.kind === "task" ? html`<details class="disclosure" ?open=${!!draft.description}>
+            <summary>Description (optional)</summary>
+            <label class="field"><textarea rows="2" name="description"
+              aria-label="Description (optional)" .value=${live(draft.description)}
+              @input=${(event: Event) => {
+                draft.description = (event.target as HTMLTextAreaElement).value;
+              }}></textarea></label></details>` : nothing}
           <div class="capture-pickers stack" data-gap="3">
             ${picker({ label: "Type", value: this.kind,
               choices: [{ value: "task", label: "Task" }, { value: "fragment", label: "Fragment" }],
               onPick: (value) => { if (value === "task" || value === "fragment") {
-                this.selectKind(value);
+                this.kind = value; this.render();
               } } })}
             ${picker({ label: "Project", value: draft.projectId,
               choices: [{ value: "", label: "No project" },
                 ...(draft.projectId && !this.projects.some(({ _key }) => _key === draft.projectId)
                   ? [{ value: draft.projectId, label: "Unavailable project" }] : []),
                 ...this.projects.map((project) => ({ value: project._key, label: project.title }))],
-              onPick: (value) => { draft.projectId = value; } })}
+              onPick: (value) => { draft.projectId = value; this.render(); } })}
           </div>
-          ${this.kind === "task" ? html`
-            <label class="field">New task title<input name="title" autofocus required
-              autocomplete="off" .value=${live(draft.text)} @input=${updateText}></label>
-            <label class="field">Description (optional)<textarea rows="2" name="description"
-              .value=${live(draft.description)} @input=${(event: Event) => {
-                draft.description = (event.target as HTMLTextAreaElement).value;
-              }}></textarea></label>` : html`
-            <label class="field">Fragment text<textarea name="text" autofocus required rows="4"
-              .value=${live(draft.text)} @input=${updateText}></textarea></label>`}
         </fieldset>
-        <p class="save-status" role="status" data-error="true">${this.message}</p>
+        <p class="save-status" role="status" data-error="true">${draft.error || this.message}</p>
         <div class="form-actions"><button class="button" type="submit"
           ?disabled=${!this.db || this.busy}>
           Add ${this.kind}</button></div>
-      </form>
-    </dialog><output class="capture-notice" role="status">${this.notice}</output>`, this);
+      </form>`;
+  }
+
+  private keydown = (event: KeyboardEvent) => {
+    if (event.isComposing || document.querySelector(".fragment-help:popover-open")) { return; }
+    const target = event.target as HTMLElement;
+    if (target.closest('m-combobox[aria-expanded="true"]')) { return; }
+    if (event.key === "Escape") {
+      event.preventDefault(); this.minimise();
+    } else if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+      event.preventDefault(); target.closest("form")?.requestSubmit();
+    }
+  };
+
+  private preview() {
+    const draft = this.draft;
+    const other = this.kind === "task" ? "fragment" : "task";
+    const pending = this.drafts.get(`${other}:${this.origin}`);
+    const text = draft.text || draft.description;
+    return html`<div class="capture-entry"><button type="button" class="capture-preview"
+      aria-expanded="false" @focus=${(event: FocusEvent) => {
+        if (event.relatedTarget && (event.target as Element).matches(":focus-visible")) {
+          this.open(this.kind);
+        }
+      }}
+      @click=${() => this.open(this.kind)}>
+      <span aria-hidden="true">+</span><span>${text || (this.kind === "task"
+        ? "Add a task…" : "What have you noticed?")}</span>
+      ${text ? html`<small>Resume ${this.kind}</small>` : nothing}</button>
+      ${this.kind === "fragment" ? fragmentHelp("list") : nothing}</div>
+      ${pending?.text || pending?.description ? html`<button type="button" class="quiet-action"
+        @click=${() => this.open(other)}>Resume ${other}</button>` : nothing}`;
+  }
+
+  private render() {
+    if (this.inline) {
+      render(this.expanded ? this.form() : this.preview(), this.inline);
+    }
+    render(html`${this.inline ? nothing : html`<dialog class="quick-add"
+      aria-labelledby="quick-add-title" @close=${this.stopTrackingViewport}
+      @cancel=${(event: Event) => { if (this.busy) { event.preventDefault(); } }}>
+      <div class="quick-add-heading"><h2 id="quick-add-title">Quick add</h2>
+        <button type="button" class="quiet-action" ?disabled=${this.busy}
+          @click=${this.minimise}>Close ×</button></div>
+      ${this.expanded ? this.form() : nothing}</dialog>`}`, this);
+    (this.inline ?? this).querySelector("form")?.addEventListener("keydown", this.keydown, true);
   }
 }

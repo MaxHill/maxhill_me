@@ -1,4 +1,19 @@
 import { html, nothing, type TemplateResult } from "lit-html";
+import type { Project } from "../db";
+
+export function projectMark(key: string) {
+  const tone = key.charCodeAt(0) % 3;
+  return html`<i class="project-mark" data-tone=${tone} aria-hidden="true"></i>`;
+}
+
+export function projectLink(projects: Project[], key: string | undefined,
+  view: "tasks" | "fragments") {
+  if (!key) { return nothing; }
+  const project = projects.find((item) => item._key === key);
+  if (!project) { return html`<span class="task-project">Unavailable project</span>`; }
+  const href = `/projects/${encodeURIComponent(key)}${view === "fragments" ? "/fragments" : ""}`;
+  return html`<a class="task-project" href=${href}>${projectMark(key)}${project.title}</a>`;
+}
 
 export function page(options: {
   title: string;

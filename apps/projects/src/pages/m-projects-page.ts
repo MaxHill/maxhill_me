@@ -2,9 +2,9 @@ import { MElement } from "@maxhill/web-component-utils";
 import { html, render } from "lit-html";
 import { repeat } from "lit-html/directives/repeat.js";
 import { getDB, type DB, type Project } from "../db";
-import { page } from "../parts/page";
-import { reorder } from "../parts/reorder";
-import { ordered } from "../order";
+import { page, projectMark } from "../parts/page";
+import { listHeading, reorder } from "../parts/reorder";
+import { projectSummary, type ProjectSummary } from "../project-summary";
 import { goTo, PageCommands } from "../page-commands";
 
 /** Project metadata is independent of the items it groups. */
@@ -13,7 +13,7 @@ export class MProjectsPage extends MElement {
   static observedAttributes = ["project-key", "view"];
   private db!: DB;
   private projects: Project[] = [];
-  private counts = new Map<string, { total: number; done: number }>();
+  private counts: ProjectSummary["counts"] = new Map();
   private unsubscribe?: () => void;
   private commands = new PageCommands();
   private message = "";
@@ -40,21 +40,10 @@ export class MProjectsPage extends MElement {
   disconnectedCallback() { this.unsubscribe?.(); this.commands.clear(); }
   private async load() {
     const version = ++this.loadVersion;
-    const projects: Project[] = [];
-    for await (const project of this.db.table("projects").index("byCreatedAt").query()) {
-      projects.push(project);
-    }
-    const counts = new Map<string, { total: number; done: number }>();
-    for await (const task of this.db.table("tasks").index("byCreatedAt").query()) {
-      if (!task.projectId) { continue; }
-      const count = counts.get(task.projectId) ?? { total: 0, done: 0 };
-      count.total++;
-      if (task.status === "done") { count.done++; }
-      counts.set(task.projectId, count);
-    }
+    const { projects, counts } = await projectSummary(this.db);
     if (!this.isConnected || version !== this.loadVersion) { return; }
     this.counts = counts;
-    this.projects = ordered(projects, "projects");
+    this.projects = projects;
     this.loaded = true;
     this.render();
   }
@@ -134,7 +123,7 @@ export class MProjectsPage extends MElement {
       ${project ? description : html`<details class="disclosure">
         <summary>Add description</summary>${description}</details>`}
       ${project ? "" : html`<div class="form-actions">
-        <button type="submit" class="button" data-variant="secondary" ?disabled=${this.creating}>
+        <button type="submit" class="button" ?disabled=${this.creating}>
           ${this.creating ? "Creating…" : "Create project"}</button>
         ${this.projects.length ? html`<button type="button" class="button" data-variant="secondary"
           data-close-project
@@ -151,6 +140,7 @@ export class MProjectsPage extends MElement {
     const view = this.getAttribute("view") ?? "tasks";
     const base = `/projects/${encodeURIComponent(key ?? "")}`;
     const project = this.projects.find((item) => item._key === key);
+    const counts = this.counts.get(key ?? "");
     if (project && this.isConnected) { document.title = `${project.title} · Projects`; }
     this.commands.set([
       ...(!key && this.loaded ? [{ id: "new-project", label: "New project", group: "Projects",
@@ -162,7 +152,7 @@ export class MProjectsPage extends MElement {
       : "Opening project…") : "Projects",
       ...(key ? { back: { href: "/projects", label: "Projects" } } : {}),
       actions: !key && this.loaded && this.projects.length ? html`<button type="button"
-        class="button" data-variant="secondary" data-new-project aria-expanded=${this.adding}
+        class="button" data-new-project ?hidden=${this.adding} aria-expanded=${this.adding}
         aria-controls="new-project-form" @click=${this.openCreate}>New project</button>` : html``,
       content: html`
         <p class="save-status" role="status" data-error=${this.error}>${this.message}</p>
@@ -171,9 +161,10 @@ export class MProjectsPage extends MElement {
             @click=${() => location.reload()}>Reload projects</button>`
           : !this.loaded ? html`<p role="status">Opening projects…</p>` : key ? project ? html`
           <nav class="project-tabs" aria-label="Project views">
-            <a href=${base} aria-current=${view === "tasks" ? "page" : "false"}>Tasks</a>
+            <a href=${base} aria-current=${view === "tasks" ? "page" : "false"}>Tasks
+              <small aria-hidden="true">${counts && counts.total - counts.done}</small></a>
             <a href=${`${base}/fragments`} aria-current=${view === "fragments" ? "page" : "false"}>
-              Fragments</a>
+              Fragments <small aria-hidden="true">${counts?.fragments}</small></a>
             <a href=${`${base}/details`} aria-current=${view === "details" ? "page" : "false"}>
               Details</a>
           </nav>
@@ -184,18 +175,21 @@ export class MProjectsPage extends MElement {
               message="This project does not exist in this workspace."></m-empty-state>`
           : html`
             <div class="project-overview" ?hidden=${this.adding}>
-            ${this.projects.length ? html`<div class="list-heading"><span>Project</span>
-              <span>Progress</span></div>` : ""}
+            ${this.projects.length ? listHeading("projects", "Overview", this.projects.length) : ""}
             <m-reorder-list><ul class="project-list">
             ${repeat(this.projects, (item) => item._key, (item) => {
-              const count = this.counts.get(item._key) ?? { total: 0, done: 0 };
+              const count = this.counts.get(item._key)!;
               return html`<li><a href=${`/projects/${item._key}`}>
+                ${projectMark(item._key)}
                 <div class="project-copy"><strong>${item.title}</strong>
-                  <span>${item.description || "No description yet"}</span></div>
-                <div class="project-progress"><span>${count.total
-                  ? `${count.done} / ${count.total} done` : "No tasks yet"}</span>
-                  ${count.total ? html`<progress max=${count.total} value=${count.done}
-                    aria-label=${`${item.title} completed tasks`}></progress>` : ""}</div>
+                  ${item.description ? html`<span>${item.description}</span>` : ""}
+                  ${count.next ? html`<span class="project-next">Next: ${count.next}</span>` : ""}
+                  <span>${count.total - count.done} open · ${count.fragments}
+                    ${count.fragments === 1 ? "fragment" : "fragments"}</span></div>
+                ${count.total ? html`<div class="project-progress">
+                  <span>${count.done} / ${count.total} done</span>
+                  <progress max=${count.total} value=${count.done}
+                    aria-label=${`${item.title} completed tasks`}></progress></div>` : ""}
                 <span class="project-arrow" aria-hidden="true">↗</span>
               </a>${reorder({ db: this.db, table: "projects", rows: this.projects,
                 visible: this.projects, row: item, label: item.title, result: (message, error) => {
