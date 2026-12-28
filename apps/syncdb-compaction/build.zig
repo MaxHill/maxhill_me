@@ -43,6 +43,11 @@ pub fn build(b: *std.Build) void {
         },
     });
 
+    const zqlite = b.dependency("zqlite", .{
+        .target = target,
+        .optimize = optimize,
+    });
+
     const mod = b.addModule("syncdb_compaction", .{
         // The root source file is the "entry point" of this module. Users of
         // this module will only be able to access public declarations contained
@@ -54,9 +59,11 @@ pub fn build(b: *std.Build) void {
         // Later on we'll use this module as the root module of a test executable
         // which requires us to specify a target.
         .target = target,
+        .link_libc = true, // Needed for zqlite
         .imports = &.{
             .{ .name = "stdx", .module = stdx },
             .{ .name = "config", .module = config },
+            .{ .name = "zqlite", .module = zqlite.module("zqlite") },
         },
     });
 
@@ -90,7 +97,6 @@ pub fn build(b: *std.Build) void {
             // definition if desireable (e.g. firmware for embedded devices).
             .target = target,
             .optimize = optimize,
-            .link_libc = true, // Needed for zqlite
             // List of modules available for import in source files part of the
             // root module.
             .imports = &.{
@@ -104,12 +110,6 @@ pub fn build(b: *std.Build) void {
             },
         }),
     });
-
-    const zqlite = b.dependency("zqlite", .{
-        .target = target,
-        .optimize = optimize,
-    });
-    exe.root_module.addImport("zqlite", zqlite.module("zqlite"));
 
     // This declares intent for the executable to be installed into the
     // install prefix when running `zig build` (i.e. when executing the default

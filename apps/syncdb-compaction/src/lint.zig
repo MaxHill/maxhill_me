@@ -28,13 +28,10 @@ const ForbiddenName = struct {
 };
 
 const forbidden_names = [_]ForbiddenName{
-    .{ .name = "arg", .suggestion = "argument" },
-    .{ .name = "args", .suggestion = "arguments" },
     .{ .name = "buf", .suggestion = "buffer" },
     .{ .name = "cfg", .suggestion = "configuration" },
     .{ .name = "dest", .suggestion = "destination" },
     .{ .name = "dst", .suggestion = "destination" },
-    .{ .name = "err", .suggestion = "error" },
     .{ .name = "errs", .suggestion = "errors" },
     .{ .name = "fn", .suggestion = "function" },
     .{ .name = "fmt", .suggestion = "format" },
@@ -73,10 +70,6 @@ pub fn suggestionForName(name: []const u8) ?[]const u8 {
 fn formatNameError(gpa: Allocator, name: []const u8, suggestion: []const u8) ![]u8 {
     assert(name.len > 0);
     assert(suggestion.len > 0);
-    // Preserve the OCaml wording for these two special cases.
-    if (std.ascii.eqlIgnoreCase(name, "err")) {
-        return try gpa.dupe(u8, "err abbriviation is not allowed use full names like: \"error\"");
-    }
     if (std.ascii.eqlIgnoreCase(name, "ptr")) {
         return try gpa.dupe(u8, "ptr abbriviation is not allowed use full names like: \"pointer\"");
     }
@@ -135,11 +128,12 @@ fn checkName(
     try appendError(gpa, errors, filename, start_line, end_line, message);
 }
 
-const NameCase = enum { snake_case, capital_case };
+const NameCase = enum { snake_case, capital_case, type_factory };
 
 fn matches_name_case(name: []const u8, name_case: NameCase) bool {
     assert(name.len > 0);
     switch (name_case) {
+        .type_factory => return matches_name_case(name, .capital_case) or matches_name_case(name, .snake_case),
         .snake_case => {
             if (!std.ascii.isLower(name[0])) return false;
             var separator = false;
@@ -181,7 +175,12 @@ fn check_name_case(
     if (name.len != 0 and matches_name_case(name, name_case)) return;
     const line: u32 = @intCast(tree.tokenLocation(0, name_token).line + 1);
     const message = try std.fmt.allocPrint(gpa, "{s} '{s}' must use {s}", .{
-        kind, spelling, if (name_case == .snake_case) "snake_case" else "CapitalCase",
+        kind, spelling,
+        switch (name_case) {
+            .snake_case => "snake_case",
+            .capital_case => "CapitalCase",
+            .type_factory => "CapitalCase or snake_case",
+        },
     });
     errdefer gpa.free(message);
     try appendError(gpa, errors, filename, line, line, message);
@@ -539,7 +538,8 @@ pub fn lintSource(
                 var buffer: [1]Ast.Node.Index = undefined;
                 const prototype = tree.fullFnProto(&buffer, node).?;
                 if (prototype.name_token) |name_token| {
-                    try check_name_case(gpa, tree, errors, filename, name_token, "function", .snake_case);
+                    const name_case: NameCase = if (functionReturnsType(tree, &prototype)) .type_factory else .snake_case;
+                    try check_name_case(gpa, tree, errors, filename, name_token, "function", name_case);
                 }
             },
             .@"comptime" => {
@@ -610,6 +610,9 @@ fn expectMessageContains(errors: []const LintError, needle: []const u8) !void {
 }
 
 test "name validator rejects banned abbreviations" {
+    try std.testing.expect(suggestionForName("arg") == null);
+    try std.testing.expect(suggestionForName("args") == null);
+    try std.testing.expect(suggestionForName("err") == null);
     try std.testing.expect(suggestionForName("buf") != null);
     try std.testing.expect(suggestionForName("buffer") == null);
     try std.testing.expect(suggestionForName("IDX") != null);
@@ -807,6 +810,9 @@ test "lint checks function and variable naming conventions" {
         \\const good_value = GoodType{};
         \\const external_alias = other.member;
         \\extern fn ExternalFunction() void;
+        \\extern fn SlotPoolType() type;
+        \\extern fn make_pool() type;
+        \\extern fn badFactory() type;
         \\fn badFunction() void {
         \\    const UpperLocal: bool = true;
         \\    assert(UpperLocal);
@@ -818,11 +824,12 @@ test "lint checks function and variable naming conventions" {
     try lintSource(std.testing.allocator, "synthetic.zig", source, &errors);
     try expectMessageContains(errors.items, "function 'badFunction' must use snake_case");
     try expectMessageContains(errors.items, "function 'ExternalFunction' must use snake_case");
+    try expectMessageContains(errors.items, "function 'badFactory' must use CapitalCase or snake_case");
     try expectMessageContains(errors.items, "variable 'bad_type' must use CapitalCase");
     try expectMessageContains(errors.items, "variable 'BAD_VALUE' must use snake_case");
     try expectMessageContains(errors.items, "variable 'UpperLocal' must use snake_case");
     try expectMessageContains(errors.items, "variable 'explicit_type' must use CapitalCase");
-    try std.testing.expectEqual(@as(usize, 6), errors.items.len);
+    try std.testing.expectEqual(@as(usize, 7), errors.items.len);
 }
 
 test "lint project sources" {

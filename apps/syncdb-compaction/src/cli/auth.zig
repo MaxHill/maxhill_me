@@ -122,13 +122,12 @@ pub fn login_main(
     _ = try result;
 
     // Step 3: After callback, exchange code for token
-    var token_allocator = std.heap.FixedBufferAllocator.init(token_buffer);
     const token = try auth.exchange_authorization_code(
         config,
         code,
         &pkce,
         io,
-        token_allocator.allocator(),
+        token_buffer,
         scratch_buffer,
     );
 

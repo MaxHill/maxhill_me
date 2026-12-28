@@ -53,7 +53,7 @@ pub fn main(frng: *FRNG, arena: std.mem.Allocator) !void {
 
                 var json_value_buffer: [constants.crdt_json_value_byte_capacity]u8 =
                     undefined;
-                const json_value = try randomJsonValue(frng, json_value_buffer[0..], 2);
+                const json_value = try random_json_value(frng, json_value_buffer[0..], 2);
 
                 try operation_slot.init_set_row_operation(
                     table_name,
@@ -134,7 +134,7 @@ fn assert_rows_equivalent(row: *const crdt.ORMapRow, other_row: *const crdt.ORMa
     }
 }
 
-fn randomJsonValue(frng: *FRNG, out: []u8, depth: u8) ![]const u8 {
+fn random_json_value(frng: *FRNG, out: []u8, depth: u8) ![]const u8 {
     assert(depth >= 0);
     assert(depth <= 4);
     const max_tag: u8 = if (depth == 0) 3 else 4;
@@ -157,8 +157,8 @@ fn randomJsonValue(frng: *FRNG, out: []u8, depth: u8) ![]const u8 {
         else => blk: {
             var left_buf: [128]u8 = undefined;
             var right_buf: [128]u8 = undefined;
-            const left = try randomJsonValue(frng, left_buf[0..], depth - 1);
-            const right = try randomJsonValue(frng, right_buf[0..], depth - 1);
+            const left = try random_json_value(frng, left_buf[0..], depth - 1);
+            const right = try random_json_value(frng, right_buf[0..], depth - 1);
 
             break :blk try std.fmt.bufPrint(
                 out,
