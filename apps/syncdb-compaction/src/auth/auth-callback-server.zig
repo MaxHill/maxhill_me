@@ -51,7 +51,11 @@ fn accept(stream: net.Stream, io: Io, code: *[]u8, state: *const [64]u8) !bool {
 
     while (server.reader.state == .ready) {
         var request = server.receiveHead() catch |err| switch (err) {
-            error.HttpConnectionClosing => return false,
+            error.HttpConnectionClosing, error.HttpRequestTruncated => return false,
+            error.ReadFailed => switch (stream_reader.err.?) {
+                error.ConnectionResetByPeer => return false,
+                else => |cause| return cause,
+            },
             else => return err,
         };
 
@@ -77,13 +81,13 @@ fn accept(stream: net.Stream, io: Io, code: *[]u8, state: *const [64]u8) !bool {
                     return error.InvalidState;
                 }
 
-                try request.respond(
-                    "Authentication successfull! \nBack to the terminal, nerd",
-                    .{},
-                );
-
+                // The target borrows the request buffer, which respond may reuse.
                 if (received_code.len > code.*.len) return error.CodeBufferTooSmall;
                 @memcpy(code.*[0..received_code.len], received_code);
+                try request.respond(
+                    "Authentication successfull! \nBack to the terminal, nerd",
+                    .{ .keep_alive = false },
+                );
                 code.* = code.*[0..received_code.len];
                 return true;
             },
@@ -127,6 +131,41 @@ pub fn parse_authorization_callback(target: []const u8) !struct { []const u8, []
     const received_code = code orelse return error.CodeParameterNotFound;
     if (received_code.len == 0) return error.CodeParameterHasNoValue;
     return .{ received_code, received_state };
+}
+
+test "an interrupted request does not abort the next callback" {
+    const io = std.testing.io;
+    const address = try net.IpAddress.parse("127.0.0.1", 0);
+    var server = try address.listen(io, .{});
+    defer server.deinit(io);
+    const state: [64]u8 = @splat('a');
+    var buffer: [16]u8 = undefined;
+    var code: []u8 = &buffer;
+
+    {
+        // Closing with unread data sends a TCP reset on Linux.
+        const peer = try server.socket.address.connect(io, .{ .mode = .stream });
+        const stream = try server.accept(io);
+        var output = stream.writer(io, &.{});
+        try output.interface.writeAll("unread");
+        peer.close(io);
+        try std.testing.expect(!try accept(stream, io, &code, &state));
+    }
+    {
+        const client = try server.socket.address.connect(io, .{ .mode = .stream });
+        defer client.close(io);
+        var writer = client.writer(io, &.{});
+        try writer.interface.writeAll("GET /callback?code=partial");
+    }
+    const client = try server.socket.address.connect(io, .{ .mode = .stream });
+    defer client.close(io);
+    var writer = client.writer(io, &.{});
+    try writer.interface.print("GET /callback?code=complete&state={s} HTTP/1.1\r\nHost: localhost\r\n\r\n", .{&state});
+    try writer.interface.flush();
+    var result: anyerror!void = {};
+    listen(io, &server, &code, &state, &result);
+    try result;
+    try std.testing.expectEqualStrings("complete", code);
 }
 
 test "Parse errors" {
