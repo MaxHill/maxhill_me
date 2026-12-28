@@ -837,6 +837,70 @@ test "apply_operation_to_row applies set_row set and remove_row to same row" {
     try std.testing.expect(row.tombstone.is_active());
 }
 
+test "checkpoint replay matches every four-step history of two clients and two fields" {
+    const Action = enum { a_x, b_x, a_y, b_y, a_remove, b_remove, a_remove_local, b_remove_local, checkpoint };
+    const actions = std.enums.values(Action);
+    const clients = [_]ClientId.Bytes{ test_client_id("a"), test_client_id("b") };
+    const values = [_][]const u8{ "1", "2", "3", "4" };
+    const empty = ORMapRow{ .table_name = "users", .row_key = "r", .fields = .{}, .tombstone = .{ .dot = null } };
+
+    // Each base-nine digit picks one action. Shorter histories are checked as prefixes.
+    for (0..std.math.pow(usize, actions.len, values.len)) |history| {
+        var remaining = history;
+        var full = empty;
+        var compacted = empty;
+        var last_write = [_]i32{ 0, 0 };
+        for (values, 1..) |value, step| {
+            const action = actions[remaining % actions.len];
+            remaining /= actions.len;
+            errdefer std.debug.print("history {d}, step {d}: {t}\n", .{ history, step, action });
+            if (action == .checkpoint) {
+                const checkpoint = compacted.checkpoint_for_row(@intCast(step));
+                compacted = empty;
+                apply_operation_to_row(&compacted, checkpoint);
+            } else {
+                const client = @backingInt(action) % 2;
+                const dot = Dot{ .client_id = clients[client], .version = @intCast(step) };
+                const operation: CRDTOperation = switch (action) {
+                    .a_x, .b_x, .a_y, .b_y => blk: {
+                        last_write[client] = dot.version;
+                        var fields = SetRowOperationFields{};
+                        fields.put(if (action == .a_x or action == .b_x) "x" else "y", value);
+                        break :blk .{ .set_row = .{ .table_name = "users", .row_key = "r", .fields = fields, .dot = dot } };
+                    },
+                    .a_remove, .b_remove, .a_remove_local, .b_remove_local => blk: {
+                        var tombstone = Tombstone{ .dot = dot };
+                        if (action == .a_remove or action == .b_remove) {
+                            tombstone = full.tombstone_for_remove(dot);
+                        } else if (last_write[client] > 0) {
+                            tombstone.version_vector.put_client_version_max(dot.client_id, last_write[client]);
+                        }
+                        break :blk .{ .remove_row = .{ .table_name = "users", .row_key = "r", .tombstone = tombstone } };
+                    },
+                    .checkpoint => unreachable,
+                };
+                apply_operation_to_row(&full, operation);
+                apply_operation_to_row(&compacted, operation);
+            }
+
+            try std.testing.expectEqual(full.tombstone.dot, compacted.tombstone.dot);
+            try std.testing.expectEqual(full.fields.count, compacted.fields.count);
+            for (clients) |client_id| {
+                try std.testing.expectEqual(full.tombstone.version_vector.get(client_id), compacted.tombstone.version_vector.get(client_id));
+                for ([_][]const u8{ "x", "y" }) |key| {
+                    const expected = full.fields.get_client_index(key, client_id);
+                    const actual = compacted.fields.get_client_index(key, client_id);
+                    try std.testing.expectEqual(expected != null, actual != null);
+                    if (expected) |index| {
+                        try std.testing.expectEqual(full.fields.field_dots[index], compacted.fields.field_dots[actual.?]);
+                        try std.testing.expectEqualStrings(full.fields.json_values[index], compacted.fields.json_values[actual.?]);
+                    }
+                }
+            }
+        }
+    }
+}
+
 test "checkpoint_row compacts a row log into an equivalent row" {
     const a = test_client_id("a");
     const b = test_client_id("b");
