@@ -375,6 +375,11 @@ Zig builtins start with `@`.
 
 ## Common project patterns
 
+When reviewing a public function that calls another in the same API, ask
+whether the callee still fits its external callers. If it needs an option
+only for internal use, move the shared logic into a private helper. Keep
+natural shortcuts such as `contains()` calling `get()`.
+
 Use assertions for invariants.
 
 ```zig
