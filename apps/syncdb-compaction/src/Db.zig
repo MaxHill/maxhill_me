@@ -32,6 +32,9 @@ pub fn deinit(self: @This()) void {
 }
 
 fn migrate(self: @This()) !void {
+    const writes = zqlite.c.sqlite3_total_changes64(self.conn.conn);
+    defer assert(zqlite.c.sqlite3_total_changes64(self.conn.conn) == writes);
+
     //  Auth table
     //  ------------------------------------------------------------------------
     try self.conn.exec(
@@ -58,6 +61,8 @@ fn migrate(self: @This()) !void {
 }
 
 fn validate_schema(self: @This(), table_name: []const u8, comptime expected_columns: anytype) !void {
+    assert(table_name.len > 0);
+    comptime assert(expected_columns.len > 0);
     var columns = try self.conn.rows("SELECT * FROM pragma_table_info(?1) ORDER BY cid", .{table_name});
     defer columns.deinit();
     inline for (expected_columns) |expected| {
@@ -77,6 +82,12 @@ fn validate_schema(self: @This(), table_name: []const u8, comptime expected_colu
 
 pub fn insert_auth_token(self: @This(), token: auth.OAuth2Token) !void {
     token.assert_valid();
+    // Every saved token must fit back into the caller's fixed read buffer.
+    const size = token.access_token.len + token.token_type.len +
+        (if (token.refresh_token) |refresh| refresh.len else 0) +
+        (if (token.scope) |scope| scope.len else 0);
+    if (size > auth.token_buffer_size) return error.TokenTooLarge;
+
     try self.conn.exec(
         \\INSERT INTO auth_tokens (
         \\  stable_id,
@@ -130,16 +141,42 @@ pub fn get_latest_auth_token(
         token.issued_at = row.int(4);
         token.scope = try token_allocator.dupe(u8, row.text(5));
 
+        // SQLite releases the row on return. Only the caller's storage survives.
+        for ([_]?[]const u8{ token.access_token, token.refresh_token, token.token_type, token.scope }) |field| {
+            const bytes = field orelse continue;
+            if (bytes.len > 0) assert(token_buffer_allocator.ownsSlice(@constCast(bytes)));
+        }
         return token;
     }
 
-    assert(self.conn.changes() == 1);
     return null;
 }
 
 //  ------------------------------------------------------------------------
 //  Tests
 //  ------------------------------------------------------------------------
+
+test "an empty database returns no token and oversized writes preserve the saved token" {
+    const db = try open(":memory:");
+    defer db.deinit();
+    try db.migrate();
+    var buffer: [auth.token_buffer_size]u8 = undefined;
+    try std.testing.expect(try db.get_latest_auth_token(&buffer) == null);
+
+    const access_token: [auth.token_buffer_size - "Bearer".len - "scope".len]u8 = @splat('a');
+    const token: auth.OAuth2Token = .{
+        .access_token = &access_token,
+        .scope = "scope",
+        .expires_in = 3600,
+        .issued_at = 100,
+    };
+    try db.insert_auth_token(token);
+    var oversized = token;
+    oversized.refresh_token = "x";
+    try std.testing.expectError(error.TokenTooLarge, db.insert_auth_token(oversized));
+    const saved = (try db.get_latest_auth_token(&buffer)) orelse return error.MissingAuthToken;
+    try std.testing.expectEqualStrings(token.access_token, saved.access_token);
+}
 
 test "repeating migration preserves the saved auth token" {
     const db = try open(":memory:");

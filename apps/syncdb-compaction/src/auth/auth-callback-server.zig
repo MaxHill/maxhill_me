@@ -10,8 +10,10 @@ const KiB = stdx.KiB;
 
 pub fn bind(io: Io, port: u16) !net.Server {
     assert(port > 9999);
-    const addr = try net.IpAddress.parse("127.0.0.1", port);
-    return try addr.listen(io, .{ .reuse_address = true });
+    const loopback: net.IpAddress = .{ .ip4 = .loopback(port) };
+    const server = try loopback.listen(io, .{ .reuse_address = true });
+    assert(server.socket.address.eql(&loopback));
+    return server;
 }
 
 pub fn listen(
@@ -21,6 +23,9 @@ pub fn listen(
     state: *const [64]u8,
     result: *anyerror!void,
 ) void {
+    for (state) |byte| assert(std.ascii.isDigit(byte) or (byte >= 'a' and byte <= 'f'));
+    const buffer = code.*;
+    assert(buffer.len > 0);
     while (true) {
         const stream = server.accept(io) catch |err| {
             log.err("failed to accept connection: {s}", .{@errorName(err)});
@@ -28,11 +33,16 @@ pub fn listen(
             return;
         };
         const captured = accept(stream, io, code, state) catch |err| {
+            assert(code.ptr == buffer.ptr and code.len == buffer.len);
             result.* = err;
             return;
         };
-        // Only break if it's actually a successfull request to /callback
-        if (captured) break;
+        assert(code.ptr == buffer.ptr);
+        if (captured) {
+            assert(code.len > 0 and code.len <= buffer.len);
+            break;
+        }
+        assert(code.len == buffer.len);
     }
 }
 
@@ -60,16 +70,7 @@ fn accept(stream: net.Stream, io: Io, code: *[]u8, state: *const [64]u8) !bool {
         };
 
         switch (request.upgradeRequested()) {
-            .other => |other_protocol| {
-                log.err("Not supported protocol, {s}", .{other_protocol});
-                assert(false);
-                return false;
-            },
-            .websocket => {
-                log.err("Not supported protocol, websocket", .{});
-                assert(false);
-                return false;
-            },
+            .other, .websocket => return false,
             .none => {
                 const target = request.head.target;
                 const query_start = std.mem.findScalar(u8, target, '?') orelse target.len;
@@ -133,7 +134,7 @@ pub fn parse_authorization_callback(target: []const u8) !struct { []const u8, []
     return .{ received_code, received_state };
 }
 
-test "an interrupted request does not abort the next callback" {
+test "interrupted requests and unsupported upgrades do not abort the next callback" {
     const io = std.testing.io;
     const address = try net.IpAddress.parse("127.0.0.1", 0);
     var server = try address.listen(io, .{});
@@ -150,6 +151,15 @@ test "an interrupted request does not abort the next callback" {
         try output.interface.writeAll("unread");
         peer.close(io);
         try std.testing.expect(!try accept(stream, io, &code, &state));
+    }
+    for ([_][]const u8{ "websocket", "h2c" }) |protocol| {
+        const peer = try server.socket.address.connect(io, .{ .mode = .stream });
+        defer peer.close(io);
+        var output = peer.writer(io, &.{});
+        try output.interface.print("GET /callback HTTP/1.1\r\nHost: localhost\r\nConnection: Upgrade\r\nUpgrade: {s}\r\n\r\n", .{protocol});
+        try output.interface.flush();
+        try std.testing.expect(!try accept(try server.accept(io), io, &code, &state));
+        try std.testing.expect(code.ptr == buffer[0..].ptr and code.len == buffer.len);
     }
     {
         const client = try server.socket.address.connect(io, .{ .mode = .stream });
