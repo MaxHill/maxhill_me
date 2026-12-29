@@ -8,7 +8,6 @@ const DB = syncdb_compaction.db;
 pub fn list(
     io: std.Io,
     gpa: std.mem.Allocator,
-    // TODO(max): the args struct is defined multiple times
     server_url: []const u8,
     environ_map: *std.process.Environ.Map,
 ) !void {

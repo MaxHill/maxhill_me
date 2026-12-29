@@ -1,5 +1,3 @@
-// TODO(max): It's a bit ambigous that this and cli/auth.zig are named the same
-// we should probably change this somehow
 const std = @import("std");
 const stdx = @import("stdx");
 const assert = std.debug.assert;
