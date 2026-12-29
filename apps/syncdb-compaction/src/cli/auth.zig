@@ -3,8 +3,9 @@ const stdx = @import("stdx");
 const assert = std.debug.assert;
 const http = std.http;
 const syncdb_compaction = @import("syncdb_compaction");
-const auth = syncdb_compaction.auth;
-const auth_callback_server = auth.auth_callback_server;
+const o_auth = syncdb_compaction.o_auth;
+const o_auth_callback_server = o_auth.auth_callback_server;
+const DB = syncdb_compaction.db;
 
 const KiB = stdx.KiB;
 
@@ -17,10 +18,47 @@ pub const url_buffer_size = 4 * KiB;
 pub const buffer_size = token_buffer_size + user_buffer_size * url_buffer_size;
 pub const scratch_buffer_min_size = 16 * KiB;
 
-pub fn status_main(
+pub fn status(
+    io: std.Io,
+    gpa: std.mem.Allocator,
+    environ_map: *std.process.Environ.Map,
+) !void {
+    const db = try DB.init(gpa, environ_map);
+    defer db.deinit();
+
+    var buffer: [buffer_size]u8 = undefined;
+    var scratch_buffer: [scratch_buffer_min_size]u8 = undefined;
+
+    // TODO(max): Make the config dynamic based on environment
+    const config = o_auth.OAuth2Config.dev;
+
+    try get_status(io, db, config, &scratch_buffer, &buffer);
+}
+
+pub fn login(
+    io: std.Io,
+    gpa: std.mem.Allocator,
+    environ_map: *std.process.Environ.Map,
+) !void {
+    const db = try DB.init(gpa, environ_map);
+    defer db.deinit();
+
+    const rng_impl: std.Random.IoSource = .{ .io = io };
+    const secure_rand = rng_impl.interface();
+
+    var buffer: [buffer_size]u8 = undefined;
+    var scratch_buffer: [scratch_buffer_min_size]u8 = undefined;
+
+    // TODO(max): Make the config dynamic based on environment
+    const config = o_auth.OAuth2Config.dev;
+
+    try do_login(io, db, config, secure_rand, &scratch_buffer, &buffer);
+}
+
+fn get_status(
     io: std.Io,
     db: anytype,
-    config: auth.OAuth2Config,
+    config: o_auth.OAuth2Config,
     scratch_buffer: []u8,
     buffer: []u8,
 ) !void {
@@ -34,7 +72,7 @@ pub fn status_main(
     const user_buffer = buffer[offset..][0..user_buffer_size];
     offset += user_buffer_size;
 
-    const token = auth.acquire_token(
+    const token = o_auth.acquire_token(
         io,
         db,
         config,
@@ -48,7 +86,7 @@ pub fn status_main(
         return;
     };
 
-    const user = auth.fetch_user_information(
+    const user = o_auth.fetch_user_information(
         token.access_token,
         io,
         scratch_buffer,
@@ -62,10 +100,10 @@ pub fn status_main(
     return;
 }
 
-pub fn login_main(
+fn do_login(
     io: std.Io,
     db: anytype,
-    config: auth.OAuth2Config,
+    config: o_auth.OAuth2Config,
     secure_rand: std.Random,
     buffer: []u8,
     scratch_buffer: []u8,
@@ -84,7 +122,7 @@ pub fn login_main(
     const url_buffer = buffer[offset..][0..url_buffer_size];
     offset += url_buffer_size;
 
-    const pkce = auth.PKCE.init(secure_rand);
+    const pkce = o_auth.PKCE.init(secure_rand);
 
     // Step 1: Build authorization URL
     // 1.1: Generate state
@@ -94,25 +132,25 @@ pub fn login_main(
 
     // 1.2:  build authorization URL
     var url_writer: std.Io.Writer = .fixed(url_buffer);
-    try auth.write_authorization_url(config, &url_writer, &state, &pkce);
+    try o_auth.write_authorization_url(config, &url_writer, &state, &pkce);
     const auth_url: []const u8 = url_writer.buffered();
 
     // Step2: Wait for callback
     var code: []u8 = code_buffer;
     var result: anyerror!void = {};
     {
-        var server = try auth_callback_server.bind(io, 49173);
+        var server = try o_auth_callback_server.bind(io, 49173);
         defer server.deinit(io);
 
         const server_thread = try std.Thread.spawn(
             .{},
-            auth_callback_server.listen,
+            o_auth_callback_server.listen,
             .{ io, &server, &code, &state, &result },
         );
         defer server_thread.join();
 
         std.debug.print("Open this URL to sign in:\n{s}\n", .{auth_url});
-        auth.open_browser(io, auth_url) catch |err| {
+        o_auth.open_browser(io, auth_url) catch |err| {
             std.debug.print(
                 "Could not open your browser ({s}). Open the URL above manually.\n",
                 .{@errorName(err)},
@@ -122,7 +160,7 @@ pub fn login_main(
     _ = try result;
 
     // Step 3: After callback, exchange code for token
-    const token = try auth.exchange_authorization_code(
+    const token = try o_auth.exchange_authorization_code(
         config,
         code,
         &pkce,

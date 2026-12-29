@@ -1,7 +1,7 @@
 const std = @import("std");
 const stdx = @import("stdx");
 const assert = std.debug.assert;
-const auth = @import("auth/auth.zig");
+const auth = @import("o_auth/o_auth.zig");
 
 const KiB = stdx.KiB;
 

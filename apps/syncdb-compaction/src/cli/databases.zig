@@ -1,13 +1,46 @@
 const std = @import("std");
 const assert = std.debug.assert;
 const syncdb_compaction = @import("syncdb_compaction");
-const auth = syncdb_compaction.auth;
+const o_auth = syncdb_compaction.o_auth;
 const databases = syncdb_compaction.databases;
+const DB = syncdb_compaction.db;
 
-pub fn list_main(
+pub fn list(
+    io: std.Io,
+    gpa: std.mem.Allocator,
+    // TODO(max): the args struct is defined multiple times
+    server_url: []const u8,
+    environ_map: *std.process.Environ.Map,
+) !void {
+    const db = try DB.init(gpa, environ_map);
+    defer db.deinit();
+
+    // TODO(max): Make the config dynamic based on environment
+    const config = o_auth.OAuth2Config.dev;
+
+    const output_buffer = try gpa.alloc(
+        u8,
+        databases.output_buffer_size,
+    );
+    const database_scratch_buffer = try gpa.alloc(
+        u8,
+        databases.scratch_buffer_min_size,
+    );
+
+    try do_list(
+        io,
+        db,
+        config,
+        server_url,
+        output_buffer,
+        database_scratch_buffer,
+    );
+}
+
+fn do_list(
     io: std.Io,
     db: anytype,
-    config: auth.OAuth2Config,
+    config: o_auth.OAuth2Config,
     server_url: []const u8,
     output_buffer: []u8,
     scratch_buffer: []u8,
@@ -16,8 +49,8 @@ pub fn list_main(
     assert(output_buffer.len >= databases.output_buffer_size);
     assert(scratch_buffer.len >= databases.scratch_buffer_min_size);
 
-    var token_buffer: [auth.token_buffer_size]u8 = undefined;
-    const token = auth.acquire_token(
+    var token_buffer: [o_auth.token_buffer_size]u8 = undefined;
+    const token = o_auth.acquire_token(
         io,
         db,
         config,

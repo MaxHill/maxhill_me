@@ -3,7 +3,7 @@ const stdx = @import("stdx");
 const Io = std.Io;
 const http = std.http;
 const syncdb_compaction = @import("syncdb_compaction");
-const DB = syncdb_compaction.Db;
+const DB = syncdb_compaction.db;
 const cli_auth = @import("./cli/auth.zig");
 const cli_databases = @import("./cli/databases.zig");
 
@@ -58,78 +58,30 @@ const CLIArgs = union(enum) {
 // rule-exception: function-length
 pub fn main(init: std.process.Init) !void {
     const arena: std.mem.Allocator = init.arena.allocator();
-
-    const db = try DB.init(arena, init.environ_map);
-    defer db.deinit();
-
-    // In order to do I/O operations need an `Io` instance.
     const io = init.io;
-
-    // Auth initialization
-    const rng_impl: std.Random.IoSource = .{ .io = io };
-    const secure_rand = rng_impl.interface();
-
-    var buffer: [syncdb_compaction.auth.buffer_size]u8 = undefined;
-    var scratch_buffer: [syncdb_compaction.auth.scratch_buffer_min_size]u8 = undefined;
-
-    const config = syncdb_compaction.auth.OAuth2Config{
-        // TODO(max): have a real client-id
-        .client_id = "my_client_id",
-        .authorization_endpoint = "http://localhost:3002/authorize",
-        .token_endpoint = "http://localhost:3002/token",
-        .redirect_uri = "http://localhost:49173/callback",
-        .scope = null,
-        .client_secret = null,
-    };
 
     // Accessing command line arguments:
     var flags = stdx.Flags.init(arena);
     defer flags.deinit(arena);
 
     const cli_args = flags.parse(CLIArgs, init.minimal.args);
-
     switch (cli_args) {
         .version => std.debug.print("0.0.0", .{}),
-        .databases => |databases_args| {
-            const output_buffer = try arena.alloc(
-                u8,
-                syncdb_compaction.databases.output_buffer_size,
-            );
-            const database_scratch_buffer = try arena.alloc(
-                u8,
-                syncdb_compaction.databases.scratch_buffer_min_size,
-            );
-            try cli_databases.list_main(
-                io,
-                db,
-                config,
-                databases_args.server_url,
-                output_buffer,
-                database_scratch_buffer,
-            );
-        },
+        .databases => |databases_args| try cli_databases.list(
+            io,
+            arena,
+            databases_args.server_url,
+            init.environ_map,
+        ),
         .auth => |auth_args| switch (auth_args) {
-            .status => try cli_auth.status_main(
-                io,
-                db,
-                config,
-                &buffer,
-                &scratch_buffer,
-            ),
-            .login => try cli_auth.login_main(
-                io,
-                db,
-                config,
-                secure_rand,
-                &buffer,
-                &scratch_buffer,
-            ),
+            .status => try cli_auth.status(io, arena, init.environ_map),
+            .login => try cli_auth.login(io, arena, init.environ_map),
         },
     }
 
-    var stdout_buffer: [1024]u8 = undefined;
-    var stdout_file_writer: Io.File.Writer = .init(.stdout(), io, &stdout_buffer);
-    const stdout_writer = &stdout_file_writer.interface;
-
-    try stdout_writer.flush(); // Don't forget to flush!
+    // var stdout_buffer: [1024]u8 = undefined;
+    // var stdout_file_writer: Io.File.Writer = .init(.stdout(), io, &stdout_buffer);
+    // const stdout_writer = &stdout_file_writer.interface;
+    //
+    // try stdout_writer.flush(); // Don't forget to flush!
 }

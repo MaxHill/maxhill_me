@@ -29,6 +29,16 @@ pub const OAuth2Config = struct {
     // flow for a server usage in the future
     client_secret: ?[]const u8,
 
+    pub const dev = @This(){
+        // TODO(max): have a real client-id
+        .client_id = "my_client_id",
+        .authorization_endpoint = "http://localhost:3002/authorize",
+        .token_endpoint = "http://localhost:3002/token",
+        .redirect_uri = "http://localhost:49173/callback",
+        .scope = null,
+        .client_secret = null,
+    };
+
     pub fn assert_valid(self: @This()) void {
         assert(self.client_id.len > 0);
         // The authorization URL and code exchange body write the client ID as-is.
