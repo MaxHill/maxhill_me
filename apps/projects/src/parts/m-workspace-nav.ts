@@ -59,7 +59,6 @@ export class MWorkspaceNav extends MElement {
             <small aria-hidden="true">${count.total - count.done}</small></a>`;
         })}</div>
       </div>` : ""}
-      <button class="button mobile-add" type="button" data-quick-add>+ Add</button>
     </nav>`, this);
   }
 }

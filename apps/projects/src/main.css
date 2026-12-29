@@ -51,6 +51,8 @@ select:focus-visible, summary:focus-visible { outline: var(--outline); outline-o
   h1 { margin: 0; font: var(--h1);
     overflow-wrap: anywhere; }
 }
+/* The router focuses headings on navigation; only controls need a focus ring here. */
+.page-header h1[tabindex="-1"]:focus { outline: none; }
 .page-context { margin: 0 0 var(--size-2); font: var(--p2); color: var(--color-text-softer);
   overflow-wrap: anywhere; }
 .workspace-detail .back-label { display: none; }
@@ -248,7 +250,6 @@ body:has(.inline-capture form, m-projects-page:not([project-key])) [data-quick-a
 .project-progress progress { width: 100%; height: var(--size-1);
   accent-color: var(--color-primary-text-colorful); }
 .project-details h2 { font: var(--h2); margin: 0; }
-.mobile-add { display: none; }
 m-workspace-nav { position: fixed; inset: var(--menu-height) auto 0 0;
   width: var(--rail-width); background: var(--color-surface); border-right: var(--border);
   z-index: 8; overflow-y: auto; }
@@ -284,15 +285,17 @@ m-workspace-nav { position: fixed; inset: var(--menu-height) auto 0 0;
   .workspace-detail .back-label { display: inline; }
   .workspace-detail .close-label { display: none; }
   m-workspace-nav { inset: auto 0 0; width: auto; border: none; border-top: var(--border);
-    background: var(--color-background); overflow: visible; }
-  .workspace-rail { flex-direction: row; align-items: center; gap: var(--size-1);
-    padding: var(--size-1) max(var(--size-2), env(safe-area-inset-right))
-      max(var(--size-1), env(safe-area-inset-bottom)) max(var(--size-2), env(safe-area-inset-left)); }
-  .workspace-tabs { display: grid; flex: 1; grid-template-columns: repeat(3, 1fr); gap: 0; }
+    background: var(--color-surface-raised); overflow: visible; }
+  .workspace-rail { padding: 0 env(safe-area-inset-right)
+    max(var(--size-1), env(safe-area-inset-bottom)) env(safe-area-inset-left); }
+  .workspace-tabs { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; }
   .workspace-rail a { flex-direction: column; justify-content: center; min-height: var(--size-8);
-    gap: var(--size-1); padding: var(--size-1); white-space: nowrap; }
-  .workspace-rail a.parent-location { background: var(--color-primary-fill-soft); }
-  .mobile-add { display: block; white-space: nowrap; min-height: var(--size-8); }
+    gap: var(--size-1); padding: var(--size-1); white-space: nowrap;
+    border-top: var(--size-1) solid transparent; }
+  .workspace-rail a:hover, .workspace-rail a:active { background: var(--color-surface); }
+  .workspace-rail a:is([aria-current="page"], .parent-location) {
+    background: transparent; border-top-color: var(--color-text-link);
+    color: var(--color-text); font-weight: 600; }
   .quick-add {
     --quick-add-top: max(env(safe-area-inset-top), var(--capture-top, 0px));
     --quick-add-bottom: max(env(safe-area-inset-bottom),

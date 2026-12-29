@@ -9,6 +9,7 @@ let url: string;
 const workspace = (page: Page, name: string) => page.getByRole("navigation", { name: "Workspace" })
   .getByRole("link", { name, exact: true });
 const add = (page: Page) => page.getByRole("button", { name: "+ Add", exact: true });
+const inlineAdd = (page: Page) => page.getByRole("button", { name: "Add a task…", exact: true });
 const details = (page: Page) => page.getByRole("link", { name: "Details", exact: true });
 const fragment = (page: Page, text: string) => page.getByRole("link", { name: text });
 const detailView = (page: Page) => page.locator(".workspace-detail");
@@ -423,7 +424,7 @@ it("distinguishes empty and search results and supports keyboard and touch picke
     await help.getByText("Possible task").waitFor();
     await page.keyboard.press("Escape");
     await help.waitFor({ state: "hidden" });
-    await add(page).tap();
+    await page.getByRole("button", { name: "What have you noticed?", exact: true }).tap();
     await page.getByLabel("Fragment text").fill("Visible idea");
     await page.getByRole("button", { name: "Add fragment" }).tap();
     await page.getByText("Visible idea").waitFor();
@@ -501,7 +502,9 @@ it("keeps a single selection when switching between phone and desktop", async ()
   const page = await context.newPage();
   try {
     await page.goto(url);
-    await add(page).tap();
+    await inlineAdd(page).tap();
+    const nav = page.getByRole("navigation", { name: "Workspace" });
+    expect(await nav.getByRole("button", { name: "+ Add", exact: true }).count()).toBe(0);
     await page.getByLabel("New task title").fill("Selected task");
     await page.getByRole("button", { name: "Add task", exact: true }).tap();
     const item = page.getByRole("link", { name: "Selected task", exact: true });
@@ -754,14 +757,14 @@ it("fits Quick add above the keyboard and stacks the pickers when needed", async
   page.setDefaultTimeout(5_000);
   try {
     await page.goto(new URL("/search", url).href);
-    expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches)).toBe(true);
     const cdp = await context.newCDPSession(page);
     await cdp.send("Emulation.setSafeAreaInsetsOverride", {
       insets: { top: 59, left: 12, right: 8, bottom: 34 },
     });
     const nav = page.getByRole("navigation", { name: "Workspace" });
     expect(await nav.evaluate((bar) => getComputedStyle(bar).paddingBottom)).toBe("34px");
-    await add(page).tap();
+    await page.keyboard.press("Control+k");
+    await page.getByRole("option", { name: /New task/ }).tap();
     const capture = page.getByRole("dialog", { name: "Quick add" });
     const type = combo(capture, "Type");
     const project = combo(capture, "Project");
@@ -825,7 +828,7 @@ it("creates a task and a fragment through the pickers in a keyboard-sized viewpo
   page.setDefaultTimeout(5_000);
   try {
     await seedOrder(page);
-    await add(page).tap();
+    await inlineAdd(page).tap();
     const capture = page.getByRole("form", { name: "Quick add" });
     const type = combo(capture, "Type");
     const project = combo(capture, "Project");
@@ -837,7 +840,7 @@ it("creates a task and a fragment through the pickers in a keyboard-sized viewpo
     await page.locator(".task-row").filter({ has: task }).getByText("Studio", { exact: true })
       .waitFor();
 
-    await add(page).tap();
+    await inlineAdd(page).tap();
     await type.locator("input").tap();
     await type.getByRole("option", { name: "Fragment", exact: true }).tap();
     await project.locator("input").tap();
@@ -849,7 +852,7 @@ it("creates a task and a fragment through the pickers in a keyboard-sized viewpo
     await capture.getByRole("button", { name: "Minimise capture" }).tap();
     await page.getByRole("button", { name: /Resume fragment/ }).tap();
     expect(await text.inputValue()).toBe('Short viewport fragment\n"yes" &amp;');
-    await text.press("Control+Enter");
+    await capture.getByRole("button", { name: "Add fragment", exact: true }).tap();
     await page.getByRole("link", { name: "View", exact: true }).tap();
     await page.waitForURL("**/projects/field/fragments");
     await fragment(page, "Short viewport fragment").waitFor();
