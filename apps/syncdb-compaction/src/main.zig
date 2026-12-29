@@ -54,6 +54,8 @@ const CLIArgs = union(enum) {
     ;
 };
 
+// Keep command dispatch together with the buffers each command borrows.
+// rule-exception: function-length
 pub fn main(init: std.process.Init) !void {
     const arena: std.mem.Allocator = init.arena.allocator();
 

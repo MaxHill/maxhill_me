@@ -144,7 +144,7 @@ const StructField = struct {
     type: type,
     default_value_ptr: ?*const anyopaque,
 
-    fn defaultValue(comptime field: StructField) ?field.type {
+    fn default_value(comptime field: StructField) ?field.type {
         const pointer = field.default_value_ptr orelse return null;
         return @as(*const field.type, @ptrCast(@alignCast(pointer))).*;
     }
@@ -230,13 +230,13 @@ fn parse_flags(arena: Allocator, args: *std.process.Args.Iterator, comptime CLIA
             switch (@typeInfo(field.type)) {
                 .bool => {
                     // Boolean flags must have a default.
-                    assert(field.defaultValue() != null);
-                    assert(field.defaultValue().? == false);
+                    assert(field.default_value() != null);
+                    assert(field.default_value().? == false);
                 },
                 .optional => |optional| {
                     // Optional flags must have a default.
-                    assert(field.defaultValue() != null);
-                    assert(field.defaultValue().? == null);
+                    assert(field.default_value() != null);
+                    assert(field.default_value().? == null);
 
                     assert_valid_value_type(optional.child);
                 },
@@ -248,7 +248,7 @@ fn parse_flags(arena: Allocator, args: *std.process.Args.Iterator, comptime CLIA
 
         var optional_tail: bool = false;
         for (fields_positional) |field| {
-            if (field.defaultValue() == null) {
+            if (field.default_value() == null) {
                 if (optional_tail) @panic("optional positional arguments must be trailing");
             } else {
                 optional_tail = true;
@@ -256,8 +256,8 @@ fn parse_flags(arena: Allocator, args: *std.process.Args.Iterator, comptime CLIA
             switch (@typeInfo(field.type)) {
                 .optional => |optional| {
                     // optional flags should have a default
-                    assert(field.defaultValue() != null);
-                    assert(field.defaultValue().? == null);
+                    assert(field.default_value() != null);
+                    assert(field.default_value().? == null);
                     assert_valid_value_type(optional.child);
                 },
                 else => {
@@ -333,7 +333,7 @@ fn parse_flags(arena: Allocator, args: *std.process.Args.Iterator, comptime CLIA
     inline for (fields_named) |field| {
         const flag = flag_name(field);
         switch (@field(counts, field.name)) {
-            0 => if (field.defaultValue()) |default| {
+            0 => if (field.default_value()) |default| {
                 @field(result, field.name) = default;
             } else {
                 fatal("{s}: argument is required", .{flag});
@@ -349,7 +349,7 @@ fn parse_flags(arena: Allocator, args: *std.process.Args.Iterator, comptime CLIA
         inline for (fields_positional, 0..) |field, field_index| {
             if (field_index >= counts.@"--") {
                 const flag = comptime flag_name_positional(field);
-                if (field.defaultValue()) |default| {
+                if (field.default_value()) |default| {
                     @field(result, field.name) = default;
                 } else {
                     fatal("{s}: argument is required", .{flag});

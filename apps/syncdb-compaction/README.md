@@ -380,6 +380,10 @@ whether the callee still fits its external callers. If it needs an option
 only for internal use, move the shared logic into a private helper. Keep
 natural shortcuts such as `contains()` calling `get()`.
 
+Keep function bodies within 70 lines. If splitting a function would make it
+harder to follow, explain why and put `// rule-exception: function-length`
+on the line immediately above the declaration. Other checks still apply.
+
 Use assertions for invariants.
 
 ```zig

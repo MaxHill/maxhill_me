@@ -10,6 +10,12 @@ const assert = std.debug.assert;
 pub const max_function_lines: u32 = 70;
 pub const min_assertions_per_function: u32 = 2;
 
+const style_exclusions = [_][]const u8{
+    "src/stdx/flags.zig", // TigerBeetle CLI parser
+    "src/testing/FRNG.zig", // Matklad's fuzzing driver
+};
+const length_exception = "// rule-exception: function-length";
+
 pub const LintError = struct {
     message: []const u8,
     filename: []const u8,
@@ -215,12 +221,11 @@ fn calleeIsAssertLike(tree: Ast, node: Ast.Node.Index) bool {
     }
 }
 
-fn countAssertionsInNode(tree: Ast, root: Ast.Node.Index) u32 {
+fn markAssertionsInNode(tree: Ast, root: Ast.Node.Index, assertions: *std.DynamicBitSetUnmanaged) void {
     const first_token = tree.firstToken(root);
     const last_token = tree.lastToken(root);
     assert(last_token >= first_token);
 
-    var count: u32 = 0;
     var index: u32 = 0;
     while (index < tree.nodes.len) : (index += 1) {
         const node: Ast.Node.Index = @fromBackingInt(@intCast(index));
@@ -234,7 +239,7 @@ fn countAssertionsInNode(tree: Ast, root: Ast.Node.Index) u32 {
             .builtin_call_two_comma,
             => {
                 if (std.mem.eql(u8, tree.tokenSlice(main_token), "@assert")) {
-                    count += 1;
+                    assertions.set(index);
                 }
             },
             .call,
@@ -247,12 +252,11 @@ fn countAssertionsInNode(tree: Ast, root: Ast.Node.Index) u32 {
                     .call_one, .call_one_comma => tree.nodeData(node).node_and_opt_node[0],
                     else => unreachable,
                 };
-                if (calleeIsAssertLike(tree, callee)) count += 1;
+                if (calleeIsAssertLike(tree, callee)) assertions.set(index);
             },
             else => {},
         }
     }
-    return count;
 }
 
 fn varDeclNameToken(tree: Ast, node: Ast.Node.Index) ?Ast.TokenIndex {
@@ -336,8 +340,18 @@ fn comptimeBlockCountsForAssertionDensity(tree: Ast, node: Ast.Node.Index) bool 
 
 const AssertionDensity = struct {
     function_count: u32 = 0,
-    assertion_count: u32 = 0,
+    // A method and its enclosing type factory can visit the same call node.
+    assertions: std.DynamicBitSetUnmanaged,
 };
+
+fn hasLengthException(tree: Ast, node: Ast.Node.Index) bool {
+    const start = tree.tokenStart(tree.firstToken(node));
+    var lines = std.mem.splitBackwardsScalar(u8, tree.source[0..start], '\n');
+    const indent = lines.next() orelse return false;
+    if (std.mem.trim(u8, indent, " \t").len != 0) return false;
+    const previous = lines.next() orelse return false;
+    return std.mem.eql(u8, std.mem.trim(u8, previous, " \t\r"), length_exception);
+}
 
 fn checkFunction(
     gpa: Allocator,
@@ -364,17 +378,18 @@ fn checkFunction(
     }
 
     const returns_type = functionReturnsType(tree, &fn_proto);
-    if (!returns_type and span.line_count > max_function_lines) {
+    if (!returns_type and span.line_count > max_function_lines and !hasLengthException(tree, node)) {
+        const hint = " For an exception, put `" ++ length_exception ++ "` directly above the declaration.";
         const message = if (function_name) |name|
             try std.fmt.allocPrint(
                 gpa,
-                "function \"{s}\" is too long ({d} lines). Maximum is {d} lines.",
+                "function \"{s}\" is too long ({d} lines). Maximum is {d} lines." ++ hint,
                 .{ name, span.line_count, max_function_lines },
             )
         else
             try std.fmt.allocPrint(
                 gpa,
-                "function is too long ({d} lines). Maximum is {d} lines.",
+                "function is too long ({d} lines). Maximum is {d} lines." ++ hint,
                 .{ span.line_count, max_function_lines },
             );
         errdefer gpa.free(message);
@@ -385,7 +400,7 @@ fn checkFunction(
     if (function_name) |name| {
         if (!functionSkipsAssertionFloor(tree, &fn_proto, name)) {
             assertion_density.function_count += 1;
-            assertion_density.assertion_count += countAssertionsInNode(tree, body_node);
+            markAssertionsInNode(tree, body_node, &assertion_density.assertions);
         }
     }
 
@@ -527,7 +542,14 @@ pub fn lintSource(
         return;
     }
 
-    var assertion_density: AssertionDensity = .{};
+    for (style_exclusions) |path| {
+        if (std.mem.eql(u8, filename, path)) return;
+    }
+
+    var assertion_density: AssertionDensity = .{
+        .assertions = try .initEmpty(gpa, tree.nodes.len),
+    };
+    defer assertion_density.assertions.deinit(gpa);
 
     var index: u32 = 0;
     while (index < tree.nodes.len) : (index += 1) {
@@ -544,7 +566,7 @@ pub fn lintSource(
             },
             .@"comptime" => {
                 if (comptimeBlockCountsForAssertionDensity(tree, node)) {
-                    assertion_density.assertion_count += countAssertionsInNode(tree, node);
+                    markAssertionsInNode(tree, node, &assertion_density.assertions);
                 }
             },
             .global_var_decl,
@@ -561,13 +583,14 @@ pub fn lintSource(
     }
 
     const assertion_count_min = assertion_density.function_count * min_assertions_per_function;
-    if (assertion_density.assertion_count < assertion_count_min) {
+    const assertion_count = assertion_density.assertions.count();
+    if (assertion_count < assertion_count_min) {
         const message = try std.fmt.allocPrint(
             gpa,
             "source has {d} assertion-like calls across {d} checked functions. " ++
                 "Minimum is {d} total ({d} per function average).",
             .{
-                assertion_density.assertion_count,
+                assertion_count,
                 assertion_density.function_count,
                 assertion_count_min,
                 min_assertions_per_function,
@@ -746,7 +769,8 @@ test "lint reports functions that exceed the line limit" {
     var source_list: std.ArrayList(u8) = .empty;
     defer source_list.deinit(std.testing.allocator);
 
-    try source_list.appendSlice(std.testing.allocator, "const std = @import(\"std\");\n");
+    const marker = "// rule-exception: function-length\n";
+    try source_list.appendSlice(std.testing.allocator, marker);
     try source_list.appendSlice(std.testing.allocator, "pub fn longFunction() void {\n");
     try source_list.appendSlice(std.testing.allocator, "    std.debug.assert(true);\n");
     try source_list.appendSlice(std.testing.allocator, "    std.debug.assert(true);\n");
@@ -760,21 +784,38 @@ test "lint reports functions that exceed the line limit" {
     var errors: std.ArrayList(LintError) = .empty;
     defer freeErrors(std.testing.allocator, &errors);
 
-    try lintSource(
-        std.testing.allocator,
-        "synthetic.zig",
-        source_list.items[0 .. source_list.items.len - 1 :0],
-        &errors,
-    );
+    const source = source_list.items[0 .. source_list.items.len - 1 :0];
+    try lintSource(std.testing.allocator, "synthetic.zig", source[marker.len..], &errors);
     try expectMessageContains(errors.items, "is too long");
+    try expectMessageContains(errors.items, "// rule-exception: function-length");
+
+    var marked: std.ArrayList(LintError) = .empty;
+    defer freeErrors(std.testing.allocator, &marked);
+    try lintSource(std.testing.allocator, "synthetic.zig", source, &marked);
+    try std.testing.expectEqual(1, marked.items.len);
+    try expectMessageContains(marked.items, "function 'longFunction' must use snake_case");
 }
 
-test "lint skips line limit for type factories" {
+test "vendored style exclusions match exact paths and still report parse errors" {
+    var errors: std.ArrayList(LintError) = .empty;
+    defer freeErrors(std.testing.allocator, &errors);
+    const source = "fn badName() void {}";
+    try lintSource(std.testing.allocator, "src/stdx/flags.zig", source, &errors);
+    try lintSource(std.testing.allocator, "src/testing/FRNG.zig", source, &errors);
+    try std.testing.expectEqual(0, errors.items.len);
+    try lintSource(std.testing.allocator, "src/cli/flags.zig", source, &errors);
+    try expectMessageContains(errors.items, "must use snake_case");
+    try lintSource(std.testing.allocator, "src/stdx/flags.zig", "fn broken(", &errors);
+    try expectMessageContains(errors.items, "failed to parse");
+}
+
+test "lint skips the type factory line limit and counts nested assertions once" {
     var source_list: std.ArrayList(u8) = .empty;
     defer source_list.deinit(std.testing.allocator);
 
     try source_list.appendSlice(std.testing.allocator, "const std = @import(\"std\");\n");
     try source_list.appendSlice(std.testing.allocator, "fn make_pool(comptime Slot: type) type {\n");
+    try source_list.appendSlice(std.testing.allocator, "    std.debug.assert(@sizeOf(Slot) > 0);\n");
     try source_list.appendSlice(std.testing.allocator, "    return struct {\n");
     try source_list.appendSlice(std.testing.allocator, "        pub fn check() void {\n");
     try source_list.appendSlice(std.testing.allocator, "            std.debug.assert(true);\n");
@@ -797,7 +838,8 @@ test "lint skips line limit for type factories" {
         source_list.items[0 .. source_list.items.len - 1 :0],
         &errors,
     );
-    try std.testing.expectEqual(@as(usize, 0), errors.items.len);
+    try std.testing.expectEqual(1, errors.items.len);
+    try expectMessageContains(errors.items, "source has 3 assertion-like calls across 2 checked functions");
 }
 
 test "lint checks function and variable naming conventions" {
