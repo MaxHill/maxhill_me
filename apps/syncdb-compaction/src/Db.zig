@@ -20,6 +20,7 @@ pub fn init(arena: std.mem.Allocator, env: *const std.process.Environ.Map) !@Thi
 
 fn open(path: [:0]const u8) !@This() {
     assert(path.len > 0);
+    assert(std.mem.findScalar(u8, path, 0) == null);
     const flags = zqlite.OpenFlags.Create | zqlite.OpenFlags.EXResCode;
     const conn = try zqlite.open(path, flags);
     // A newly opened connection must not report a previous write.
@@ -28,12 +29,15 @@ fn open(path: [:0]const u8) !@This() {
 }
 
 pub fn deinit(self: @This()) void {
+    assert(zqlite.c.sqlite3_next_stmt(self.conn.conn, null) == null);
+    assert(zqlite.c.sqlite3_get_autocommit(self.conn.conn) != 0);
     self.conn.close();
 }
 
 fn migrate(self: @This()) !void {
     const writes = zqlite.c.sqlite3_total_changes64(self.conn.conn);
     defer assert(zqlite.c.sqlite3_total_changes64(self.conn.conn) == writes);
+    defer assert(zqlite.c.sqlite3_get_autocommit(self.conn.conn) != 0);
 
     //  Auth table
     //  ------------------------------------------------------------------------
@@ -135,11 +139,17 @@ pub fn get_latest_auth_token(
 
         var token: auth.OAuth2Token = undefined;
         token.access_token = try token_allocator.dupe(u8, row.text(0));
-        token.refresh_token = try token_allocator.dupe(u8, row.text(1));
+        token.refresh_token = if (row.nullableText(1)) |refresh|
+            try token_allocator.dupe(u8, refresh)
+        else
+            null;
         token.token_type = try token_allocator.dupe(u8, row.text(2));
         token.expires_in = row.nullableInt(3);
         token.issued_at = row.int(4);
-        token.scope = try token_allocator.dupe(u8, row.text(5));
+        token.scope = if (row.nullableText(5)) |scope|
+            try token_allocator.dupe(u8, scope)
+        else
+            null;
 
         // SQLite releases the row on return. Only the caller's storage survives.
         for ([_]?[]const u8{ token.access_token, token.refresh_token, token.token_type, token.scope }) |field| {
@@ -176,6 +186,26 @@ test "an empty database returns no token and oversized writes preserve the saved
     try std.testing.expectError(error.TokenTooLarge, db.insert_auth_token(oversized));
     const saved = (try db.get_latest_auth_token(&buffer)) orelse return error.MissingAuthToken;
     try std.testing.expectEqualStrings(token.access_token, saved.access_token);
+}
+
+test "auth token round trip distinguishes missing and empty fields" {
+    const db = try open(":memory:");
+    defer db.deinit();
+    try db.migrate();
+
+    var buffer: [auth.token_buffer_size]u8 = undefined;
+    for ([_]?[]const u8{ null, "" }, [_]?[]const u8{ "", null }) |refresh_token, scope| {
+        const token: auth.OAuth2Token = .{
+            .access_token = "access-token",
+            .refresh_token = refresh_token,
+            .scope = scope,
+            .expires_in = 3600,
+            .issued_at = 100,
+        };
+        try db.insert_auth_token(token);
+        const saved = (try db.get_latest_auth_token(&buffer)) orelse return error.MissingAuthToken;
+        try std.testing.expectEqualDeep(token, saved);
+    }
 }
 
 test "repeating migration preserves the saved auth token" {
