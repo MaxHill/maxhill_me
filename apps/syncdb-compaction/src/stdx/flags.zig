@@ -108,6 +108,15 @@ pub fn parse(flags: *Flags, comptime CLIArgs: type, process_args: std.process.Ar
     return parse_flags(arena, &args, CLIArgs);
 }
 
+fn show_help_if_requested(comptime Command: type, arg: []const u8) void {
+    if (!@hasDecl(Command, "help")) return;
+    if (std.mem.eql(u8, arg, "-h") or std.mem.eql(u8, arg, "--help")) {
+        std.Io.File.stdout().writeStreamingAll(std.Options.debug_io, Command.help) catch
+            std.process.exit(1);
+        std.process.exit(0);
+    }
+}
+
 fn parse_commands(
     arena: Allocator,
     args: *std.process.Args.Iterator,
@@ -121,14 +130,7 @@ fn parse_commands(
         .{comptime fields_to_comma_list(Commands)},
     );
 
-    // NB: help must be declared as *pub* const to be visible here.
-    if (@hasDecl(Commands, "help")) {
-        if (std.mem.eql(u8, first_arg, "-h") or std.mem.eql(u8, first_arg, "--help")) {
-            std.Io.File.stdout().writeStreamingAll(std.Options.debug_io, Commands.help) catch
-                std.process.exit(1);
-            std.process.exit(0);
-        }
-    }
+    show_help_if_requested(Commands, first_arg);
     const info = comptime @typeInfo(Commands).@"union";
     inline for (info.field_names, info.field_types) |field_name, field_type| {
         comptime assert(std.mem.indexOfScalar(u8, field_name, '_') == null);
@@ -271,6 +273,7 @@ fn parse_flags(arena: Allocator, args: *std.process.Args.Iterator, comptime CLIA
     var result: CLIArgs = undefined;
     var parsed_positional = false;
     next_arg: while (args.next()) |arg| {
+        show_help_if_requested(CLIArgs, arg);
         comptime var field_len_prev = std.math.maxInt(usize);
         inline for (fields_named) |field| {
             const flag = comptime flag_name(field);
@@ -767,7 +770,10 @@ pub const main =
                     \\
                 ;
 
-                c1: struct { a: bool = false },
+                c1: struct {
+                    a: bool = false,
+                    pub const help = "c1 help\n";
+                },
                 c2: struct { b: bool = false },
             },
 
@@ -1490,6 +1496,11 @@ test "flags" {
     try t.check(&.{ "subcommand", "-h" },
         \\stdout:
         \\subcommand help
+        \\
+    );
+    try t.check(&.{ "subcommand", "c1", "--help" },
+        \\stdout:
+        \\c1 help
         \\
     );
 

@@ -5,7 +5,7 @@ const http = std.http;
 const syncdb_compaction = @import("syncdb_compaction");
 const DB = syncdb_compaction.db;
 const cli_auth = @import("./cli/auth.zig");
-const cli_databases = @import("./cli/databases.zig");
+const cli_database = @import("./cli/database.zig");
 
 const KiB = stdx.KiB;
 
@@ -33,8 +33,22 @@ const CLIArgs = union(enum) {
             \\
         ;
     },
-    databases: struct {
+    database: struct {
         server_url: []const u8 = syncdb_compaction.databases.default_server_url,
+
+        pub const help =
+            \\Usage: syncdb-compaction database [--server-url=<url>]
+            \\
+            \\List the logged-in user's databases from syncdb-server.
+            \\
+            \\Options:
+            \\  --server-url=<url>  Base URL for syncdb-server (default: http://localhost:3001).
+            \\
+            \\Examples:
+            \\  syncdb-compaction database
+            \\  syncdb-compaction database --server-url=http://localhost:3001
+            \\
+        ;
     },
     version: void,
 
@@ -43,13 +57,11 @@ const CLIArgs = union(enum) {
         \\
         \\Commands:
         \\  auth       Sign in or check your saved credentials.
-        \\  databases  List the logged-in user's databases from syncdb-server.
+        \\  database   List the logged-in user's databases from syncdb-server.
         \\  help       Show this help.
         \\
-        \\Options for 'databases':
-        \\  --server-url=<url>  Base URL for syncdb-server (default: http://localhost:3001).
-        \\
         \\Run 'syncdb-compaction auth --help' for authentication commands.
+        \\Run 'syncdb-compaction database --help' for database options.
         \\
     ;
 };
@@ -67,12 +79,7 @@ pub fn main(init: std.process.Init) !void {
     const cli_args = flags.parse(CLIArgs, init.minimal.args);
     switch (cli_args) {
         .version => std.debug.print("0.0.0", .{}),
-        .databases => |databases_args| try cli_databases.list(
-            io,
-            arena,
-            databases_args.server_url,
-            init.environ_map,
-        ),
+        .database => |database_args| try cli_database.list(io, arena, init.environ_map, database_args.server_url),
         .auth => |auth_args| switch (auth_args) {
             .status => try cli_auth.status(io, arena, init.environ_map),
             .login => try cli_auth.login(io, arena, init.environ_map),

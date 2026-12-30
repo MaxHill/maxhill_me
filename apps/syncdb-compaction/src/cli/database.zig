@@ -8,8 +8,8 @@ const DB = syncdb_compaction.db;
 pub fn list(
     io: std.Io,
     gpa: std.mem.Allocator,
-    server_url: []const u8,
     environ_map: *std.process.Environ.Map,
+    server_url: []const u8,
 ) !void {
     const db = try DB.init(gpa, environ_map);
     defer db.deinit();
