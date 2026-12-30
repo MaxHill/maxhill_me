@@ -6,5 +6,6 @@ export default defineConfig({
   rules: {
     ...sharedConfig.rules,
     'maxhill/assertions-per-function': 'off',
+    'maxhill/prefer-web-controls': 'error',
   },
 });

@@ -1,4 +1,5 @@
 import { MElement } from "@maxhill/web-component-utils";
+import type { MTextarea } from "@maxhill/components/m-textarea";
 import { html, render } from "lit-html";
 import { repeat } from "lit-html/directives/repeat.js";
 import { live } from "lit-html/directives/live.js";
@@ -170,12 +171,12 @@ export class MFragmentsPage extends MElement {
   private detail(fragment: Fragment) {
     const edit = this.edits.get(fragment._key);
     return edit ? html`<div class="stack" data-gap="3">
-        <label class="field">Fragment text<textarea required rows="3" .value=${live(edit.text)}
-          @input=${(event: Event) => { const input = event.target as HTMLTextAreaElement;
-            edit.text = input.value; edit.dirtyText = true; edit.error = "";
+        <m-textarea class="field" label="Fragment text" required rows="3" .value=${live(edit.text)}
+          @input=${(event: Event) => { const input = event.target as MTextarea;
+            edit.text = String(input.value ?? ""); edit.dirtyText = true; edit.error = "";
             clearTimeout(edit.timer); this.editStatus(fragment._key, edit);
             edit.timer = window.setTimeout(() => void this.save(fragment._key, edit), 400); }}
-          @blur=${() => void this.save(fragment._key, edit)}></textarea></label>
+          @blur=${() => void this.save(fragment._key, edit)}></m-textarea>
         ${picker({ label: "Fragment project",
           value: edit.projectId, choices: this.projectOptions(edit.projectId), onPick: (value) => {
             edit.projectId = value; edit.dirtyProject = true; void this.save(fragment._key, edit);
@@ -196,7 +197,7 @@ export class MFragmentsPage extends MElement {
           type="button" @click=${() => { this.edits.set(fragment._key,
             { text: fragment.text, projectId: fragment.projectId ?? "", dirtyText: false,
               dirtyProject: false, saving: false, error: "" }); this.render();
-              this.querySelector("textarea")?.focus(); }}>
+              this.querySelector<MTextarea>("m-textarea")?.focus(); }}>
           Edit</button><button class="quiet-action" type="button"
           @click=${() => void this.archiveFragment(fragment)}>${fragment.archived
             ? "Restore" : "Archive"}</button></div>`;

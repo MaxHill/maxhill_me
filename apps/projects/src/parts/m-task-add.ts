@@ -1,4 +1,6 @@
 import { MElement } from "@maxhill/web-component-utils";
+import type { MInput } from "@maxhill/components/m-input";
+import type { MTextarea } from "@maxhill/components/m-textarea";
 import { html, nothing, render } from "lit-html";
 import { live } from "lit-html/directives/live.js";
 import { getDB, type DB, type Project } from "../db";
@@ -151,7 +153,7 @@ export class MTaskAdd extends MElement {
     const draftKey = this.draftKey;
     const kind = this.kind;
     const text = draft.text.trim();
-    const input = form.querySelector<HTMLInputElement | HTMLTextAreaElement>("[data-entry]")!;
+    const input = form.querySelector<MInput | MTextarea>("[data-entry]")!;
     const field = kind === "task" ? "a task title" : "fragment text";
     input.setCustomValidity(text ? "" : `Enter ${field}.`);
     if (!form.reportValidity() || this.busy || !this.db) { return; }
@@ -192,20 +194,20 @@ export class MTaskAdd extends MElement {
   private form() {
     const draft = this.draft;
     const updateText = (event: Event) => {
-      const input = event.target as HTMLInputElement | HTMLTextAreaElement;
-      draft.text = input.value;
+      const input = event.target as MInput | MTextarea;
+      draft.text = String(input.value ?? "");
       input.setCustomValidity("");
     };
     return html`<form class="stack capture-form" data-gap="2" aria-label="Quick add"
       @submit=${this.create}>
         <fieldset ?inert=${this.busy} class="capture-fields stack" data-gap="3">
           <div class="capture-entry">
-            ${this.kind === "task" ? html`<label class="field">New task title
-              <input name="title" data-entry required autocomplete="off" placeholder="Add a task…"
-                .value=${live(draft.text)} @input=${updateText}></label>` : html`
-              <label class="field">Fragment text<textarea name="text" data-entry required rows="2"
-                placeholder="What have you noticed?"
-                .value=${live(draft.text)} @input=${updateText}></textarea></label>`}
+            ${this.kind === "task" ? html`<m-input class="field" label="New task title"
+              name="title" data-entry required autocomplete="off" placeholder="Add a task…"
+              .value=${live(draft.text)} @input=${updateText}></m-input>` : html`
+              <m-textarea class="field" label="Fragment text" name="text" data-entry required
+                rows="2" placeholder="What have you noticed?"
+                .value=${live(draft.text)} @input=${updateText}></m-textarea>`}
             ${this.kind === "fragment" ? fragmentHelp("capture") : nothing}
             ${this.inline ? html`<button type="button" class="icon-button minimise"
               aria-label="Minimise capture" title="Minimise capture (Esc)" @click=${this.minimise}>
@@ -215,11 +217,11 @@ export class MTaskAdd extends MElement {
           </div>
           ${this.kind === "task" ? html`<details class="disclosure" ?open=${!!draft.description}>
             <summary>Description (optional)</summary>
-            <label class="field"><textarea rows="2" name="description"
-              aria-label="Description (optional)" .value=${live(draft.description)}
+            <m-textarea class="field" rows="2" name="description"
+              label="Description (optional)" .value=${live(draft.description)}
               @input=${(event: Event) => {
-                draft.description = (event.target as HTMLTextAreaElement).value;
-              }}></textarea></label></details>` : nothing}
+                draft.description = String((event.target as MTextarea).value ?? "");
+              }}></m-textarea></details>` : nothing}
           <div class="capture-pickers stack" data-gap="3">
             ${picker({ label: "Type", value: this.kind,
               choices: [{ value: "task", label: "Task" }, { value: "fragment", label: "Fragment" }],

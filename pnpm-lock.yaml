@@ -378,7 +378,11 @@ importers:
         specifier: ^6.0.11
         version: 6.4.1(@types/node@24.9.1)(tsx@4.22.4)(yaml@2.8.1)
 
-  packages/oxlint-config: {}
+  packages/oxlint-config:
+    dependencies:
+      parse5:
+        specifier: ^7.3.0
+        version: 7.3.0
 
   packages/syncdb:
     dependencies:

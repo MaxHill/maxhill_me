@@ -129,6 +129,21 @@ export abstract class MFormAssociatedElement extends MElement {
    */
   protected hasInteracted = false;
 
+  private customValidationMessage = "";
+
+  get validity(): ValidityState {
+    return this.internals.validity;
+  }
+
+  get validationMessage(): string {
+    return this.internals.validationMessage;
+  }
+
+  setCustomValidity(message: string): void {
+    this.customValidationMessage = message;
+    this.updateValidity();
+  }
+
   /**
    * Tracks the previous validation message to avoid dispatching duplicate m-invalid events
    */
@@ -214,6 +229,12 @@ export abstract class MFormAssociatedElement extends MElement {
     }
   };
 
+  /** Native change events do not cross the text controls' shadow roots. */
+  protected handleChange = (event: Event) => {
+    event.stopPropagation();
+    this.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
+  };
+
   //  ------------------------------------------------------------------------
   //  Form lifecycle
   //  ------------------------------------------------------------------------
@@ -225,7 +246,7 @@ export abstract class MFormAssociatedElement extends MElement {
   formResetCallback() {
     this.value = this.defaultValue;
     this.hasInteracted = false;
-    this.updateValidationState({}, "");
+    this.updateValidity();
   }
 
   /**
@@ -262,6 +283,11 @@ export abstract class MFormAssociatedElement extends MElement {
     validationMessage: string = "",
     anchor?: HTMLElement,
   ): void {
+    if (this.customValidationMessage) {
+      validityState = { ...validityState, customError: true };
+      validationMessage = this.customValidationMessage;
+    }
+
     // Set validity on internals
     if (Object.keys(validityState).length > 0) {
       this.internals.setValidity(validityState, validationMessage, anchor);
@@ -358,7 +384,8 @@ export abstract class MFormAssociatedElement extends MElement {
    */
   protected submitOnEnter = (e: KeyboardEvent) => {
     const form = this.internals.form as HTMLFormElement | null;
-    if (e.key === "Enter" && form) {
+    if (e.key === "Enter" && !e.defaultPrevented && !e.isComposing && form) {
+      e.preventDefault();
       form.requestSubmit();
     }
   };

@@ -1,5 +1,6 @@
 import assertionsPerFunctionPlugin from './assertions-per-function-plugin.js';
 import noAbbreviationsPlugin from './no-abbreviations-plugin.js';
+import preferWebControlsPlugin from './prefer-web-controls-plugin.js';
 
 const DEFAULT_OPTIONS = {
   code: 100,
@@ -115,5 +116,6 @@ export default {
     'max-len': maxLenRule,
     ...assertionsPerFunctionPlugin.rules,
     ...noAbbreviationsPlugin.rules,
+    ...preferWebControlsPlugin.rules,
   },
 };

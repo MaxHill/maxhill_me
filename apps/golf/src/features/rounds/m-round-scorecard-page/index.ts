@@ -1,4 +1,5 @@
 import { BindAttribute, MElement } from "@maxhill/web-component-utils";
+import type { MInput } from "@maxhill/components/m-input";
 import styles from "./index.css?inline";
 import { html, nothing, render } from "lit-html";
 import { globalStyleSheet } from "../../../styles/global-styles";
@@ -157,7 +158,7 @@ export class MRoundScorecardPage extends MElement {
   }
 
   private handleCourseNameChange = (e: Event) => {
-    const value = (e.target as HTMLInputElement).value.trim();
+    const value = String((e.target as MInput).value ?? "").trim();
     if (this.round && value !== this.round.courseName) {
       void this.service.setCourseName(this.round._key, value);
     }
@@ -263,7 +264,7 @@ export class MRoundScorecardPage extends MElement {
       id: "course-name",
       label: "Edit course name",
       group: "Round",
-      run: () => this.shadowRoot!.querySelector<HTMLInputElement>(".course-name")?.focus(),
+      run: () => this.shadowRoot!.querySelector<MInput>(".course-name")?.focus(),
     });
     if (this.holes.length > 1) {
       commands.push({
@@ -546,13 +547,13 @@ export class MRoundScorecardPage extends MElement {
         `,
         content: round
           ? html`
-              <input
+              <m-input
                 class="course-name"
                 aria-label="Course name"
                 placeholder="Course name"
                 .value=${round.courseName}
                 @change=${this.handleCourseNameChange}
-              />
+              ></m-input>
               ${this.renderHud("phone")} ${this.renderHoleStrip()}
               <div class="scorecard-layout">
                 ${hole ? this.renderHole(hole) : html`<span></span>`}

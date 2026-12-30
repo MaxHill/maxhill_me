@@ -1,7 +1,100 @@
 import { expect, html, fixture } from "@open-wc/testing";
+import { sendKeys } from "@web/test-runner-commands";
 import { MInput } from "./index";
+import { MTextarea } from "../m-textarea";
 
 MInput.define();
+MTextarea.define();
+
+it("preserves literal text and accessible names when fields connect and reconnect", async () => {
+  const value = '"quoted" &amp; </textarea><strong>literal</strong>\nnext line';
+  const label = 'Notes <strong>& "quotes"';
+  const form = await fixture<HTMLFormElement>(html`<form>
+    <m-input name="title" aria-label="Course name" .value=${value}></m-input>
+    <m-textarea name="notes" label=${label} placeholder=${label} .value=${value}></m-textarea>
+  </form>`);
+  const input = form.querySelector<MInput>("m-input")!;
+  expect(input.shadowRoot!.querySelector("input")!.value).to.equal(value.replace("\n", ""));
+  expect(input.shadowRoot!.querySelector("input")!.getAttribute("aria-label"))
+    .to.equal("Course name");
+  input.setAttribute("aria-label", "New course name");
+  expect(input.shadowRoot!.querySelector("input")!.getAttribute("aria-label"))
+    .to.equal("New course name");
+  const notes = form.querySelector<MTextarea>("m-textarea")!;
+  notes.remove();
+  form.append(notes);
+  expect(notes.shadowRoot!.querySelector("textarea")!.value).to.equal(value);
+  expect(notes.shadowRoot!.querySelector("textarea")!.placeholder).to.equal(label);
+  expect(notes.shadowRoot!.querySelector("label")!.textContent).to.equal(label);
+  expect(notes.shadowRoot!.querySelector("strong")).to.equal(null);
+  expect(new FormData(form).get("notes")).to.equal(value);
+});
+
+it("keeps custom errors until cleared without losing built-in text constraints", async () => {
+  const form = await fixture<HTMLFormElement>(html`<form>
+    <m-input name="title" label="Title" required minlength="3"></m-input>
+    <m-textarea name="notes" label="Notes" required minlength="3"></m-textarea>
+  </form>`);
+  for (const field of form.querySelectorAll<MInput | MTextarea>("m-input, m-textarea")) {
+    field.value = "valid";
+    field.setCustomValidity("Choose a different value.");
+    expect(field.validity.customError).to.equal(true);
+    expect(field.validationMessage).to.equal("Choose a different value.");
+    expect(form.reportValidity()).to.equal(false);
+    field.value = "another";
+    expect(field.validity.customError).to.equal(true);
+    field.value = "ab";
+    field.setCustomValidity("");
+    expect(field.validity.customError).to.equal(false);
+    expect(field.validity.tooShort).to.equal(true);
+    field.value = "saved";
+    expect(field.checkValidity()).to.equal(true);
+    expect(field.validationMessage).to.equal("");
+    expect(new FormData(form).get(field.name!)).to.equal("saved");
+  }
+  expect(form.reportValidity()).to.equal(true);
+  form.reset();
+  for (const field of form.querySelectorAll<MInput | MTextarea>("m-input, m-textarea")) {
+    expect(field.validity.valueMissing).to.equal(true);
+    expect(field.matches(":state(user-invalid)")).to.equal(false);
+  }
+  expect(form.checkValidity()).to.equal(false);
+});
+
+it("delivers one committed change per text edit to the form with the host value", async () => {
+  const changes: [EventTarget | null, FormDataEntryValue | null][] = [];
+  const form = await fixture<HTMLFormElement>(html`<form>
+    <m-input name="title" label="Title"></m-input>
+    <m-textarea name="notes" label="Notes"></m-textarea>
+    <button type="button">Leave field</button>
+  </form>`);
+  form.addEventListener("change", (event) => {
+    const field = event.target as MInput | MTextarea;
+    changes.push([field, new FormData(form).get(field.name!)]);
+  });
+  const fields = [...form.querySelectorAll<MInput | MTextarea>("m-input, m-textarea")];
+  for (const [index, field] of fields.entries()) {
+    field.focus();
+    await sendKeys({ type: `Edit ${index}` });
+    form.querySelector("button")!.focus();
+  }
+  expect(changes).to.deep.equal([[fields[0], "Edit 0"], [fields[1], "Edit 1"]]);
+});
+
+it("submits on Enter once and respects an already handled shortcut", async () => {
+  const form = await fixture<HTMLFormElement>(html`<form>
+    <m-input name="title" label="Title" value="Ready"></m-input>
+    <button>Save</button>
+  </form>`);
+  let submissions = 0;
+  form.addEventListener("submit", (event) => { event.preventDefault(); submissions++; });
+  form.querySelector<MInput>("m-input")!.focus();
+  await sendKeys({ press: "Enter" });
+  expect(submissions).to.equal(1);
+  form.addEventListener("keydown", (event) => event.preventDefault(), { capture: true });
+  await sendKeys({ press: "Enter" });
+  expect(submissions).to.equal(1);
+});
 
 // Suite registration groups independent tests, not runtime logic.
 // oxlint-disable-next-line max-lines-per-function

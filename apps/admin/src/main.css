@@ -344,7 +344,7 @@ m-popover-menu m-option {
   gap: var(--size-2);
   margin-top: var(--size-3);
 
-  input {
+  m-input {
     flex: 1;
     min-width: 0;
   }

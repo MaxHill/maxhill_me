@@ -13,6 +13,8 @@ const config = {
       { minAssertions: 2, assertionFunctions: ['assert', 'invariant'] },
     ],
     'maxhill/no-abbreviations': 'error',
+    // Opt in only where the app uses the shared web controls, never in their implementations.
+    'maxhill/prefer-web-controls': 'off',
     curly: 'error',
     'max-lines-per-function': ['error', { max: 70, IIFEs: true }],
     'max-params': ['error', 4],

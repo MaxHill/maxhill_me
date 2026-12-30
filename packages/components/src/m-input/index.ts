@@ -7,6 +7,11 @@ import styles from "./index.css?inline";
 const baseStyleSheet = new CSSStyleSheet();
 baseStyleSheet.replaceSync(styles);
 
+const INPUT_ATTRIBUTES = [
+  "type", "disabled", "readonly", "required", "minlength", "maxlength", "pattern",
+  "placeholder", "autocomplete", "size", "autofocus", "aria-label",
+];
+
 /**
  * Drop-in replacement for native text-type `<input>` elements with form participation,
  * validation, clear buttons, and slot-based customization.
@@ -48,6 +53,10 @@ baseStyleSheet.replaceSync(styles);
  */
 export class MInput extends MFormAssociatedElement {
   static tagName = "m-input";
+
+  static get observedAttributes() {
+    return [...super.observedAttributes, "aria-label"];
+  }
 
   @query("input")
   private inputElement!: HTMLInputElement;
@@ -157,6 +166,7 @@ export class MInput extends MFormAssociatedElement {
 
     this.inputElement.addEventListener("keydown", this.submitOnEnter);
     this.inputElement.addEventListener("input", this.handleInput);
+    this.inputElement.addEventListener("change", this.handleChange);
     this.inputElement.addEventListener("blur", this.handleBlur);
     this.clearSlot.addEventListener("click", this.handleClearClick);
 
@@ -173,6 +183,7 @@ export class MInput extends MFormAssociatedElement {
     super.disconnectedCallback();
     this.inputElement.removeEventListener("keydown", this.submitOnEnter);
     this.inputElement.removeEventListener("input", this.handleInput);
+    this.inputElement.removeEventListener("change", this.handleChange);
     this.inputElement.removeEventListener("blur", this.handleBlur);
     this.clearSlot.removeEventListener("click", this.handleClearClick);
   }
@@ -190,25 +201,12 @@ export class MInput extends MFormAssociatedElement {
     // Special case: label goes to labelElement
     if (name === "label") {
       this.labelElement.textContent = (newValue as string) || "";
+      this.labelElement.hidden = !newValue;
       return;
     }
 
     // Attributes to forward directly to the inner input element
-    const inputAttributes = [
-      "type",
-      "disabled",
-      "readonly",
-      "required",
-      "minlength",
-      "maxlength",
-      "pattern",
-      "placeholder",
-      "autocomplete",
-      "size",
-      "autofocus",
-    ];
-
-    if (inputAttributes.includes(name)) {
+    if (INPUT_ATTRIBUTES.includes(name)) {
       if (newValue != null) {
         this.inputElement.setAttribute(name, String(newValue));
       } else {
@@ -419,24 +417,10 @@ export class MInput extends MFormAssociatedElement {
 
   private render() {
     this.shadowRoot!.innerHTML = `
-            ${this.label ? ` <label part="label" for="input">${this.label}</label>` : ""}
+            <label part="label" for="input" hidden></label>
             <div part="input-wrapper" class="input-wrapper">
                 <slot name="before"></slot>
-                <input 
-                part="input"
-                id="input" 
-                value="${Array.isArray(this.value) ? this.value.join(",") : (this.value ?? "")}"
-                type="${this.type}"
-                ${this.required ? "required" : ""}
-                ${this.readonly ? "readonly" : ""}
-                ${this.autofocus ? "autofocus" : ""}
-                ${this.minLength != null ? `minlength="${this.minLength}"` : ""}
-                ${this.maxLength != null ? `maxlength="${this.maxLength}"` : ""}
-                ${this.pattern != null ? `pattern="${this.pattern}"` : ""}
-                ${this.placeholder ? `placeholder="${this.placeholder}"` : ""}
-                ${this.autocomplete != null ? `autocomplete="${this.autocomplete}"` : ""}
-                ${this.size != null ? `size="${this.size}"` : ""}
-            />
+                <input part="input" id="input" />
                 <slot name="clear">
                     <button part="clear-button"
                       type="button" tabindex="-1" aria-label="Clear input">
@@ -448,6 +432,15 @@ export class MInput extends MFormAssociatedElement {
             <div part="error" class="error"></div>
 
         `;
+    this.labelElement.textContent = this.label ?? "";
+    this.labelElement.hidden = !this.label;
+    this.inputElement.value = Array.isArray(this.value) ? this.value.join(",") : (this.value ?? "");
+    for (const name of INPUT_ATTRIBUTES) {
+      const value = this.getAttribute(name);
+      if (value !== null) {
+        this.inputElement.setAttribute(name, value);
+      }
+    }
   }
 }
 

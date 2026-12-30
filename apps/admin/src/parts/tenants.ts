@@ -45,8 +45,8 @@ export function tenantList(
         }))}
       </ul>
       <form class="tenant-create" @submit=${create}>
-        <input type="text" name="name" placeholder="New tenant name" aria-label="New tenant name"
-          required maxlength="100" autocomplete="off" />
+        <m-input type="text" name="name" placeholder="New tenant name" aria-label="New tenant name"
+          required maxlength="100" autocomplete="off"></m-input>
         <button class="button">Create</button>
       </form>
     </section>

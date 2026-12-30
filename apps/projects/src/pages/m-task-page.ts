@@ -182,9 +182,9 @@ export class MTaskPage extends MElement {
     if (task && this.isConnected) { document.title = `${task.title} · Projects`; }
     this.commands.set(task ? [
       { id: "edit-title", label: "Edit title", group: "Task",
-        run: () => this.querySelector<HTMLInputElement>("input[name=title]")?.focus() },
+        run: () => this.querySelector<HTMLElement>("m-input[name=title]")?.focus() },
       { id: "edit-description", label: "Edit description", group: "Task",
-        run: () => this.querySelector<HTMLTextAreaElement>("textarea")?.focus() },
+        run: () => this.querySelector<HTMLElement>("m-textarea")?.focus() },
       { id: "status", label: `Mark ${task.status === "todo" ? "done" : "todo"}`, group: "Task",
         run: () => void this.status(task.status === "todo" ? "done" : "todo") },
       { id: "delete", label: "Delete task", group: "Task", run: () => void this.deleteTask() },

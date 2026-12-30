@@ -17,15 +17,22 @@
   display: block;
   width: calc(100% - 2 * var(--body-margin));
   margin: var(--size-2) var(--body-margin);
-  padding: var(--size-1) 0;
+}
+
+.course-name::part(input-wrapper) {
+  padding: 0;
   border: none;
   background: transparent;
+}
+
+.course-name::part(input) {
+  padding: var(--size-1) 0;
   color: inherit;
   font: var(--h2);
   font-family: var(--ff-display);
 }
 
-.course-name:focus-visible {
+.course-name:focus-within::part(input-wrapper) {
   outline: var(--outline);
 }
 

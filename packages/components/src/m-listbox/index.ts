@@ -154,10 +154,6 @@ export class MListbox extends MFormAssociatedElement {
     const shadow = this.attachShadow({ mode: "open" });
     shadow.adoptedStyleSheets = [baseStyleSheet];
 
-    if (!this.hasAttribute("tabindex")) {
-      this.tabIndex = 0;
-    }
-
     this.list = new OptionListController(this, {
       selector: () => {
         const base = "m-option:not([hidden]):not([disabled])";
@@ -288,6 +284,9 @@ export class MListbox extends MFormAssociatedElement {
    * ----------------------------- */
   connectedCallback(): void {
     super.connectedCallback();
+    if (!this.hasAttribute("tabindex")) {
+      this.tabIndex = 0;
+    }
     this.setAttribute("role", "listbox");
 
     this.render();
@@ -393,8 +392,11 @@ export class MListbox extends MFormAssociatedElement {
    * ----------------------------- */
 
   formResetCallback(): void {
-    super.formResetCallback(); // Reset value and hasInteracted
     this.list.clear();
+    super.formResetCallback(); // Revalidate after clearing selection.
+    if (this.value === null) {
+      this.internals.setFormValue(null);
+    }
   }
 
   /**

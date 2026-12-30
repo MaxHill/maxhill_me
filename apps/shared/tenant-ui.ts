@@ -51,7 +51,8 @@ export class TenantControls {
     choices.id = `${this.menu.id}-workspaces`;
     choices.className = "workspace-options";
     choices.hidden = true;
-    choices.innerHTML = '<m-listbox variant="simple" mode="single-focus" aria-label="Workspace"></m-listbox>';
+    choices.innerHTML =
+      '<m-listbox variant="simple" mode="single-focus" aria-label="Workspace"></m-listbox>';
     const list = choices.querySelector<HTMLElement>("m-listbox")!;
     const entries = [
       ...(!signedIn ? [{ id: "local", name: "Local work", detail: "Only on this device" }] : []),
@@ -97,42 +98,42 @@ export class TenantControls {
       const value = (event as CustomEvent<{ option: { value: string } }>).detail.option.value;
       this.navigate(value === "local" ? "/local" : `/t/${encodeURIComponent(value)}`);
     });
-    choices.addEventListener(
-      "keydown",
-      (event) => {
-        if (event.key !== "Escape") {
-          return;
-        }
-        event.preventDefault();
-        event.stopPropagation();
-        choices.hidden = true;
-        button.setAttribute("aria-expanded", "false");
-        button.focus();
-      },
-      true,
-    );
+    choices.addEventListener("keydown", (event) => {
+      if (event.key !== "Escape") {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      choices.hidden = true;
+      button.setAttribute("aria-expanded", "false");
+      button.focus();
+    }, true);
     return [button, choices];
   }
 
   private transferForm(tenants: Tenant[], status: HTMLElement): HTMLFormElement {
     const form = document.createElement("form");
     form.className = "tenant-transfer";
-    const label = document.createElement("label");
-    label.textContent = "Destination workspace";
-    const select = document.createElement("select");
-    select.name = "tenantId";
-    select.required = true;
+    const list = document.createElement("m-listbox");
+    list.setAttribute("label", "Destination workspace");
+    list.setAttribute("name", "tenantId");
+    list.setAttribute("mode", "single-focus");
+    list.setAttribute("required", "");
+    const current = tenantInPath() ?? tenants[0]!.id;
     for (const tenant of tenants) {
-      const option = document.createElement("option");
-      option.value = tenant.id;
+      const option = document.createElement("m-option");
+      option.setAttribute("value", tenant.id);
+      option.toggleAttribute("selected", tenant.id === current);
       option.textContent = tenant.name;
       if (tenants.filter((t) => t.name === tenant.name).length > 1) {
         option.textContent += ` (${tenant.id})`;
       }
-      select.append(option);
+      list.append(option);
     }
-    select.value = tenantInPath() ?? tenants[0]!.id;
-    label.append(select);
+    list.addEventListener("m-listbox-focus-change", (event) => {
+      const option = (event as CustomEvent<{ option: HTMLElement | null }>).detail.option;
+      option?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    });
     const submit = document.createElement("button");
     submit.textContent = "Add local work";
     submit.type = "submit";
@@ -140,13 +141,13 @@ export class TenantControls {
     const hint = document.createElement("p");
     hint.textContent =
       "Copies saved objects; source remains separate. Later local edits are not included.";
-    form.append(label, hint, submit);
+    form.append(list, hint, submit);
     form.addEventListener("submit", (event) => {
       event.preventDefault();
       submit.disabled = true;
       status.textContent = "Adding saved local objects…";
       void this.options.data
-        .addLocalWork(select.value)
+        .addLocalWork(String(new FormData(form).get("tenantId")))
         .then((message) => {
           status.textContent = message;
         })
@@ -196,7 +197,7 @@ export class TenantControls {
         form.hidden = !form.hidden;
         add.setAttribute("aria-expanded", String(!form.hidden));
         if (!form.hidden) {
-          form.querySelector("select")!.focus();
+          form.querySelector<HTMLElement>("m-listbox")!.focus();
         }
       });
       add.setAttribute("aria-expanded", "false");

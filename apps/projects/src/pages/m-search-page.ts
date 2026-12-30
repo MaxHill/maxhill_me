@@ -1,4 +1,5 @@
 import { MElement } from "@maxhill/web-component-utils";
+import type { MInput } from "@maxhill/components/m-input";
 import { html, render } from "lit-html";
 import { live } from "lit-html/directives/live.js";
 import { getDB, type DB, type Fragment, type Project, type Task } from "../db";
@@ -73,11 +74,11 @@ export class MSearchPage extends MElement {
     ];
     render(page({ title: "Search", content: html`
       <div class="stack" data-gap="3">
-        <label class="field">Search workspace<input type="search" .value=${live(this.query)}
+        <m-input class="field" label="Search workspace" type="search" .value=${live(this.query)}
           placeholder="Projects, tasks, fragments" @input=${(event: Event) => {
-            this.query = (event.target as HTMLInputElement).value;
+            this.query = String((event.target as MInput).value ?? "");
             this.render();
-          }}></label>
+          }}></m-input>
         <label class="history-filter"><input type="checkbox" .checked=${this.includeHistory}
           @change=${(event: Event) => {
             this.includeHistory = (event.target as HTMLInputElement).checked; this.render();

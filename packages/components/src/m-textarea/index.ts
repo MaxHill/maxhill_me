@@ -7,6 +7,11 @@ import styles from "./index.css?inline";
 const baseStyleSheet = new CSSStyleSheet();
 baseStyleSheet.replaceSync(styles);
 
+const TEXTAREA_ATTRIBUTES = [
+  "disabled", "readonly", "required", "rows", "cols", "wrap", "minlength", "maxlength",
+  "placeholder", "autofocus",
+];
+
 /**
  * Multi-line text input component with form participation, validation,
  * clear buttons, and slot-based customization.
@@ -154,6 +159,7 @@ export class MTextarea extends MFormAssociatedElement {
     this.toggleClearButton();
 
     this.textareaElement.addEventListener("input", this.handleInput);
+    this.textareaElement.addEventListener("change", this.handleChange);
     this.textareaElement.addEventListener("blur", this.handleBlur);
     this.clearSlot.addEventListener("click", this.handleClearClick);
 
@@ -169,6 +175,7 @@ export class MTextarea extends MFormAssociatedElement {
   disconnectedCallback() {
     super.disconnectedCallback();
     this.textareaElement.removeEventListener("input", this.handleInput);
+    this.textareaElement.removeEventListener("change", this.handleChange);
     this.textareaElement.removeEventListener("blur", this.handleBlur);
     this.clearSlot.removeEventListener("click", this.handleClearClick);
   }
@@ -186,24 +193,12 @@ export class MTextarea extends MFormAssociatedElement {
     // Special case: label goes to labelElement
     if (name === "label") {
       this.labelElement.textContent = (newValue as string) || "";
+      this.labelElement.hidden = !newValue;
       return;
     }
 
     // Attributes to forward directly to the inner textarea element
-    const textareaAttributes = [
-      "disabled",
-      "readonly",
-      "required",
-      "rows",
-      "cols",
-      "wrap",
-      "minlength",
-      "maxlength",
-      "placeholder",
-      "autofocus",
-    ];
-
-    if (textareaAttributes.includes(name)) {
+    if (TEXTAREA_ATTRIBUTES.includes(name)) {
       if (newValue != null) {
         this.textareaElement.setAttribute(name, String(newValue));
       } else {
@@ -385,23 +380,10 @@ export class MTextarea extends MFormAssociatedElement {
 
   private render() {
     this.shadowRoot!.innerHTML = `
-            ${this.label ? ` <label part="label" for="textarea">${this.label}</label>` : ""}
+            <label part="label" for="textarea" hidden></label>
             <div part="textarea-wrapper" class="textarea-wrapper">
                 <slot name="before"></slot>
-                <textarea 
-                part="textarea"
-                id="textarea" 
-                rows="${this.rows}"
-                ${this.cols != null ? `cols="${this.cols}"` : ""}
-                ${this.wrap != null ? `wrap="${this.wrap}"` : ""}
-                ${this.required ? "required" : ""}
-                ${this.readonly ? "readonly" : ""}
-                ${this.disabled ? "disabled" : ""}
-                ${this.autofocus ? "autofocus" : ""}
-                ${this.minLength != null ? `minlength="${this.minLength}"` : ""}
-                ${this.maxLength != null ? `maxlength="${this.maxLength}"` : ""}
-                ${this.placeholder ? `placeholder="${this.placeholder}"` : ""}
-            >${Array.isArray(this.value) ? this.value.join(",") : (this.value ?? "")}</textarea>
+                <textarea part="textarea" id="textarea"></textarea>
                 <slot name="clear">
                     <button part="clear-button"
                       type="button" tabindex="-1" aria-label="Clear textarea">
@@ -413,6 +395,17 @@ export class MTextarea extends MFormAssociatedElement {
             <div part="error" class="error"></div>
 
         `;
+    this.labelElement.textContent = this.label ?? "";
+    this.labelElement.hidden = !this.label;
+    this.textareaElement.rows = this.rows;
+    this.textareaElement.value = Array.isArray(this.value)
+      ? this.value.join(",") : (this.value ?? "");
+    for (const name of TEXTAREA_ATTRIBUTES) {
+      const value = this.getAttribute(name);
+      if (value !== null) {
+        this.textareaElement.setAttribute(name, value);
+      }
+    }
   }
 }
 

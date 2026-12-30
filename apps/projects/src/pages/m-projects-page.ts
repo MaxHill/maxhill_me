@@ -1,4 +1,6 @@
 import { MElement } from "@maxhill/web-component-utils";
+import type { MInput } from "@maxhill/components/m-input";
+import type { MTextarea } from "@maxhill/components/m-textarea";
 import { html, render } from "lit-html";
 import { repeat } from "lit-html/directives/repeat.js";
 import { getDB, type DB, type Project } from "../db";
@@ -51,8 +53,8 @@ export class MProjectsPage extends MElement {
     event.preventDefault();
     const form = event.currentTarget as HTMLFormElement;
     const data = new FormData(form);
-    const input = form.querySelector<HTMLInputElement>("input")!;
-    const title = input.value.trim();
+    const input = form.querySelector<MInput>("m-input")!;
+    const title = String(input.value ?? "").trim();
     input.setCustomValidity(title ? "" : "Enter a project title.");
     if (!form.reportValidity()) { return; }
     if (this.creating) { return; }
@@ -74,8 +76,9 @@ export class MProjectsPage extends MElement {
     }
   };
   private edit = async (project: Project, field: "title" | "description", event: Event) => {
-    const input = event.target as HTMLInputElement;
-    const value = field === "title" ? input.value.trim() : input.value;
+    const input = event.target as MInput | MTextarea;
+    const text = String(input.value ?? "");
+    const value = field === "title" ? text.trim() : text;
     if (field === "title" && !value) {
       input.setCustomValidity("Enter a project title.");
       this.error = true;
@@ -99,27 +102,27 @@ export class MProjectsPage extends MElement {
     this.adding = true;
     this.render();
     this.querySelector("#new-project-form")?.scrollIntoView({ block: "nearest" });
-    this.querySelector<HTMLInputElement>(".project-form input")?.focus();
+    this.querySelector<MInput>(".project-form m-input")?.focus();
   };
 
   private form(project?: Project) {
-    const description = html`<label class="field">Project description (optional)
-      <textarea name="description" rows="3" .value=${project?.description ?? ""}
+    const description = html`<m-textarea class="field" label="Project description (optional)"
+      name="description" rows="3" .value=${project?.description ?? ""}
         @change=${(event: Event) => project && void this.edit(project, "description", event)}
-      ></textarea></label>`;
+      ></m-textarea>`;
     return html`<form class="project-form stack" data-gap="3" aria-label=${project
       ? "Edit project" : "New project"}
       @submit=${(event: SubmitEvent) => {
         if (!project) { void this.create(event); return; }
         event.preventDefault();
-        (event.currentTarget as HTMLFormElement).querySelector("input")
+        (event.currentTarget as HTMLFormElement).querySelector("m-input")
           ?.dispatchEvent(new Event("change", { bubbles: true }));
       }}>
-      <label class="field">Project title (required)
-        <input name="title" required .value=${project?.title ?? ""} autocomplete="off"
-          @input=${(event: Event) => (event.target as HTMLInputElement).setCustomValidity("")}
+      <m-input class="field" label="Project title (required)"
+        name="title" required .value=${project?.title ?? ""} autocomplete="off"
+          @input=${(event: Event) => (event.target as MInput).setCustomValidity("")}
           @change=${(event: Event) => project && void this.edit(project, "title", event)}>
-      </label>
+      </m-input>
       ${project ? description : html`<details class="disclosure">
         <summary>Add description</summary>${description}</details>`}
       ${project ? "" : html`<div class="form-actions">

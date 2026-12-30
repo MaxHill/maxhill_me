@@ -7,6 +7,10 @@
     ".": "./index.js",
     "./max-len-plugin": "./max-len-plugin.js",
     "./assertions-per-function-plugin": "./assertions-per-function-plugin.js",
-    "./no-abbreviations-plugin": "./no-abbreviations-plugin.js"
+    "./no-abbreviations-plugin": "./no-abbreviations-plugin.js",
+    "./prefer-web-controls-plugin": "./prefer-web-controls-plugin.js"
+  },
+  "dependencies": {
+    "parse5": "^7.3.0"
   }
 }

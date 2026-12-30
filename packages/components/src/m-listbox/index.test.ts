@@ -1,4 +1,5 @@
 import { expect, html, fixture, waitUntil } from "@open-wc/testing";
+import { sendKeys } from "@web/test-runner-commands";
 import { MListbox } from "./index";
 import { MOption } from "../m-option";
 
@@ -719,6 +720,51 @@ describe("m-listbox", () => {
   // Suite registration groups independent tests, not runtime logic.
   // oxlint-disable-next-line max-lines-per-function
   describe("form integration", () => {
+    it("supports labeled, required radio alternatives with immediate arrow selection", async () => {
+      const form = await fixture<HTMLFormElement>(html`
+        <form>
+          <m-listbox variant="simple" mode="single-select" name="delivery"
+            label="Delivery" required>
+            <m-option value="standard">Standard</m-option>
+            <m-option value="unavailable" disabled>Unavailable</m-option>
+            <m-option value="express">Express</m-option>
+          </m-listbox>
+        </form>
+      `);
+      const list = form.querySelector<MListbox>("m-listbox")!;
+      let submissions = 0;
+      form.addEventListener("submit", (event) => { event.preventDefault(); submissions++; });
+      expect(list.getAttribute("aria-label")).to.equal("Delivery");
+      expect(list.getAttribute("role")).to.equal("listbox");
+      await expect(list).to.be.accessible();
+      expect(list.validity.valueMissing).to.equal(true);
+      expect(new FormData(form).has("delivery")).to.equal(false);
+      form.requestSubmit();
+      expect(submissions).to.equal(0);
+
+      list.shadowRoot!.querySelector("label")!.click();
+      expect(document.activeElement).to.equal(list);
+      expect(list.selectedValues).to.deep.equal([]);
+      await sendKeys({ press: "ArrowDown" });
+      expect(list.selectedValues).to.deep.equal(["express"]);
+      expect(list.querySelector('[value="express"]')!.getAttribute("aria-selected"))
+        .to.equal("true");
+      expect(new FormData(form).getAll("delivery")).to.deep.equal(["express"]);
+      expect(form.checkValidity()).to.equal(true);
+      expect(submissions).to.equal(0);
+      await sendKeys({ press: "ArrowUp" });
+      expect(list.selectedValues).to.deep.equal(["standard"]);
+      expect(new FormData(form).getAll("delivery")).to.deep.equal(["standard"]);
+      form.requestSubmit();
+      expect(submissions).to.equal(1);
+
+      form.reset();
+      expect(list.selectedValues).to.deep.equal([]);
+      expect(new FormData(form).has("delivery")).to.equal(false);
+      expect(list.validity.valueMissing).to.equal(true);
+      expect(form.checkValidity()).to.equal(false);
+    });
+
     it("should participate in form submission", async () => {
       const form = await fixture<HTMLFormElement>(html`
         <form>

@@ -79,7 +79,10 @@ it("routes signed-in local URLs through tenant selection", async () => {
 it("offers transfer only for retained pre-login objects, never as a workspace", async () => {
   const source = await newDatabase("work").addTable("objects", {})
     .withLocalDatabaseName(`menu-source-${crypto.randomUUID()}`).build().open();
-  const tenants = [{ tenant_id: first, name: "Personal", role: "owner" }];
+  const tenants = [
+    { tenant_id: first, name: "Personal", role: "owner" },
+    { tenant_id: second, name: "Club", role: "member" },
+  ];
   try {
     const empty = await menuFixture(tenants, `/t/${first}`, source);
     expect(empty.root.querySelector('[aria-controls$="-transfer"]')).to.equal(null);
@@ -89,6 +92,18 @@ it("offers transfer only for retained pre-login objects, never as a workspace", 
     expect(retained.root.querySelector('[aria-controls$="-transfer"]')?.textContent)
       .to.equal("Add local work…");
     expect(retained.root.querySelector('[data-workspace] [value="local"]')).to.equal(null);
+    retained.root.querySelector<HTMLButtonElement>("[data-menu-trigger]")!.click();
+    retained.root.querySelector<HTMLButtonElement>('[aria-controls$="-transfer"]')!.click();
+    const form = retained.root.querySelector<HTMLFormElement>(".tenant-transfer")!;
+    const destination = form.querySelector<HTMLElement>("m-listbox")!;
+    expect(document.activeElement).to.equal(destination);
+    expect(new FormData(form).get("tenantId")).to.equal(first);
+    destination.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+    expect(new FormData(form).get("tenantId")).to.equal(first);
+    destination.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    expect(new FormData(form).get("tenantId")).to.equal(second);
+    expect(form.checkValidity()).to.equal(true);
+    expect(location.pathname).to.equal(`/t/${first}`);
     expect(await source.table("objects").get("saved"))
       .to.deep.equal({ _key: "saved", title: "Before login" });
     retained.root.remove();

@@ -130,18 +130,16 @@ a.task-project:hover { color: var(--color-text-link); text-decoration: underline
 .completed-tasks { display: grid; gap: var(--size-3); justify-items: start; }
 .completed-tasks .task-group { width: 100%; }
 .task-form, .project-form { max-width: var(--size-content-2); width: 100%; }
-.field { display: flex; flex-direction: column; gap: var(--size-2); font: var(--p2); }
-.field input, .field textarea { box-sizing: border-box; width: 100%;
-  min-height: var(--size-8); padding: var(--size-2) var(--size-3); font: var(--p);
-  color: var(--color-input-text); background: var(--color-input-fill);
-  border: var(--border-width) solid var(--color-input-stroke);
-  border-radius: var(--radius-input); }
-.field > input:hover, .field > textarea:hover {
+.field { display: grid; gap: var(--size-2); font: var(--p2); min-width: 0; }
+.field::part(label) { font: inherit; }
+.field::part(input), .field::part(textarea) { min-height: var(--size-8); font: var(--p); }
+.field:hover::part(input-wrapper), .field:hover::part(textarea-wrapper) {
   border-color: var(--color-input-stroke-hover); }
-.field > input:focus, .field > textarea:focus {
+.field:focus-within::part(input-wrapper), .field:focus-within::part(textarea-wrapper) {
   border-color: var(--color-input-stroke-focus); }
-.field textarea { resize: vertical; }
-.field input:user-invalid { border-color: var(--color-destructive-text-colorful); }
+.field:state(user-invalid)::part(input-wrapper),
+.field:state(user-invalid)::part(textarea-wrapper) {
+  border-color: var(--color-destructive-text-colorful); }
 .picker-field { max-width: var(--size-content-2); }
 .picker-field::part(label) { font: var(--p2); }
 .picker-field::part(input-wrapper) { flex-wrap: nowrap; }
@@ -186,8 +184,12 @@ a.task-project:hover { color: var(--color-text-link); text-decoration: underline
 .capture-entry .icon-button { flex: none; width: var(--size-8); height: var(--size-8); }
 .capture-form .capture-entry { display: grid; grid-template-columns: 1fr auto auto;
   align-items: center; }
-.capture-form .capture-entry .field { display: contents; }
-.capture-form .capture-entry :is(input, textarea) { grid-area: 2 / 1 / 3 / -1; }
+.capture-form .capture-entry .field { grid-area: 1 / 1 / 3 / -1; }
+.capture-form .capture-entry .field::part(label) {
+  padding-inline-end: calc(2 * var(--size-8) + var(--size-2)); }
+.capture-form .capture-entry > :not(.field) { grid-row: 1; z-index: 1; }
+.capture-form .capture-entry > .fragment-info { grid-column: 2; }
+.capture-form .capture-entry > .minimise { grid-column: 3; }
 .capture-fields { padding: 0; margin: 0; border: 0; min-width: 0; }
 .capture-fields .disclosure { padding: 0; }
 .capture-fields .capture-pickers { flex-flow: row wrap; gap: var(--size-2); }
@@ -312,14 +314,15 @@ m-workspace-nav { position: fixed; inset: var(--menu-height) auto 0 0;
   .quick-add-heading { margin-bottom: var(--size-1); gap: var(--size-1); }
   .quick-add-heading .quiet-action { white-space: nowrap; }
   .quick-add-heading h2 { font: var(--h2); }
-  .quick-add-heading > button, .quick-add .field input {
+  .quick-add-heading > button, .quick-add .field::part(input) {
     min-height: calc(var(--size-8) - var(--size-1));
   }
   .quick-add .stack { gap: var(--size-1); }
   .capture-pickers > m-combobox::part(input-wrapper) { padding-inline: var(--size-2); }
   .capture-pickers > m-combobox::part(input) { min-height: var(--size-8); }
   .quick-add .field { gap: var(--size-1); }
-  .quick-add .field :is(input, textarea) { padding-block: var(--size-1); }
+  .quick-add .field::part(input), .quick-add .field::part(textarea) {
+    padding-block: var(--size-1); }
   .toast { bottom: calc(var(--size-9) + env(safe-area-inset-bottom)); }
   .page { padding-block: var(--size-4) var(--size-8); }
   .page-header { align-items: start; }

@@ -96,14 +96,13 @@ m-app-menu {
     gap: var(--size-2);
     padding: var(--size-2);
     font: var(--p2);
-    label {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr);
-      gap: var(--size-2);
-    }
-    select {
+    m-listbox {
       min-inline-size: 0;
       inline-size: 100%;
+    }
+    m-listbox::part(input-wrapper) {
+      max-block-size: var(--size-14);
+      overflow: auto;
     }
     p {
       margin: 0;
@@ -134,7 +133,7 @@ m-app-menu {
     display: grid;
   }
 
-  :is(button, a, select):focus-visible {
+  :is(button, a, m-listbox):focus-visible {
     outline: var(--outline);
     outline-offset: 2px;
   }

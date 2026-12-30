@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { chromium, type Browser, type Locator, type Page } from "playwright";
 import { createServer, type ViteDevServer } from "vite";
+import type { MInput } from "@maxhill/components/m-input";
 
 let server: ViteDevServer;
 let browser: Browser;
@@ -20,7 +21,7 @@ const selection = (scope: Page | Locator, name: string) =>
 
 async function selectStatus(page: Page, value: "Todo" | "Done") {
   await pick(combo(detailView(page), "Status"), value);
-  await page.locator("input[name=title]:visible").first().focus();
+  await page.locator("m-input[name=title]:visible input").first().focus();
 }
 
 async function pick(field: Locator, value: string) {
@@ -568,7 +569,8 @@ it("makes project creation progressive and keeps navigation and editing clear", 
     expect(await page.getByLabel("Project description (optional)").isVisible()).toBe(false);
     await title.fill("   ");
     await title.press("Enter");
-    expect(await title.evaluate((input) => (input as HTMLInputElement).validationMessage))
+    expect(await page.locator('m-input[name="title"]').evaluate((input) =>
+      (input as MInput).validationMessage))
       .toBe("Enter a project title.");
     await title.fill("Launch");
     await title.press("Enter");
@@ -596,7 +598,7 @@ it("makes project creation progressive and keeps navigation and editing clear", 
     const newProject = page.getByRole("button", { name: "New project", exact: true });
     expect(await newProject.getAttribute("aria-expanded")).toBe("false");
     await newProject.click();
-    expect(await title.evaluate((input) => input === document.activeElement)).toBe(true);
+    expect(await title.evaluate((input) => input.matches(":focus"))).toBe(true);
     await title.fill("Project draft");
     await page.getByRole("button", { name: "Close", exact: true }).click();
     expect(await newProject.evaluate((button) => button === document.activeElement)).toBe(true);
@@ -701,7 +703,7 @@ it("preserves separate quick-add drafts and allows a standalone destination", as
     const title = page.getByLabel("New task title");
     const capture = page.getByRole("form", { name: "Quick add" });
     expect(await page.getByRole("dialog").count()).toBe(0);
-    expect(await title.evaluate((input) => input === document.activeElement)).toBe(true);
+    expect(await title.evaluate((input) => input.matches(":focus"))).toBe(true);
     await title.fill("Quick global");
     await title.press("Enter");
     await page.getByRole("link", { name: "Quick global", exact: true }).waitFor();
@@ -870,11 +872,13 @@ it("creates, edits and reopens tasks with both statuses using durable local data
     const title = page.getByLabel("New task title");
     await title.fill("   ");
     await page.getByRole("button", { name: "Add task", exact: true }).click();
-    expect(await title.evaluate((node) => (node as HTMLInputElement).validationMessage))
+    expect(await page.locator('m-input[data-entry]').evaluate((node) =>
+      (node as MInput).validationMessage))
       .toBe("Enter a task title.");
     await title.fill("Review launch notes");
     await page.locator(".capture-form summary").click();
-    await page.locator("textarea[name=description]:visible").fill("Check the scope and examples.");
+    await page.locator("m-textarea[name=description]:visible textarea")
+      .fill("Check the scope and examples.");
     expect(await combo(page.locator(".capture-form"), "Status").count())
       .toBe(0);
     await page.getByRole("button", { name: "Add task", exact: true }).click();
@@ -887,7 +891,7 @@ it("creates, edits and reopens tasks with both statuses using durable local data
     await expect.poll(() => page.locator("m-task-page .save-status").textContent())
       .toContain("Saved");
     await selectStatus(page, "Todo");
-    await page.locator("textarea[name=description]:visible").fill("");
+    await page.locator("m-textarea[name=description]:visible textarea").fill("");
     await workspace(page, "All tasks").click();
     await page.locator('[data-status="todo"] .task-link').waitFor();
     expect(await page.locator(".task-link").textContent()).toContain("Review revised");
@@ -897,12 +901,12 @@ it("creates, edits and reopens tasks with both statuses using durable local data
     expect(await editTitle.inputValue()).toBe("Review revised launch notes");
     expect(await selection(detailView(page), "Status")).toBe("Todo");
     await editTitle.fill("");
-    await page.locator("textarea[name=description]:visible")
+    await page.locator("m-textarea[name=description]:visible textarea")
       .fill("Description without replacing title");
     await workspace(page, "All tasks").click();
     await page.getByRole("link", { name: "Review revised launch notes" }).click();
     expect(await editTitle.inputValue()).toBe("Review revised launch notes");
-    expect(await page.locator("textarea[name=description]:visible").inputValue())
+    expect(await page.locator("m-textarea[name=description]:visible textarea").inputValue())
       .toBe("Description without replacing title");
     await workspace(page, "All tasks").click();
     await page.getByRole("button", { name: "Mark Review revised launch notes done" }).click();
