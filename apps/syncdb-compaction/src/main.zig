@@ -66,8 +66,6 @@ const CLIArgs = union(enum) {
     ;
 };
 
-// Keep command dispatch together with the buffers each command borrows.
-// rule-exception: function-length
 pub fn main(init: std.process.Init) !void {
     const arena: std.mem.Allocator = init.arena.allocator();
     const io = init.io;
@@ -85,10 +83,4 @@ pub fn main(init: std.process.Init) !void {
             .login => try cli_auth.login(io, arena, init.environ_map),
         },
     }
-
-    // var stdout_buffer: [1024]u8 = undefined;
-    // var stdout_file_writer: Io.File.Writer = .init(.stdout(), io, &stdout_buffer);
-    // const stdout_writer = &stdout_file_writer.interface;
-    //
-    // try stdout_writer.flush(); // Don't forget to flush!
 }

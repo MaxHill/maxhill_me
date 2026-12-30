@@ -29,8 +29,8 @@ pub fn status(
     var buffer: [buffer_size]u8 = undefined;
     var scratch_buffer: [scratch_buffer_min_size]u8 = undefined;
 
-    // TODO(max): Make the config dynamic based on environment
     const config = o_auth.OAuth2Config.dev;
+    config.assert_valid();
 
     try get_status(io, db, config, &scratch_buffer, &buffer);
 }
@@ -49,8 +49,8 @@ pub fn login(
     var buffer: [buffer_size]u8 = undefined;
     var scratch_buffer: [scratch_buffer_min_size]u8 = undefined;
 
-    // TODO(max): Make the config dynamic based on environment
     const config = o_auth.OAuth2Config.dev;
+    config.assert_valid();
 
     try do_login(io, db, config, secure_rand, &scratch_buffer, &buffer);
 }
@@ -62,6 +62,7 @@ fn get_status(
     scratch_buffer: []u8,
     buffer: []u8,
 ) !void {
+    config.assert_valid();
     assert(buffer.len >= token_buffer_size + user_buffer_size + url_buffer_size);
     assert(scratch_buffer.len >= scratch_buffer_min_size);
 
@@ -108,6 +109,7 @@ fn do_login(
     buffer: []u8,
     scratch_buffer: []u8,
 ) !void {
+    config.assert_valid();
     assert(buffer.len >= token_buffer_size + user_buffer_size + url_buffer_size);
     assert(scratch_buffer.len >= scratch_buffer_min_size);
 

@@ -15,6 +15,7 @@ pub const url_buffer_size = 4 * KiB;
 pub const buffer_size = token_buffer_size + user_buffer_size * url_buffer_size;
 pub const scratch_buffer_min_size = 16 * KiB;
 pub const bearer_max_size = 2 * KiB;
+pub const minimum_bearer_header_size = 8;
 
 pub const OAuth2Config = struct {
     authorization_endpoint: []const u8,
@@ -27,6 +28,7 @@ pub const OAuth2Config = struct {
     // flow for a server usage in the future
     client_secret: ?[]const u8,
 
+    // TODO(max): Make the config dynamic based on environment
     pub const dev = @This(){
         .client_id = "mh-cli",
         .authorization_endpoint = "http://localhost:3002/authorize",
@@ -132,10 +134,17 @@ pub const PKCE = struct {
 
 pub fn write_bearer_value(
     access_token: []const u8,
-    writer: *std.Io.Writer,
-) !void {
+    buffer: []u8,
+) ![]u8 {
+    assert(buffer.len >= bearer_max_size);
+    var writer: std.Io.Writer = .fixed(buffer);
+
     try writer.writeAll("Bearer ");
     try writer.writeAll(access_token);
+
+    assert(writer.end > minimum_bearer_header_size);
+
+    return writer.buffered();
 }
 
 pub fn write_authorization_url(
@@ -504,10 +513,7 @@ pub fn fetch_user_information(
 
     // Auth Header
     var authorization_buffer: [bearer_max_size]u8 = undefined;
-    var authorization_writer: std.Io.Writer = .fixed(&authorization_buffer);
-    try write_bearer_value(access_token, &authorization_writer);
-    const authorization: []const u8 = authorization_writer.buffered();
-    assert(authorization_writer.end > 0);
+    const authorization = try write_bearer_value(access_token, &authorization_buffer);
 
     // Make POST request to token endpoint
     const me_endpoint = try std.Uri.parse("http://localhost:3002/me");

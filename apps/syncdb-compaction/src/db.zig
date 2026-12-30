@@ -11,9 +11,13 @@ pub fn init(arena: std.mem.Allocator, env: *const std.process.Environ.Map) !@Thi
         break :blk try std.fmt.allocPrint(arena, "{s}/.local/share", .{home});
     };
     // TODO(max): rename database
-    const path = try std.fmt.allocPrintSentinel(arena, "{s}/test3.sqlite", .{data_home}, 0);
+    const db_name = "test3.sqlite";
+    const path = try std.fmt.allocPrintSentinel(arena, "{s}/{s}", .{ data_home, db_name }, 0);
+    assert(!std.mem.startsWith(u8, path, "/" ++ db_name));
+
     const db = try open(path);
     errdefer db.deinit();
+
     try db.migrate();
     return db;
 }

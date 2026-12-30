@@ -3,8 +3,6 @@ const std = @import("std");
 const Io = std.Io;
 const assert = std.debug.assert;
 
-// TODO(max): These should probably be exported as capitalized to follow zig
-// conventions
 pub const crdt = @import("crdt.zig");
 pub const crdt_pools = @import("crdt_pools.zig");
 pub const lint = @import("lint.zig");
