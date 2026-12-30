@@ -8,8 +8,8 @@ const assert = std.debug.assert;
 pub const crdt = @import("crdt.zig");
 pub const crdt_pools = @import("crdt_pools.zig");
 pub const lint = @import("lint.zig");
-pub const o_auth = @import("o_auth/o_auth.zig");
-pub const auth_callback_server = @import("o_auth/auth-callback-server.zig");
+pub const o_auth = @import("o-auth/o-auth.zig");
+pub const auth_callback_server = @import("o-auth/auth-callback-server.zig");
 pub const databases = @import("databases.zig");
 pub const db = @import("db.zig");
 

@@ -1,7 +1,7 @@
 const std = @import("std");
 const assert = std.debug.assert;
 const zqlite = @import("zqlite");
-const auth = @import("o_auth/o_auth.zig");
+const auth = @import("o-auth/o-auth.zig");
 
 conn: zqlite.Conn,
 
