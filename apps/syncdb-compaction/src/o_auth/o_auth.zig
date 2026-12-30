@@ -28,8 +28,7 @@ pub const OAuth2Config = struct {
     client_secret: ?[]const u8,
 
     pub const dev = @This(){
-        // TODO(max): have a real client-id
-        .client_id = "my_client_id",
+        .client_id = "mh-cli",
         .authorization_endpoint = "http://localhost:3002/authorize",
         .token_endpoint = "http://localhost:3002/token",
         .redirect_uri = "http://localhost:49173/callback",
