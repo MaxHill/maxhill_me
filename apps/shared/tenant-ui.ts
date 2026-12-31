@@ -4,6 +4,7 @@ import {
   listTenants,
   tenantInPath,
   type AppAuth,
+  type Scope,
   type Tenant,
   type TenantData,
 } from "./tenant-data";
@@ -11,10 +12,29 @@ import {
 /** App-owned workspace selection and local-work actions inside the shared menu. */
 export class TenantControls {
   private version = 0;
+  private unsubscribeStatus: (() => void) | undefined;
+  private readonly unsubscribeAuth: () => void;
 
+  /** Tie route freshness to auth so pending menu work cannot survive an account change. */
   constructor(
     private readonly options: { auth: AppAuth; issuer: string; data: TenantData<any> },
-  ) {}
+  ) {
+    // Invalidate synchronously, before a router's deferred auth remount can render a new account.
+    this.unsubscribeAuth = options.auth.onAuthChange(() => this.invalidate());
+  }
+
+  /** Retire this preparation and detach its scope observer before another route takes over. */
+  private invalidate(): void {
+    this.version++;
+    this.unsubscribeStatus?.();
+    this.unsubscribeStatus = undefined;
+  }
+
+  /** Release route and auth listeners when this owner is removed, including in test fixtures. */
+  dispose(): void {
+    this.invalidate();
+    this.unsubscribeAuth();
+  }
 
   private get menu(): AppMenu {
     return document.querySelector<AppMenu>(AppMenu.tagName)!;
@@ -111,7 +131,10 @@ export class TenantControls {
     return [button, choices];
   }
 
-  private transferForm(tenants: Tenant[], status: HTMLElement): HTMLFormElement {
+  /** Copy guest work to an explicit tenant and show results only for the current route. */
+  private transferForm(
+    tenants: Tenant[], status: HTMLElement, isCurrent: () => boolean,
+  ): HTMLFormElement {
     const form = document.createElement("form");
     form.className = "tenant-transfer";
     const list = document.createElement("m-listbox");
@@ -142,28 +165,40 @@ export class TenantControls {
     hint.textContent =
       "Copies saved objects; source remains separate. Later local edits are not included.";
     form.append(list, hint, submit);
+    // Ignore stale or duplicate submissions so only one transfer updates these controls at a time.
     form.addEventListener("submit", (event) => {
       event.preventDefault();
+      if (!isCurrent() || submit.disabled) { return; }
       submit.disabled = true;
       status.textContent = "Adding saved local objects…";
       void this.options.data
         .addLocalWork(String(new FormData(form).get("tenantId")))
+        // A completed transfer belongs to this route, not whichever workspace replaces it later.
         .then((message) => {
-          status.textContent = message;
+          if (isCurrent()) { status.textContent = message; }
         })
+        // Keep retry guidance local to the initiating route and retain the guest copy on failure.
         .catch((error) => {
-          status.textContent = `${String(error)}. Local work is retained; retry to confirm upload.`;
+          if (isCurrent()) {
+            status.textContent =
+              `${String(error)}. Local work is retained; retry to confirm upload.`;
+          }
         })
+        // Re-enable only a still-current form; retired controls must not appear usable again.
         .finally(() => {
-          submit.disabled = false;
+          if (isCurrent()) { submit.disabled = false; }
         });
     });
     return form;
   }
 
-  private updateMenu(
-    tenants: Tenant[], signedIn: boolean, hasLocalWork: boolean, tenantId?: string,
-  ): HTMLElement {
+  /** Separate scoped notices from action results so sync recovery cannot erase other errors. */
+  private updateMenu(context: {
+    tenants: Tenant[]; signedIn: boolean; hasLocalWork: boolean;
+    tenantId: string | undefined;
+    scope: Scope | undefined; sourceError: string; isCurrent: () => boolean;
+  }): HTMLElement {
+    const { tenants, signedIn, hasLocalWork, scope, sourceError, isCurrent } = context;
     const controls = document.createElement("section");
     controls.className = "tenant-notice";
     const notice = document.createElement("p");
@@ -174,15 +209,11 @@ export class TenantControls {
     title.textContent = "Workspace";
     this.menu
       .querySelector("[data-workspace]")!
-      .replaceChildren(title, ...this.workspacePicker(tenants, signedIn, tenantId));
+      .replaceChildren(title, ...this.workspacePicker(tenants, signedIn, context.tenantId));
     const status = document.createElement("p");
     status.className = "tenant-menu-status";
     status.setAttribute("role", "status");
-    this.options.data.onStatus = (message) => {
-      status.textContent = notice.textContent = message;
-      controls.hidden = !message && controls.childElementCount === 1;
-    };
-    this.options.data.onStatus(this.options.data.status);
+    const healthStatus = status.cloneNode() as HTMLElement;
     const local = this.menu.querySelector<HTMLElement>("[data-local-work]")!;
     local.replaceChildren();
     const localTitle = document.createElement("h3");
@@ -190,9 +221,10 @@ export class TenantControls {
     localTitle.textContent = "Local work";
     local.append(localTitle);
     if (signedIn && tenants.length && hasLocalWork) {
-      const form = this.transferForm(tenants, status);
+      const form = this.transferForm(tenants, status, isCurrent);
       form.hidden = true;
       form.id = `${this.menu.id}-transfer`;
+      // Reveal and focus the destination picker without navigating away from this scope.
       const add = this.button("Add local work…", () => {
         form.hidden = !form.hidden;
         add.setAttribute("aria-expanded", String(!form.hidden));
@@ -205,15 +237,35 @@ export class TenantControls {
       local.append(add, form);
     }
     if (!signedIn) {
-      local.append(this.discardButton(status));
+      local.append(this.discardButton(status, isCurrent));
     }
-    local.append(status);
-    local.hidden = local.childElementCount === 2 && !status.textContent;
+    local.append(healthStatus, status);
+    const hasActions = local.childElementCount > 3;
+    // Replace only sync health, preserving source-read errors and any in-progress action message.
+    const updateHealth = (message: string) => {
+      if (!isCurrent()) { return; }
+      healthStatus.textContent = notice.textContent =
+        [sourceError, message].filter(Boolean).join(" ");
+      controls.hidden = !notice.textContent && controls.childElementCount === 1;
+      local.hidden = !hasActions && !healthStatus.textContent;
+    };
+    updateHealth("");
+    if (scope) {
+      // Show failures for this scope alone; invalidate() releases this observer on the next route.
+      this.unsubscribeStatus = this.options.data.observeSync(scope, (health) => {
+        const outcome = health?.outcome;
+        updateHealth(outcome?.kind === "blocked" || outcome?.kind === "retryableFailure"
+          ? outcome.message : "");
+      });
+    }
     return controls;
   }
 
-  private discardButton(status: HTMLElement): HTMLButtonElement {
+  /** Keep confirmed guest-data discard, suppressing its results after route changes. */
+  private discardButton(status: HTMLElement, isCurrent: () => boolean): HTMLButtonElement {
+    // Require confirmation on the live route before deleting the separate local copy.
     const button = this.button("Discard local work", () => {
+      if (!isCurrent()) { return; }
       if (
         !confirm(
           "Discard saved local work on this device? Never-uploaded work cannot be recovered.",
@@ -223,45 +275,73 @@ export class TenantControls {
       }
       void this.options.data
         .discardLocalWork()
+        // Do not let a completed deletion change notices for a subsequently selected workspace.
         .then(() => {
-          status.textContent = "Local work discarded on this device.";
+          if (isCurrent()) { status.textContent = "Local work discarded on this device."; }
         })
+        // Report storage errors only beside the discard action that initiated the write.
         .catch((error) => {
-          status.textContent = String(error);
+          if (isCurrent()) { status.textContent = String(error); }
         });
     });
     button.dataset.destructive = "";
     return button;
   }
 
-  async prepare(path: string): Promise<{ path: string | null; controls: HTMLElement }> {
-    const version = ++this.version;
+  /** Resolve membership and menu state with a freshness token the router checks before render. */
+  async prepare(path: string): Promise<{
+    path: string | null; controls: HTMLElement; isCurrent: () => boolean;
+  }> {
+    this.invalidate();
+    const version = this.version;
+    // Hand the same generation check to async controls and the router's later rendering work.
+    const isCurrent = () => version === this.version;
+    const stale = { path: null, controls: document.createElement("span"), isCurrent };
     if (path === "/callback") {
-      return { path, controls: document.createElement("span") };
+      return { ...stale, path };
     }
     const tenantId = tenantInPath(path);
     const signedIn = await this.options.auth.getStoredUserID();
+    if (!isCurrent()) { return stale; }
+    const scope = signedIn && tenantId ? { userId: signedIn, tenantId } : undefined;
+    const observed = scope ? this.options.data.syncHealth(scope) : undefined;
     let tenants: Tenant[] = [],
       error: unknown,
-      hasLocalWork = false;
+      hasLocalWork = false,
+      sourceError = "";
     if (signedIn) {
       try {
         tenants = await listTenants(this.options.auth, this.options.issuer);
       } catch (failure) {
         error = failure;
       }
+      if (!isCurrent()) { return stale; }
       if (tenants.length) {
         try {
           hasLocalWork = await this.options.data.hasLocalWork();
         } catch (failure) {
-          this.options.data.status = `Local work retained; source unreadable. ${String(failure)}`;
+          sourceError = `Local work retained; source unreadable. ${String(failure)}`;
         }
       }
     }
-    if (version !== this.version) {
-      return { path: null, controls: document.createElement("span") };
+    if (!isCurrent()) { return stale; }
+    // A successful lookup can resume only the specific denial captured before that lookup began.
+    if (scope && !error && tenants.some((tenant) => tenant.id === tenantId)) {
+      this.options.data.resumeSync(scope, observed);
     }
-    const controls = this.updateMenu(tenants, !!signedIn, hasLocalWork, tenantId);
+    const controls = this.updateMenu({
+      tenants, signedIn: !!signedIn, hasLocalWork, tenantId, scope, sourceError, isCurrent,
+    });
+    return { controls, isCurrent,
+      path: this.admit(path, controls, { tenantId, signedIn, tenants, error }) };
+  }
+
+  /** Preserve workspace selection, offline admission and denial messages after preparation. */
+  private admit(path: string, controls: HTMLElement, context: {
+    tenantId: string | undefined; signedIn: string | null; tenants: Tenant[]; error: unknown;
+  }): string | null {
+    const { tenantId, signedIn, tenants, error } = context;
+    // Keep admission guidance visible even when a scope has no sync failure to display.
     const message = (text: string) => {
       const p = document.createElement("p");
       p.textContent = text;
@@ -281,27 +361,28 @@ export class TenantControls {
         choose.className = "button";
         controls.append(choose);
       }
-      return { path: null, controls };
+      return null;
     }
     if (error) {
       message(String(error));
+      // Retry membership through the normal route preparation rather than bypassing its guards.
       const retry = this.button("Retry tenant list", () =>
         dispatchEvent(new PopStateEvent("popstate")),
       );
       retry.className = "button";
       controls.append(retry);
       if (signedIn && !tenantId) {
-        return { path: null, controls };
+        return null;
       }
     }
     if (tenantId && !signedIn) {
       message("Sign in to open this tenant. You can still edit local work.");
-      return { path: null, controls };
+      return null;
     }
     if (tenantId && !error && !tenants.some((t) => t.id === tenantId)) {
       message("Tenant access denied. Local data has not been deleted.");
-      return { path: null, controls };
+      return null;
     }
-    return { path: contentPath(path), controls };
+    return contentPath(path);
   }
 }

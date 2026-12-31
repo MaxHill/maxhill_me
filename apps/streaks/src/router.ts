@@ -60,14 +60,16 @@ let routeVersion = 0;
 let previousScope = "";
 installScopedLinks(document.getElementById("app")!);
 
+/** Render a current route and account preparation, remounting data-bound pages on scope changes. */
 async function show(pathname = window.location.pathname): Promise<TemplateResult> {
   const version = ++routeVersion;
   const prepared = await tenantUI.prepare(pathname);
+  if (!prepared.isCurrent()) { return html``; }
   const template =
     prepared.path === null
       ? html``
       : ((await router.resolve({ pathname: prepared.path })) ?? html``);
-  if (version !== routeVersion) {
+  if (version !== routeVersion || !prepared.isCurrent()) {
     return html``;
   }
   const app = document.getElementById("app")!;

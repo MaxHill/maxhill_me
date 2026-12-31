@@ -185,13 +185,15 @@ let routeVersion = 0;
 let previousScope = "";
 installScopedLinks(document.getElementById("app")!);
 
+/** Render a current route and account preparation, remounting data-bound pages on scope changes. */
 async function resolve(path?: string) {
   const version = ++routeVersion;
   const pathname = path || window.location.pathname;
   const prepared = await tenantUI.prepare(pathname);
+  if (!prepared.isCurrent()) { return; }
   const template =
     prepared.path === null ? html`` : await router.resolve({ pathname: prepared.path });
-  if (version !== routeVersion) {
+  if (version !== routeVersion || !prepared.isCurrent()) {
     return;
   }
   const app = document.getElementById("app");
