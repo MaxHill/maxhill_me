@@ -41,6 +41,11 @@ Close the database when the app tears down that session:
 await db.close();
 ```
 
+Closing a handle is terminal, including when the browser closes its storage.
+Build a new handle to reopen the same persisted database. Closing never deletes
+its data or changes its stored client id. Retained table handles reject new
+transactions after close.
+
 ## 2. Write and read rows
 
 Get a typed table handle. Use that handle for all row work.
@@ -394,11 +399,77 @@ network access. HTTP transport v4 wraps the existing v3 CRDT packet with
 The server rejects retired `/sync`, `/v2/sync`, and `/v3/sync` clients explicitly.
 Identity JWTs are unchanged; authorization uses online tenant membership checks.
 
+For manual handles built with `.build().open()`, call `sync()` explicitly.
+For an app with a selected workspace, let `DatabaseClient` own startup and sync:
+
+```ts
+import { DatabaseClient, newDatabase } from "@maxhill/syncdb";
+
+const scope = { userId: selectedUserId, tenantId: selectedTenantId };
+const key = `${scope.userId}:${scope.tenantId}:golf`;
+// Bind this handle's credentials to its selected lifetime.
+const build = (signal: AbortSignal) => newDatabase("golf")
+  .addTable("clubs", { byName: ["name"] })
+  .withLocalDatabaseName(key)
+  .withSyncRemote("https://sync.example.com/v4/sync", {
+    tenantId: scope.tenantId,
+    upstreamChanges: true,
+  })
+  .withSyncHeaders(async () => {
+    const token = await getAccessToken();
+    signal.throwIfAborted();
+    if (!token) { throw new Error("Sign in required"); }
+    return { Authorization: `Bearer ${token}` };
+  })
+  .withOnUnauthorized(async () => (await refreshAccessToken()) !== null)
+  .build();
+const client = new DatabaseClient<ReturnType<typeof build>>();
+const db = await client.select(key, build);
+// Local storage is ready. First catch-up may still be running or offline.
+```
+
+Keep one client per account lifetime. Selecting another key immediately retires
+the previous handle and its effects. Concurrent selections of the same key share
+readiness. Failed opens can be retried. `select(null)` releases the selection;
+`client.close()` also ends temporary operations and observers. After an account
+change, close the old client and create a new one before selecting its workspace.
+The selection key is an app identity, not a substitute for configuring the
+persisted database name and tenant on the builder.
+
+The library owns initial catch-up, serialized uploads, local-change wake-ups,
+the 60-second safety timer, online hints, optional upstream SSE and its browser
+lock, cancellation, and cleanup. Setting `upstreamChanges` is optional; otherwise
+local writes, online hints, and polling still work. Apps must not add another
+scheduler around a managed handle. Closing aborts network work and suppresses
+late results; it cannot undo a request the server already committed.
+
+`db.status` and `db.observeStatus(listener)` separate local storage availability
+from sync health. Storage reports `opening`, `ready`, `failed`, or `closed`;
+browser closure also reports a reason. `status.sync?.outcome === null` means no
+sync outcome yet, not an empty remote database. `client.observeSync(key, listener)`
+observes health across selections of one identity. Ordinary network failures are
+retryable; access denial and endpoint retirement stop automatic effects without
+deleting local data. The client retains terminal blocks across switches, not
+inactive handles or transient failures. Apps may resume only the exact observed
+access denial after verifying membership with `client.resumeSync(key, observed)`.
+Membership verification cannot resume a retired endpoint.
+
+`db.flush()` waits for a covering run and returns `success`, `retryableFailure`,
+`blocked`, or `stopped`. A request made during an upload waits for a trailing run.
+`db.flush(receipt)` additionally returns `pending` when the acknowledgement does
+not cover that client's mutation watermark. `db.sync()` shares the same queue,
+returning an acknowledgement or throwing on failure.
+
+`client.withDatabase(key, build, operation)` borrows the selected destination, or
+opens and closes a temporary destination around an explicit operation without
+selecting it on screen. Account close retires these temporary handles too. This
+does not implement import eligibility, source retention, snapshots or retry
+policy; those remain app decisions.
+
 Typical app pattern:
 
 1. Write locally any time (offline is fine).
-2. Call `sync()` on a timer, after local writes, and when the server sends an
-   upstream-change wake-up (see `syncdb-server` / golf `upstream-subscribe`).
+2. Select one workspace with `DatabaseClient`; let the library schedule sync.
 3. UI handlers with `source: "remote"` refresh lists after pull.
 
 Auth headers are optional. Without them the server rejects protected routes.
@@ -422,9 +493,7 @@ const through = await destination.write(async (tx) => {
   await tx.local.set(transferId, { through });
   return through;
 });
-const ack = await destination.sync();
-const uploaded = through === null ||
-  (ack.clientId === through.clientId && ack.lastMutationID >= through.mutationID);
+const uploaded = through === null || (await destination.flush(through)).kind === "success";
 // Keep source intact until upload confirmation. This example never deletes it.
 ```
 
@@ -634,6 +703,7 @@ Done:
 - Typed rows through decoders, and relations with `include`
 - Client/server sync protocol
 - Table and database change subscriptions (`local` / `remote`)
+- Selected database lifetime, managed sync, health, and receipt-covering flush
 
 Later / partial:
 
@@ -644,6 +714,7 @@ Later / partial:
 
 ```ts
 import {
+  DatabaseClient,
   newDatabase,
   above,
   below,
@@ -657,8 +728,11 @@ import {
   type ChangeSource,
   type SourceFilter,
   type RawRow,
+  type DatabaseStatus,
+  type SyncHealth,
+  type SyncOutcome,
 } from "@maxhill/syncdb";
 ```
 
 Lower-level pieces (`Lifecycle`, `Sync`, stores) are exported for the
-simulator and tests. App code should stay on `newDatabase` and `Table`.
+simulator and tests. App code should use `DatabaseClient`, `newDatabase`, and `Table`.

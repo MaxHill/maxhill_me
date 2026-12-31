@@ -120,7 +120,7 @@ export const tenantData = new TenantData<DB>({
     .withSyncRemote(SYNC_URL, { tenantId: scope.tenantId })
     .withSyncHeaders(headers)
     .withOnUnauthorized(async () => !!(await authClient.getToken({ forceRefresh: true })))
-    .build().open(),
+    .build(),
 });
 
 export function getDB(): Promise<DB> {

@@ -14,7 +14,7 @@ import { Table, TableModel, decodeStoredRow } from "../table.ts";
 import { assert, promisifyIDBRequest } from "@maxhill/stdx";
 import { type ORMapRow } from "../crdt.ts";
 import { abortFailedTransaction, transactionDone } from "../utils.ts";
-import { WriteScope, type WriteContext } from "../writeTransaction.ts";
+import { WriteScope, type MutationReceipt, type WriteContext } from "../writeTransaction.ts";
 import { assertValidDbName } from "../dbName.ts";
 import { DatabaseSchema, EmptySchema, ModelSchema, RelationsOf, RowOf } from "../types.ts";
 import {
@@ -22,6 +22,19 @@ import {
   type SubscriptionCallbackHandler,
   TableSubscriptions,
 } from "../tableSubscriptions.ts";
+import { SyncRunner, type SyncHealth, type SyncOutcome } from "./syncRunner.ts";
+import { startUpstreamSubscription, subscribeUrlFromSyncUrl } from "./upstreamSubscription.ts";
+
+export type DatabaseStatus = {
+  storage: "opening" | "ready" | "failed" | "closed";
+  reason?: string;
+  sync: SyncHealth | undefined;
+};
+export type ManagedSyncOptions = {
+  upstreamChanges?: boolean;
+  headers?: () => Promise<Record<string, string>>;
+  onUnauthorized?: () => Promise<boolean>;
+};
 
 export class CRDTDatabase<
   TSchema extends DatabaseSchema = EmptySchema,
@@ -40,6 +53,12 @@ export class CRDTDatabase<
 
   private tables: Map<string, Map<string, string[]>>;
   private readonly syncAbort = new AbortController();
+  private opening: Promise<this> | undefined;
+  private storage: DatabaseStatus["storage"] = "opening";
+  private closeReason: string | undefined;
+  private readonly statusListeners = new Set<(status: DatabaseStatus) => void>();
+  private runner: SyncRunner | undefined;
+  private managed = false;
 
   // Preserve the existing positional public API for callers.
   // eslint-disable-next-line max-params
@@ -53,6 +72,7 @@ export class CRDTDatabase<
     private localDatabaseName: string = dbName,
     private models: Map<string, TableModel> = new Map(),
     private readonly tenantId?: string,
+    private readonly managedOptions: ManagedSyncOptions = {},
   ) {
     assertValidDbName(dbName);
     this.tables = tables;
@@ -67,13 +87,131 @@ export class CRDTDatabase<
     this.syncManager = sync;
     this.logicalClock = new PersistedLogicalClock(this.clientState);
     this.clientId = clientId;
+    // Browser-driven closure retires the same effects as an explicit close.
+    this.lifecycle.onClose = (reason) => { void this.close(reason); };
   }
 
-  async open(): Promise<CRDTDatabase<TSchema, TModels>> {
-    await this.lifecycle.open(this.localDatabaseName);
-    await this.loadClientState();
-    this.tableSubscriptions.open();
-    return this;
+  /** Share readiness; build a fresh handle to retry closed or failed storage. */
+  open(): Promise<this> {
+    if (this.syncAbort.signal.aborted) { return Promise.reject(new Error("Database closed")); }
+    return this.opening ??= this.openStorage();
+  }
+
+  /** Release partially opened resources and suppress readiness if retirement won the race. */
+  private async openStorage(): Promise<this> {
+    try {
+      await this.lifecycle.open(this.localDatabaseName);
+      this.syncAbort.signal.throwIfAborted();
+      await this.loadClientState();
+      this.syncAbort.signal.throwIfAborted();
+      this.tableSubscriptions.open();
+      this.storage = "ready";
+      this.publishStatus();
+      return this;
+    } catch (error) {
+      if (!this.syncAbort.signal.aborted) { this.storage = "failed"; }
+      this.syncAbort.abort();
+      this.lifecycle.close();
+      this.publishStatus();
+      throw error;
+    }
+  }
+
+  /** Report local availability independently of the last network outcome. */
+  get status(): DatabaseStatus {
+    return { storage: this.storage, sync: this.runner?.health,
+      ...(this.closeReason ? { reason: this.closeReason } : {}) };
+  }
+
+  /** Observe this handle immediately; closing releases all retained observers. */
+  observeStatus(listener: (status: DatabaseStatus) => void): () => void {
+    if (!this.syncAbort.signal.aborted) { this.statusListeners.add(listener); }
+    listener(this.status);
+    // Route cleanup removes only its own observation, never the database's background work.
+    return () => { this.statusListeners.delete(listener); };
+  }
+
+  /** Isolate observer failures so UI callbacks cannot interrupt storage or sync cleanup. */
+  private publishStatus(): void {
+    for (const listener of this.statusListeners) {
+      try { listener(this.status); } catch (error) { console.error(error); }
+    }
+  }
+
+  /** Start managed effects once, optionally restoring a retained terminal block. @internal */
+  startSync(blocked?: Extract<SyncOutcome, { kind: "blocked" }>): void {
+    if (!this.tenantId || this.managed) { return; }
+    this.syncAbort.signal.throwIfAborted();
+    this.managed = true;
+    const runner = this.syncRunner();
+    if (blocked) { runner.block(blocked); }
+    else { runner.start(); }
+  }
+
+  /** Resume only the denial the app verified, never a newer block or retired endpoint. */
+  resumeSync(observed: SyncHealth | undefined): void {
+    if (observed?.outcome?.kind === "blocked" &&
+        this.runner?.health.outcome === observed.outcome) { this.runner.resume(); }
+  }
+
+  /** All production sync callers share this runner, including explicit uploads and wake-ups. */
+  private syncRunner(): SyncRunner {
+    return this.runner ??= new SyncRunner({
+      // Keep the transport below the scheduling boundary so direct sync cannot recurse.
+      sync: () => this.syncOnce(),
+      // Manual-only handles own no timers; a managed client enables these same-handle effects.
+      connect: (wake, denied) => this.managed ? this.connect(wake, denied) : () => {},
+      // Publish only this handle's health; a client projects it onto the selected identity.
+      changed: () => this.publishStatus(),
+    });
+  }
+
+  /** Pair every local/timer/online/stream wake-up with the handle's teardown. */
+  private connect(wake: () => void, denied: () => void): () => void {
+    const unsubscribe = this.subscribe(wake, "local");
+    const timer = setInterval(wake, 60_000);
+    globalThis.addEventListener?.("online", wake);
+    let stopStream: (() => void) | undefined;
+    // Dispose partial setup too, so an unavailable optional transport never leaks a poller.
+    const cleanup = () => {
+      unsubscribe();
+      clearInterval(timer);
+      globalThis.removeEventListener?.("online", wake);
+      stopStream?.();
+    };
+    try {
+      if (this.managedOptions.upstreamChanges) {
+        const url = new URL(subscribeUrlFromSyncUrl(this.syncRemote, this.dbName, this.clientId));
+        url.searchParams.set("tenantId", this.tenantId!);
+        stopStream = startUpstreamSubscription({
+          url: url.toString(), lockName: `${this.localDatabaseName}:upstream`,
+          // Retired credentials must not attach a stream after another selection took over.
+          getHeaders: async () => {
+            const headers = await this.managedOptions.headers?.() ?? {};
+            this.syncAbort.signal.throwIfAborted();
+            return headers;
+          },
+          onUpstreamChange: wake, onCatchUp: wake, onDenied: denied,
+          ...(this.managedOptions.onUnauthorized
+            ? { onUnauthorized: this.managedOptions.onUnauthorized } : {}),
+        });
+      }
+      return cleanup;
+    } catch (error) { cleanup(); throw error; }
+  }
+
+  flush(): Promise<SyncOutcome>;
+  flush(receipt: MutationReceipt): Promise<SyncOutcome | { kind: "pending" }>;
+  /** Await a covering upload without confusing a pre-copy acknowledgement with confirmation. */
+  async flush(receipt?: MutationReceipt): Promise<SyncOutcome | { kind: "pending" }> {
+    if (this.syncAbort.signal.aborted) { return { kind: "stopped" }; }
+    const outcome = await this.syncRunner().request();
+    if (outcome.kind === "success" && receipt &&
+        (outcome.acknowledgement.clientId !== receipt.clientId ||
+         outcome.acknowledgement.lastMutationID < receipt.mutationID)) {
+      return { kind: "pending" };
+    }
+    return outcome;
   }
 
   private async loadClientState(): Promise<void> {
@@ -196,7 +334,25 @@ export class CRDTDatabase<
     return result;
   }
 
+  /** Manual sync uses the same scheduler as automatic sync; injected responses remain test-only. */
   async sync(response?: SyncResponse): Promise<{ clientId: string; lastMutationID: number }> {
+    if (response) { return this.syncOnce(response); }
+    const outcome = await this.flush();
+    if (outcome.kind === "success") { return outcome.acknowledgement; }
+    if (outcome.kind === "retryableFailure") { throw outcome.error; }
+    const error = new Error("message" in outcome ? outcome.message : "Database closed");
+    if (outcome.kind === "blocked") {
+      error.name = outcome.reason === "accessDenied"
+        ? "TENANT_ACCESS_DENIED" : "SYNC_ENDPOINT_RETIRED";
+    }
+    throw error;
+  }
+
+  /** Perform one exchange without owning any scheduling or lifecycle effects. */
+  private async syncOnce(
+    response?: SyncResponse,
+  ): Promise<{ clientId: string; lastMutationID: number }> {
+    this.syncAbort.signal.throwIfAborted();
     // To be able to more easily test this method we take an optional response
     if (!response) {
       assert(
@@ -238,9 +394,16 @@ export class CRDTDatabase<
     return { clientId: state.clientId, lastMutationID: state.lastMutationID };
   }
 
-  async close(): Promise<void> {
+  /** Invalidate immediately; late opens self-close. Closing retains all persisted data. */
+  async close(reason = "closed"): Promise<void> {
+    if (this.storage === "closed") { return; }
+    this.storage = "closed";
+    this.closeReason = reason;
     this.syncAbort.abort();
+    this.runner?.stop();
     this.tableSubscriptions.close();
     this.lifecycle.close();
+    this.publishStatus();
+    this.statusListeners.clear();
   }
 }

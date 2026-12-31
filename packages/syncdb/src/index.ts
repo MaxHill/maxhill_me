@@ -1,4 +1,7 @@
 export { CRDTDatabase } from "./crdtDatabase/index.ts";
+export { DatabaseClient } from "./crdtDatabase/client.ts";
+export type { DatabaseStatus } from "./crdtDatabase/index.ts";
+export type { SyncHealth, SyncOutcome } from "./crdtDatabase/syncRunner.ts";
 export { CRDTDatabaseBuilder, newDatabase } from "./crdtDatabase/builder.ts";
 export type { MutationReceipt, WriteContext } from "./writeTransaction.ts";
 export { Table } from "./table.ts";

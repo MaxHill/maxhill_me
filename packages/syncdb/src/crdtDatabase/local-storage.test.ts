@@ -19,8 +19,9 @@ it("uses a separate local store while uploading to the same remote partition", a
   try {
     const identity = database.clientId;
     await database.table("users").set("u1", { name: "Preserved" });
-    const network = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("offline"));
-    await expect(database.sync()).rejects.toThrow("offline");
+    const offline = new RangeError("offline");
+    const network = vi.spyOn(globalThis, "fetch").mockRejectedValue(offline);
+    await expect(database.sync()).rejects.toBe(offline);
     const request = JSON.parse(String(network.mock.calls[0][1]?.body));
     expect(request.dbName).toBe(remoteName);
     expect(request.mutations[0].id).toBe(1);

@@ -194,11 +194,12 @@ export class TenantControls {
 
   /** Separate scoped notices from action results so sync recovery cannot erase other errors. */
   private updateMenu(context: {
-    tenants: Tenant[]; signedIn: boolean; hasLocalWork: boolean;
+    tenants: Tenant[]; signedIn: boolean;
     tenantId: string | undefined;
-    scope: Scope | undefined; sourceError: string; isCurrent: () => boolean;
+    scope: Scope | undefined; isCurrent: () => boolean;
   }): HTMLElement {
-    const { tenants, signedIn, hasLocalWork, scope, sourceError, isCurrent } = context;
+    const { tenants, signedIn, scope, isCurrent } = context;
+    let sourceError = "";
     const controls = document.createElement("section");
     controls.className = "tenant-notice";
     const notice = document.createElement("p");
@@ -220,27 +221,11 @@ export class TenantControls {
     localTitle.className = "menu-title";
     localTitle.textContent = "Local work";
     local.append(localTitle);
-    if (signedIn && tenants.length && hasLocalWork) {
-      const form = this.transferForm(tenants, status, isCurrent);
-      form.hidden = true;
-      form.id = `${this.menu.id}-transfer`;
-      // Reveal and focus the destination picker without navigating away from this scope.
-      const add = this.button("Add local work…", () => {
-        form.hidden = !form.hidden;
-        add.setAttribute("aria-expanded", String(!form.hidden));
-        if (!form.hidden) {
-          form.querySelector<HTMLElement>("m-listbox")!.focus();
-        }
-      });
-      add.setAttribute("aria-expanded", "false");
-      add.setAttribute("aria-controls", form.id);
-      local.append(add, form);
-    }
     if (!signedIn) {
       local.append(this.discardButton(status, isCurrent));
     }
     local.append(healthStatus, status);
-    const hasActions = local.childElementCount > 3;
+    let hasActions = local.childElementCount > 3;
     // Replace only sync health, preserving source-read errors and any in-progress action message.
     const updateHealth = (message: string) => {
       if (!isCurrent()) { return; }
@@ -258,7 +243,42 @@ export class TenantControls {
           ? outcome.message : "");
       });
     }
+    if (signedIn && tenants.length) {
+      // Guest inspection changes menu actions only; it must never hold up route admission.
+      void this.localActions(tenants, status, isCurrent).then((actions) => {
+        if (!isCurrent() || !actions.length) { return; }
+        for (const action of actions) { local.insertBefore(action, healthStatus); }
+        hasActions = true;
+        local.hidden = false;
+      // Preserve unrelated sync and admission notices when the guest source cannot be read.
+      }).catch((error) => {
+        if (!isCurrent()) { return; }
+        sourceError = `Local work retained; source unreadable. ${String(error)}`;
+        const outcome = scope ? this.options.data.syncHealth(scope)?.outcome : undefined;
+        updateHealth(outcome?.kind === "blocked" || outcome?.kind === "retryableFailure"
+          ? outcome.message : "");
+      });
+    }
     return controls;
+  }
+
+  /** Inspect guest storage after admission and build import controls only for a live route. */
+  private async localActions(
+    tenants: Tenant[], status: HTMLElement, isCurrent: () => boolean,
+  ): Promise<HTMLElement[]> {
+    if (!await this.options.data.hasLocalWork() || !isCurrent()) { return []; }
+    const form = this.transferForm(tenants, status, isCurrent);
+    form.hidden = true;
+    form.id = `${this.menu.id}-transfer`;
+    // Reveal the destination without selecting it or replacing the visible workspace.
+    const add = this.button("Add local work…", () => {
+      form.hidden = !form.hidden;
+      add.setAttribute("aria-expanded", String(!form.hidden));
+      if (!form.hidden) { form.querySelector<HTMLElement>("m-listbox")!.focus(); }
+    });
+    add.setAttribute("aria-expanded", "false");
+    add.setAttribute("aria-controls", form.id);
+    return [add, form];
   }
 
   /** Keep confirmed guest-data discard, suppressing its results after route changes. */
@@ -305,10 +325,7 @@ export class TenantControls {
     if (!isCurrent()) { return stale; }
     const scope = signedIn && tenantId ? { userId: signedIn, tenantId } : undefined;
     const observed = scope ? this.options.data.syncHealth(scope) : undefined;
-    let tenants: Tenant[] = [],
-      error: unknown,
-      hasLocalWork = false,
-      sourceError = "";
+    let tenants: Tenant[] = [], error: unknown;
     if (signedIn) {
       try {
         tenants = await listTenants(this.options.auth, this.options.issuer);
@@ -316,13 +333,6 @@ export class TenantControls {
         error = failure;
       }
       if (!isCurrent()) { return stale; }
-      if (tenants.length) {
-        try {
-          hasLocalWork = await this.options.data.hasLocalWork();
-        } catch (failure) {
-          sourceError = `Local work retained; source unreadable. ${String(failure)}`;
-        }
-      }
     }
     if (!isCurrent()) { return stale; }
     // A successful lookup can resume only the specific denial captured before that lookup began.
@@ -330,7 +340,7 @@ export class TenantControls {
       this.options.data.resumeSync(scope, observed);
     }
     const controls = this.updateMenu({
-      tenants, signedIn: !!signedIn, hasLocalWork, tenantId, scope, sourceError, isCurrent,
+      tenants, signedIn: !!signedIn, tenantId, scope, isCurrent,
     });
     return { controls, isCurrent,
       path: this.admit(path, controls, { tenantId, signedIn, tenants, error }) };

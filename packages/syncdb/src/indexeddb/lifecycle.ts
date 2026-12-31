@@ -31,6 +31,7 @@ export const INDEXES_HASH = "indexesHash";
 export class Lifecycle {
   db: IDBDatabase | undefined;
   indexes?: IndexDefinition[];
+  onClose?: (reason: string) => void;
 
   constructor(indexes?: IndexDefinition[]) {
     if (indexes) {this.indexes = indexes;}
@@ -51,6 +52,7 @@ export class Lifecycle {
     }
   }
 
+  /** Open supported storage and report browser-driven retirement to the owning database. */
   async open(dbName: string, version?: number): Promise<IDBDatabase> {
     this.validateIndexDefinitions();
     return new Promise((resolve, reject) => {
@@ -62,8 +64,11 @@ export class Lifecycle {
           // Close so its upgrade is not blocked until this tab goes away.
           db.onversionchange = () => {
             console.warn(`Closing '${dbName}': another tab is upgrading it. Reload this tab.`);
-            db.close();
+            this.close();
+            this.onClose?.("upgrade-required");
           };
+          // Unexpected browser storage loss also retires the owning database's effects.
+          db.onclose = () => { this.db = undefined; this.onClose?.("storage-closed"); };
           this.db = db;
           resolve(db);
         }, reject);
@@ -193,13 +198,10 @@ export class Lifecycle {
     await this.validateMutationState(clientState);
   }
 
+  /** Closing a failed, retired or already closed handle is safe and never deletes its store. */
   close(): void {
-    assert(
-      this.db,
-      `Cannot close database - db is undefined. ` +
-        `This indicates open() was never called or failed silently.`,
-    );
-    this.db.close();
+    this.db?.close();
+    this.db = undefined;
   }
 
   transaction(

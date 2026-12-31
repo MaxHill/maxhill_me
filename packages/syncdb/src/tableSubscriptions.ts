@@ -43,10 +43,13 @@ export class TableSubscriptions {
     this.channels = { sender: new BroadcastChannel(channelName), receiver };
   }
 
+  /** Detach channels and release observers when their database handle retires. */
   close(): void {
     this.channels?.sender.close();
     this.channels?.receiver.close();
     this.channels = undefined;
+    this.subscriptions.clear();
+    this.databaseSubscriptions = [];
   }
 
   subscribe(

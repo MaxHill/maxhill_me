@@ -34,6 +34,7 @@ export class CRDTDatabaseBuilder<
   syncManager?: Sync;
   private headersProvider?: SyncHeadersProvider;
   private onUnauthorized?: OnUnauthorizedHandler;
+  private upstreamChanges = false;
 
   constructor(dbName: string) {
     assertValidDbName(dbName);
@@ -47,13 +48,15 @@ export class CRDTDatabaseBuilder<
     return this;
   }
 
+  /** Bind an explicit remote scope; managed clients can also listen for upstream changes. */
   withSyncRemote(
     remoteUrl: string,
-    scope: { tenantId: string },
+    scope: { tenantId: string; upstreamChanges?: boolean },
   ): CRDTDatabaseBuilder<TSchema, TModels> {
     assert(scope?.tenantId?.trim(), "Sync requires an explicit tenantId");
     this.tenantId = scope.tenantId;
     this.syncRemote = remoteUrl;
+    this.upstreamChanges = scope.upstreamChanges ?? false;
     return this;
   }
 
@@ -156,6 +159,7 @@ export class CRDTDatabaseBuilder<
     return this;
   }
 
+  /** Build an unopened handle; callers or DatabaseClient own readiness and its lifetime. */
   build(): CRDTDatabase<TSchema, TModels> {
     // Convert Map to IndexDefinition[] for Lifecycle
     const indexDefinitions: IndexDefinition[] = [];
@@ -184,6 +188,9 @@ export class CRDTDatabaseBuilder<
       this.localDatabaseName,
       this.models,
       this.tenantId,
+      { upstreamChanges: this.upstreamChanges,
+        ...(this.headersProvider ? { headers: this.headersProvider } : {}),
+        ...(this.onUnauthorized ? { onUnauthorized: this.onUnauthorized } : {}) },
     );
   }
 }

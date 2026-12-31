@@ -51,18 +51,20 @@ function response(): SyncResponse {
   };
 }
 
+/** Rebuild handles against one persisted replica to test storage across owner lifetimes. */
 async function openFixture() {
   const name = `checkpoint-${crypto.randomUUID()}`;
   const lifecycle = new Lifecycle([]);
   const sync = new Sync(new ClientState(), new RowStore(), new OperationLog());
-  const db = await newDatabase(name)
+  // A closed handle is terminal; the next owner opens a new handle against the same store.
+  const build = () => newDatabase(name)
     .addTable("users", {})
     .withClientId("reader")
     .withCustomStorageRepository(lifecycle)
     .withCustomSync(sync)
-    .build()
-    .open();
-  return { name, lifecycle, sync, db };
+    .build();
+  const db = await build().open();
+  return { name, lifecycle, sync, db, build };
 }
 
 let fixture: Awaited<ReturnType<typeof openFixture>>;
@@ -99,7 +101,7 @@ describe("checkpoint replay", () => {
     });
     await fixture.lifecycle.commit(transaction);
     await fixture.db.close();
-    await fixture.db.open();
+    fixture.db = await fixture.build().open();
     await fixture.db.table("users").delete("u1");
     expect(await fixture.db.table("users").get("u1")).toBeUndefined();
     const pending = (await requestState()).mutations;
