@@ -82,10 +82,12 @@ const desktop = matchMedia("(min-width: 56rem)");
 const app = document.getElementById("app")!;
 installScopedLinks(app);
 
+/** Render the admitted workspace and detail view only while its route and account stay current. */
 async function show(pathname = window.location.pathname,
   scrollToTop = true): Promise<TemplateResult> {
   const version = ++routeVersion;
   const prepared = await tenantUI.prepare(pathname);
+  if (!prepared.isCurrent()) { return html``; }
   const path = prepared.path;
   const item = path?.match(/^\/(tasks|fragments)\/([^/]+)$/);
   const requested = new URLSearchParams(location.search).get("from") ?? "";
@@ -97,7 +99,7 @@ async function show(pathname = window.location.pathname,
   const list = item ? (fromItem ? (fromItem[1] === "tasks" ? "/" : "/fragments") : origin) ||
     (item[1] === "tasks" ? "/" : "/fragments") : path;
   const template = list === null ? html`` : (await router.resolve({ pathname: list })) ?? html``;
-  if (version !== routeVersion) {
+  if (version !== routeVersion || !prepared.isCurrent()) {
     return html``;
   }
   const scope = tenantInPath(pathname) ?? "local";
@@ -131,8 +133,9 @@ async function show(pathname = window.location.pathname,
     const notice = app.querySelector<HTMLElement>(".workspace-notice:not(:has(button))");
     if (notice) { render(html``, notice); }
     if (scrollToTop && (!desktop.matches || list !== previousList)) { window.scrollTo(0, 0); }
+    // Wait for rendered headings, but never steal focus after a newer route or auth change.
     requestAnimationFrame(() => {
-      if (version === routeVersion) {
+      if (version === routeVersion && prepared.isCurrent()) {
         const target = item ? app.querySelector<HTMLElement>(".workspace-detail h1")
           : app.querySelector<HTMLElement>(".workspace-list h1");
         target?.focus({ preventScroll: true });
