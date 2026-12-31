@@ -170,19 +170,24 @@ export class MFragmentsPage extends MElement {
 
   private detail(fragment: Fragment) {
     const edit = this.edits.get(fragment._key);
-    return edit ? html`<div class="stack" data-gap="3">
-        <m-textarea class="field" label="Fragment text" required rows="3" .value=${live(edit.text)}
+    return edit ? html`<section class="detail-content stack" data-gap="4"
+        aria-label="Edit fragment">
+        <h2 class="detail-heading">Fragment details</h2>
+        <m-textarea class="field" label="Fragment text" required rows="6" .value=${live(edit.text)}
           @input=${(event: Event) => { const input = event.target as MTextarea;
             edit.text = String(input.value ?? ""); edit.dirtyText = true; edit.error = "";
             clearTimeout(edit.timer); this.editStatus(fragment._key, edit);
             edit.timer = window.setTimeout(() => void this.save(fragment._key, edit), 400); }}
           @blur=${() => void this.save(fragment._key, edit)}></m-textarea>
+        <p class="save-status" role="status" data-edit-status=${fragment._key}></p>
+        <section class="detail-section stack" data-gap="4" aria-label="Properties">
+        <h2 class="detail-heading">Properties</h2>
         ${picker({ label: "Fragment project",
           value: edit.projectId, choices: this.projectOptions(edit.projectId), onPick: (value) => {
             edit.projectId = value; edit.dirtyProject = true; void this.save(fragment._key, edit);
             this.render();
           } })}
-        <p class="save-status" role="status" data-edit-status=${fragment._key}></p>
+        </section>
         <div class="form-actions"><button class="quiet-action" type="button" hidden
           data-edit-retry=${fragment._key} @click=${() => void this.save(fragment._key, edit)}>
           Retry saving</button>
@@ -192,7 +197,9 @@ export class MFragmentsPage extends MElement {
               this.edits.delete(fragment._key); this.rememberEdits(); this.render();
             }
           }}>Done editing</button></div>
-      </div>` : html`<p class="fragment-text">${fragment.text}</p>
+      </section>` : html`<section class="detail-content stack" data-gap="3">
+        <h2 class="detail-heading">Fragment text</h2>
+        <p class="fragment-text">${fragment.text}</p>
         <div class="fragment-actions"><button class="quiet-action"
           type="button" @click=${() => { this.edits.set(fragment._key,
             { text: fragment.text, projectId: fragment.projectId ?? "", dirtyText: false,
@@ -200,7 +207,7 @@ export class MFragmentsPage extends MElement {
               this.querySelector<MTextarea>("m-textarea")?.focus(); }}>
           Edit</button><button class="quiet-action" type="button"
           @click=${() => void this.archiveFragment(fragment)}>${fragment.archived
-            ? "Restore" : "Archive"}</button></div>`;
+            ? "Restore" : "Archive"}</button></div></section>`;
   }
 
   private projectName(key?: string) {
@@ -242,11 +249,13 @@ export class MFragmentsPage extends MElement {
       if (fragment && this.isConnected) { document.title = "Fragment · Projects"; }
       render(page({ title: fragment ? "Fragment" : this.failed ? "Could not open fragment"
         : this.loaded ? "Fragment not found" : "Opening fragment…", detail: true, context,
-      back: { href, label: originProject ? this.projectName(pathKey(originProject))
+      back: { href, label: href.startsWith("/tasks/") ? "Task"
+        : originProject ? this.projectName(pathKey(originProject))
         : href === "/search" ? "Search" : "Fragments" },
       content: html`<p class="save-status" role="status"
         data-error=${this.message.startsWith("Could not")}>
-        ${this.message}</p>${fragment ? this.detail(fragment) : ""}` }), this);
+        ${this.message}</p>${fragment ? html`${this.detail(fragment)}
+          <m-item-links fragment-key=${fragment._key}></m-item-links>` : ""}` }), this);
       const edit = this.edits.get(key);
       if (edit) { this.editStatus(key, edit); }
       return;

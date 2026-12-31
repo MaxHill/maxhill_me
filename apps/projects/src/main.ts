@@ -13,6 +13,7 @@ import { MTasksPage } from "./pages/m-tasks-page";
 import { MTaskPage } from "./pages/m-task-page";
 import { MProjectsPage } from "./pages/m-projects-page";
 import { MFragmentsPage } from "./pages/m-fragments-page";
+import { MItemLinks } from "./parts/m-item-links";
 
 const styles = [globalCSS, appCSS].map((css) => {
   const sheet = new CSSStyleSheet();
@@ -25,6 +26,21 @@ MTasksPage.define();
 MTaskPage.define();
 MProjectsPage.define();
 MFragmentsPage.define();
+MItemLinks.define();
+
+// iOS can shrink and pan the visual viewport without resizing the page.
+const updateViewport = () => {
+  const viewport = visualViewport;
+  const unzoomed = viewport?.scale === 1;
+  document.documentElement.style.setProperty("--viewport-height",
+    `${unzoomed ? viewport.height : innerHeight}px`);
+  document.documentElement.style.setProperty("--keyboard-inset",
+    `${unzoomed ? Math.max(0, innerHeight - viewport.height - viewport.offsetTop) : 0}px`);
+};
+visualViewport?.addEventListener("resize", updateViewport);
+visualViewport?.addEventListener("scroll", updateViewport);
+window.addEventListener("resize", updateViewport);
+updateViewport();
 
 /** Sign in or out from the menu. */
 async function renderAuthStatus() {

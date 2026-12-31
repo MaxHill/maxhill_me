@@ -1,5 +1,5 @@
 /** App policy shared by Golf and Streaks, deliberately outside SyncDB. */
-import type { CRDTDatabase, MutationReceipt } from "../../packages/syncdb/src/index.ts";
+import type { CRDTDatabase, MutationReceipt, RawRow } from "../../packages/syncdb/src/index.ts";
 
 export type AppAuth = {
   getStoredUserID(): string | null | Promise<string | null>;
@@ -129,6 +129,8 @@ export class TenantData<D extends Database> {
       ) => Promise<D>;
       subscribe?: (db: D, scope: Scope, sync: () => void, denied: () => void) => () => void;
       eligible: readonly string[];
+      copySnapshot?: (snapshot: Record<string, RawRow[]>, sourceId: string) =>
+        Record<string, RawRow[]>;
     },
   ) {
     options.auth.onAuthChange(() => {
@@ -287,7 +289,8 @@ export class TenantData<D extends Database> {
         return existing.through;
       }
       let lastWrite: MutationReceipt | null = null;
-      for (const [table, objects] of Object.entries(snapshot)) {
+      const copied = this.options.copySnapshot?.(snapshot, source.clientId) ?? snapshot;
+      for (const [table, objects] of Object.entries(copied)) {
         for (const object of objects) {
           lastWrite = await tx.table(table).set(object._key, object);
         }

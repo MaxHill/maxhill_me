@@ -89,9 +89,13 @@ async function show(pathname = window.location.pathname,
   const path = prepared.path;
   const item = path?.match(/^\/(tasks|fragments)\/([^/]+)$/);
   const requested = new URLSearchParams(location.search).get("from") ?? "";
-  const origin = /^(?:\/|\/fragments|\/search|\/projects\/[\w-]+(?:\/fragments)?)$/.test(requested)
-    ? requested : "";
-  const list = item ? origin || (item[1] === "tasks" ? "/" : "/fragments") : path;
+  const origin = (
+    /^(?:\/|\/fragments|\/search|\/projects\/[^/?#]+(?:\/fragments)?)$/.test(requested) ||
+    /^\/(?:tasks|fragments)\/[^/?#]+$/.test(requested)
+  ) ? requested : "";
+  const fromItem = /^\/(tasks|fragments)\/([^/]+)$/.exec(origin);
+  const list = item ? (fromItem ? (fromItem[1] === "tasks" ? "/" : "/fragments") : origin) ||
+    (item[1] === "tasks" ? "/" : "/fragments") : path;
   const template = list === null ? html`` : (await router.resolve({ pathname: list })) ?? html``;
   if (version !== routeVersion) {
     return html``;

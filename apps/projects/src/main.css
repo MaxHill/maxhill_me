@@ -76,9 +76,10 @@ select:focus-visible, summary:focus-visible { outline: var(--outline); outline-o
 .project-tabs a:hover, .project-tabs a[aria-current="page"] { color: var(--color-text-link); }
 .project-tabs a[aria-current="page"] { border-bottom-color: currentColor; }
 .empty-copy { margin: 0; color: var(--color-text-softer); font: var(--p2); }
-.save-status { font: var(--p2); color: var(--color-text-softer); margin: 0; }
-.save-status:empty { display: none; }
-.save-status[data-error="true"] { color: var(--color-destructive-text-colorful); }
+.save-status, .link-status { font: var(--p2); color: var(--color-text-softer); margin: 0; }
+.save-status:empty, .link-status:empty { display: none; }
+.save-status[data-error="true"], .link-status[data-error="true"] {
+  color: var(--color-destructive-text-colorful); }
 .list-heading { display: flex; align-items: center; justify-content: space-between;
   min-height: var(--size-8); border-bottom: var(--border); }
 .list-heading h2 { display: flex; align-items: center; gap: var(--size-2); font: var(--p);
@@ -153,6 +154,33 @@ a.task-project:hover { color: var(--color-text-link); text-decoration: underline
   font: var(--p2); cursor: pointer; }
 .delete-task:hover { text-decoration: underline; }
 .delete-task:disabled { cursor: wait; }
+
+.detail-content { min-width: 0; }
+.detail-heading { font: var(--p); font-family: var(--ff-display); text-transform: uppercase;
+  letter-spacing: .05em; color: var(--color-text-mid); margin: 0; }
+.detail-section, .item-links { border-top: var(--border); padding-top: var(--size-5);
+  margin-top: var(--size-3); min-width: 0; }
+.detail-content .field::part(label), .detail-section .picker-field::part(label) {
+  font-weight: 600; color: var(--color-text); }
+.detail-content m-input[name="title"]::part(input) { font: var(--h2); }
+.detail-section .delete-task { margin-top: 0; }
+.item-links > .form-actions { gap: var(--size-4); }
+.item-links > .form-actions .quiet-action { color: var(--color-text-link); }
+.linked-items, .link-choices { list-style: none; padding: 0; margin: 0; }
+.linked-items li { display: flex; align-items: start; gap: var(--size-3);
+  border-bottom: var(--border); padding-block: var(--size-2); }
+.linked-items a { flex: 1; min-width: 0; color: var(--color-text); text-decoration: none; }
+.linked-items a:hover { color: var(--color-text-link); }
+.linked-preview { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3;
+  overflow: hidden; overflow-wrap: anywhere; white-space: pre-line; }
+.item-links small { display: block; font: var(--p2); color: var(--color-text-softer); }
+.link-picker { border-top: var(--border); padding-top: var(--size-3); }
+.link-choices { max-height: var(--size-14); overflow: auto; }
+.link-choice { display: flex; align-items: start; gap: var(--size-2);
+  padding-block: var(--size-2); font: var(--p2); cursor: pointer; }
+.link-choice > span { min-width: 0; }
+.link-choice input { accent-color: var(--color-primary-fill-loud); flex: none; }
+.link-choice:hover { background: var(--color-primary-fill-softer); }
 
 .quick-add { box-sizing: border-box; width: min(calc(100% - var(--size-5)), var(--projects-width));
   inset-block-start: var(--capture-top, 0px);
@@ -278,6 +306,14 @@ m-workspace-nav { position: fixed; inset: var(--menu-height) auto 0 0;
   html { scroll-padding-bottom: calc(var(--size-9) + env(safe-area-inset-bottom)); }
   #app { padding-left: 0; }
   #app:has(m-workspace-nav) { padding-bottom: calc(var(--size-9) + env(safe-area-inset-bottom)); }
+  /* Inline linking needs the keyboard's visible area, without tabs over its controls. */
+  html:has(m-item-links .link-picker, m-item-links form) {
+    scroll-padding-bottom: calc(var(--keyboard-inset, 0px) + var(--size-3)); }
+  body:has(m-item-links .link-picker, m-item-links form) {
+    m-workspace-nav { display: none; }
+    #app { padding-bottom: calc(var(--keyboard-inset, 0px) + var(--size-5)); }
+  }
+  .link-choices { max-height: min(var(--size-14), calc(var(--viewport-height, 100dvh) / 2)); }
   .main-menu nav > a:first-of-type { display: none; }
   .toolbar-add, .search-link span, .rail-projects, .command-palette-button, .workspace-tabs small { display: none; }
   .workspace-content[data-inspecting] { display: block; }

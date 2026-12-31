@@ -29,7 +29,10 @@ export function page(options: {
         ? "Detail navigation" : "Page navigation"}>
         <a href=${options.back.href}>
           <span class="back-label"><span aria-hidden="true">←</span> ${options.back.label}</span>
-          ${options.detail ? html`<span class="close-label">Close details
+          ${options.detail ? html`<span class="close-label">${
+            /^\/tasks\/[^/]+$/.test(options.back.href)
+            ? "Back to task" : /^\/fragments\/[^/]+$/.test(options.back.href)
+              ? "Back to fragment" : "Close details"}
             <span aria-hidden="true">×</span></span>` : nothing}
         </a>
       </nav>` : nothing}

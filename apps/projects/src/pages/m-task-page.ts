@@ -1,7 +1,7 @@
 import { MElement } from "@maxhill/web-component-utils";
 import { html, render } from "lit-html";
 import { getDB, type DB, type Task, type Project } from "../db";
-import { page } from "../parts/page";
+import { page, pathKey } from "../parts/page";
 import { taskForm } from "../parts/task-form";
 import { offerUndo } from "../parts/notice";
 import { picker } from "../parts/picker";
@@ -171,8 +171,9 @@ export class MTaskPage extends MElement {
   private get back() {
     const href = this.getAttribute("return-path") ||
       (this.task?.projectId ? `/projects/${encodeURIComponent(this.task.projectId)}` : "/");
-    const key = href.split("/")[2];
-    return { href, label: key ? this.projects.find((item) => item._key === key)?.title ?? "Project"
+    const key = pathKey(href.split("/")[2] ?? "");
+    return { href, label: href.startsWith("/fragments/") ? "Fragment"
+      : key ? this.projects.find((item) => item._key === key)?.title ?? "Project"
       : href === "/search" ? "Search" : "All tasks" };
   }
 
@@ -197,13 +198,19 @@ export class MTaskPage extends MElement {
       context: task ? `Task · ${project?.title ??
         (task.projectId ? "Unavailable project" : "No project")}` : undefined,
       content: html`
+        ${task ? taskForm({ task, onChange: this.change }) : ""}
         <p class="save-status" role="status"></p>
         ${this.failed ? html`<p>Your local data has not been changed.</p>
           <button type="button" class="button" data-variant="secondary"
             @click=${() => location.reload()}>Reload task</button>` : ""}
-        ${task ? taskForm({ task, onChange: this.change,
-          onStatus: (status) => void this.status(status) }) : ""}
-        ${task ? picker({ label: "Project", value: task.projectId ?? "",
+        ${task ? html`<section class="detail-section stack" data-gap="4" aria-label="Properties">
+        <h2 class="detail-heading">Properties</h2>
+        ${picker({ label: "Status", value: task.status,
+          choices: [{ value: "todo", label: "Todo" }, { value: "done", label: "Done" }],
+          onPick: (status) => {
+            if (status === "todo" || status === "done") { void this.status(status); }
+          } })}
+        ${picker({ label: "Project", value: task.projectId ?? "",
           choices: [{ value: "", label: "No project" },
             ...(task.projectId && !this.projects.some((item) => item._key === task.projectId)
               ? [{ value: task.projectId, label: "Unavailable project" }] : []),
@@ -218,9 +225,10 @@ export class MTaskPage extends MElement {
               this.render();
               this.setMessage(`Could not move task: ${String(error)}. Try again.`, true);
             }
-          } }) : ""}
-        ${task ? html`<button type="button" class="delete-task"
-          @click=${() => void this.deleteTask()}>Delete task</button>` : ""}
+          } })}
+        </section><m-item-links task-key=${task._key}></m-item-links>
+        <div class="detail-section"><button type="button" class="delete-task"
+          @click=${() => void this.deleteTask()}>Delete task</button></div>` : ""}
         ${!task && this.loaded ? html`<m-empty-state title="$ projects --show"
               message="This task does not exist in this workspace."></m-empty-state>` : html``}`,
     }), this);

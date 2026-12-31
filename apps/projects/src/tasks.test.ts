@@ -987,6 +987,261 @@ it("plays real click audio for pointer and keyboard controls and respects mute",
   }
 });
 
+it.each([1280, 390])("links fragments and tasks independently at width %s", async (width) => {
+  const context = await browser.newContext({ viewport: { width, height: 900 } });
+  const page = await context.newPage();
+  page.setDefaultTimeout(5_000);
+  try {
+    await seedOrder(page);
+    await page.goto(new URL("/tasks/invite", url).href);
+    const links = page.locator(".workspace-detail m-item-links");
+    await links.getByText("No linked fragments.").waitFor();
+    await links.getByRole("button", { name: "Link fragment…", exact: true }).click();
+    expect(await links.locator(".link-choices .linked-preview").allTextContents())
+      .toEqual(["Follow-up questions", "Quote from the pilot", "Pick up a notebook"]);
+    await links.getByRole("checkbox", { name: /Follow-up questions/ }).check();
+    await links.getByRole("checkbox", { name: /Quote from the pilot/ }).check();
+    await links.getByRole("checkbox", { name: "Include archived" }).check();
+    await links.getByRole("checkbox", { name: /Old draft questions/ }).check();
+    await links.getByLabel("Search fragments").fill("notebook");
+    await links.getByRole("checkbox", { name: /Pick up a notebook/ }).check();
+    await links.getByLabel("Search fragments").fill("no match here");
+    await links.getByText("No matching fragments.").waitFor();
+    await page.reload();
+    await expect.poll(() => links.locator(".linked-items li").count()).toBe(4);
+    await links.getByRole("link", { name: "Follow-up questions", exact: true }).click();
+    await links.getByRole("link", { name: /Invite participants/ }).waitFor();
+    await detailView(page).locator('nav a[href="/tasks/invite"]').click();
+    await detailView(page).getByRole("heading", { name: "Invite participants" }).waitFor();
+    await links.getByRole("link", { name: "Follow-up questions", exact: true }).click();
+    await links.getByRole("button", { name: "Link task…", exact: true }).click();
+    await links.getByRole("checkbox", { name: /Book a room/ }).check();
+    await links.getByRole("checkbox", { name: "Include completed" }).check();
+    await links.getByRole("checkbox", { name: /Outline the study/ }).check();
+    await links.getByRole("button", { name: "Close picker" }).click();
+    await detailView(page).getByRole("button", { name: "Edit", exact: true }).click();
+    await pick(combo(detailView(page), "Fragment project"), "Studio");
+    await expect.poll(() => detailView(page).locator("[data-edit-status]").textContent())
+      .toContain("Saved on this device");
+    await detailView(page).getByRole("button", { name: "Done editing" }).click();
+    await detailView(page).getByRole("button", { name: "Archive", exact: true }).click();
+    await links.getByRole("link", { name: /Invite participants/ }).click();
+    await links.getByRole("link", { name: /Follow-up questions.*Archived/ }).waitFor();
+    await selectStatus(page, "Done");
+    await pick(combo(detailView(page), "Project"), "Studio");
+    await expect.poll(() => links.locator(".linked-items li").count()).toBe(4);
+    await links.getByRole("link", { name: /Follow-up questions.*Archived/ }).click();
+    await links.getByRole("link", { name: /Invite participants.*Done.*Studio/ }).waitFor();
+    await links.getByRole("button", { name: "Unlink Invite participants" }).click();
+    await links.getByText(/Unlinked on this device/).waitFor();
+    await expect.poll(() => links.locator(".linked-items li").count()).toBe(2);
+    await page.reload();
+    await expect.poll(() => links.locator(".linked-items li").count()).toBe(2);
+    await links.getByRole("link", { name: /Book a room/ }).click();
+    page.once("dialog", (dialog) => void dialog.accept());
+    await detailView(page).getByRole("button", { name: "Delete task", exact: true }).click();
+    await page.waitForURL(new URL("/fragments/follow-up", url).href);
+    await page.reload();
+    await expect.poll(() => links.locator(".linked-items li").count()).toBe(1);
+    await detailView(page).getByText("Follow-up questions", { exact: true }).waitFor();
+    await links.getByRole("link", { name: /Outline the study.*Done/ }).waitFor();
+  } finally { await context.close(); }
+}, 30_000);
+
+it.each(["tasks/invite", "fragments/follow-up"])(
+  "keeps focused linking forms clear of mobile navigation on %s", async (path) => {
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 },
+      isMobile: true, hasTouch: true });
+    const page = await context.newPage();
+    page.setDefaultTimeout(5_000);
+    try {
+      await seedOrder(page);
+      await page.goto(new URL(`/${path}`, url).href);
+      const links = detailView(page).locator("m-item-links");
+      const task = path.startsWith("tasks");
+      await links.getByRole("button", { name: task ? "Link fragment…" : "Link task…",
+        exact: true }).tap();
+      await page.evaluate(() => {
+        Object.defineProperty(visualViewport!, "height", { configurable: true, value: 360 });
+        Object.defineProperty(visualViewport!, "offsetTop", { configurable: true, value: 24 });
+        visualViewport!.dispatchEvent(new Event("resize"));
+      });
+      const nav = page.getByRole("navigation", { name: "Workspace", includeHidden: true });
+      await expect.poll(() => nav.isVisible()).toBe(false);
+      const search = links.getByLabel(task ? "Search fragments" : "Search tasks");
+      await search.fill(task ? "notebook" : "room");
+      const choice = links.getByRole("checkbox", {
+        name: task ? /Pick up a notebook/ : /Book a room/,
+      });
+      await choice.evaluate((input) => input.scrollIntoView({ block: "center" }));
+      const reachable = (control: Locator) => control.evaluate((input) => {
+        const rect = input.getBoundingClientRect();
+        const viewport = visualViewport!;
+        const target = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+        return rect.top >= viewport.offsetTop &&
+          rect.bottom <= viewport.offsetTop + viewport.height &&
+          (target === input || input.contains(target));
+      });
+      await expect.poll(() => reachable(choice)).toBe(true);
+      await choice.check();
+      await links.getByText(/Linked on this device/).waitFor();
+      await links.getByRole("button", { name: "Close picker" }).tap();
+      await expect.poll(() => nav.isVisible()).toBe(true);
+      if (!task) {
+        await links.getByRole("button", { name: "Create task…", exact: true }).tap();
+        await links.getByLabel("Linked task title").fill("Review the pilot");
+        await expect.poll(() => nav.isVisible()).toBe(false);
+        const project = combo(links, "Linked task project");
+        await project.evaluate((input) => input.scrollIntoView({ block: "start" }));
+        await pick(project, "Studio");
+        const create = links.getByRole("button", { name: "Create linked task", exact: true });
+        await create.evaluate((button) => button.scrollIntoView({ block: "start" }));
+        await expect.poll(() => reachable(create)).toBe(true);
+        await create.tap();
+        await links.getByRole("link", { name: /Review the pilot.*Todo.*Studio/ }).waitFor();
+        await expect.poll(() => nav.isVisible()).toBe(true);
+      }
+    } finally { await context.close(); }
+  }, 30_000);
+
+it("rolls back linked-task creation and safely retries link and load failures", async () => {
+  const context = await browser.newContext();
+  await context.addInitScript(() => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (this: IDBObjectStore,
+      ...parameters: Parameters<IDBObjectStore["put"]>) {
+      if (sessionStorage.getItem("fail-link") &&
+        parameters[0]?.table_name === "taskFragmentLinks") {
+        throw new DOMException("Storage is full", "QuotaExceededError");
+      }
+      return put.apply(this, parameters);
+    };
+  });
+  const page = await context.newPage();
+  page.setDefaultTimeout(5_000);
+  try {
+    await seedOrder(page);
+    await page.goto(new URL("/fragments/follow-up", url).href);
+    const links = detailView(page).locator("m-item-links");
+    await links.getByRole("button", { name: "Create task…", exact: true }).click();
+    expect(await selection(links, "Linked task project")).toBe("Field study");
+    await links.getByLabel("Linked task title").fill("Review pilot results");
+    await pick(combo(links, "Linked task project"), "Studio");
+    await page.evaluate(() => sessionStorage.setItem("fail-link", "yes"));
+    await links.getByRole("button", { name: "Create linked task", exact: true }).click();
+    await links.getByText(/Could not create linked task/).waitFor();
+    expect(await page.evaluate(async () => {
+      const { getDB } = await (new Function("return import('/src/db.ts')")() as
+        Promise<typeof import("./db")>);
+      return (await (await getDB()).snapshot(["tasks"])).tasks.length;
+    })).toBe(4);
+    expect(await links.getByLabel("Linked task title").inputValue()).toBe("Review pilot results");
+    await page.evaluate(() => sessionStorage.removeItem("fail-link"));
+    await links.getByRole("button", { name: "Create linked task", exact: true }).dblclick();
+    await links.getByRole("link", { name: /Review pilot results.*Todo.*Studio/ }).waitFor();
+    await page.evaluate(() => sessionStorage.setItem("fail-link", "yes"));
+    await links.getByRole("button", { name: "Unlink Review pilot results" }).click();
+    await links.getByText(/Could not change link/).waitFor();
+    await links.getByRole("link", { name: /Review pilot results/ }).waitFor();
+    await page.evaluate(() => sessionStorage.removeItem("fail-link"));
+    await links.getByRole("button", { name: "Unlink Review pilot results" }).click();
+    await links.getByText("No linked tasks.").waitFor();
+    await page.evaluate(async () => {
+      const { getDB } = await (new Function("return import('/src/db.ts')")() as
+        Promise<typeof import("./db")>);
+      const db = await getDB();
+      db.snapshot = new Proxy(db.snapshot, { apply(target, receiver, parameters) {
+        if (sessionStorage.getItem("fail-links-load")) { throw new Error("Read unavailable"); }
+        return Reflect.apply(target, receiver, parameters);
+      } });
+      sessionStorage.setItem("fail-links-load", "yes");
+      await db.table("fragments").set("follow-up", { archived: true });
+    });
+    await links.getByText(/Could not load links/).waitFor();
+    await page.evaluate(() => sessionStorage.removeItem("fail-links-load"));
+    await links.getByRole("button", { name: "Retry loading links" }).click();
+    await links.getByText("No linked tasks.").waitFor();
+    await page.reload();
+    await links.getByText("No linked tasks.").waitFor();
+    await page.goto(new URL("/", url).href);
+    await page.getByRole("link", { name: "Review pilot results", exact: true }).click();
+    expect(await detailView(page).getByLabel("Description (optional)").inputValue()).toBe("");
+    expect(await selection(detailView(page), "Project")).toBe("Studio");
+  } finally { await context.close(); }
+}, 30_000);
+
+it("copies local relationships with both endpoints remapped and retries the captured snapshot",
+  async () => {
+    const context = await browser.newContext();
+    await context.route("**/v4/sync", (route) => route.abort());
+    const page = await context.newPage();
+    try {
+      await seedOrder(page);
+      const result = await page.evaluate(async () => {
+        const { tenantData, taskFragmentKey } = await (new Function(
+          "return import('/src/db.ts')")() as Promise<typeof import("./db")>);
+        const { authClient } = await (new Function("return import('/src/auth.ts')")() as
+          Promise<typeof import("./auth")>);
+        authClient.getStoredUserID = () => "test-copy-user";
+        authClient.getToken = async () => "test-token";
+        const source = await tenantData.getLocal();
+        await source.write(async (tx) => {
+          for (const [taskId, fragmentId, linked] of [
+            ["invite", "follow-up", true], ["book", "quote", false],
+            ["missing", "quote", true],
+          ] as const) {
+            await tx.table("taskFragmentLinks").set(taskFragmentKey(taskId, fragmentId),
+              { taskId, fragmentId, linked });
+          }
+          await tx.table("tasks").set("invite", {
+            projectPosition: { projectId: "field", value: "8" },
+          });
+        });
+        const target = await tenantData.get("team");
+        target.sync = async () => { throw new Error("offline"); };
+        await target.table("tasks").set("invite", { title: "Tenant-owned task",
+          description: "tenant text", status: "done", createdAt: "2026-12-01" });
+        const key = (id: string) => JSON.stringify([source.clientId, id]);
+        let failed = false;
+        try { await tenantData.addLocalWork("team"); } catch { failed = true; }
+        const copied = await target.snapshot([
+          "tasks", "fragments", "projects", "taskFragmentLinks",
+        ]);
+        await target.table("tasks").set(key("invite"), { title: "Edited in tenant" });
+        await source.table("fragments").set("follow-up", { text: "Later local edit" });
+        target.sync = async () => ({ clientId: target.clientId, lastMutationID: 1_000_000 });
+        const message = await tenantData.addLocalWork("team");
+        const retried = await target.snapshot(["tasks", "fragments", "taskFragmentLinks"]);
+        const other = await tenantData.get("other-team");
+        const isolated = await other.snapshot(["tasks", "fragments", "taskFragmentLinks"]);
+        return { failed, message, copied, retried, isolated, key: key("invite"),
+          project: key("field"), fragment: key("follow-up"), book: key("book"), quote: key("quote"),
+          source: await source.table("fragments").get("follow-up") };
+      });
+      expect(result.failed).toBe(true);
+      expect(result.message).toContain("uploaded");
+      expect([result.copied.tasks.length, result.retried.tasks.length]).toEqual([5, 5]);
+      expect(result.copied.tasks.find((task) => task._key === "invite")?.title)
+        .toBe("Tenant-owned task");
+      expect(result.copied.tasks.find((task) => task._key === result.key))
+        .toMatchObject({ projectId: result.project,
+          projectPosition: { projectId: result.project, value: "8" } });
+      expect(result.retried.tasks.find((task) => task._key === result.key)?.title)
+        .toBe("Edited in tenant");
+      expect(result.retried.fragments.find((item) => item._key === result.fragment)?.text)
+        .toBe("Follow-up questions");
+      expect(result.retried.taskFragmentLinks).toEqual(expect.arrayContaining([
+        { _key: JSON.stringify([result.key, result.fragment]),
+          taskId: result.key, fragmentId: result.fragment, linked: true },
+        { _key: JSON.stringify([result.book, result.quote]),
+          taskId: result.book, fragmentId: result.quote, linked: false },
+      ]));
+      expect(result.retried.taskFragmentLinks).toHaveLength(2);
+      expect(result.isolated).toEqual({ tasks: [], fragments: [], taskFragmentLinks: [] });
+      expect(result.source?.text).toBe("Later local edit");
+    } finally { await context.close(); }
+  });
+
 it("creates Todo tasks and rewards completion, but not Todo or muted changes", async () => {
   const context = await browser.newContext();
   await context.addInitScript(() => {
