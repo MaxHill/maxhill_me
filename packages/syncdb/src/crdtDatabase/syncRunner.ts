@@ -3,7 +3,7 @@ type BlockReason = "accessDenied" | "endpointRetired";
 type Blocked = { kind: "blocked"; reason: BlockReason; message: string };
 export type SyncOutcome =
   | { kind: "success"; acknowledgement: Acknowledgement }
-  | { kind: "retryableFailure"; message: string }
+  | { kind: "retryableFailure"; message: string; error: unknown }
   | Blocked
   | { kind: "stopped" };
 export type SyncState =
@@ -15,8 +15,8 @@ export type SyncState =
 export type SyncHealth = { state: SyncState; outcome: SyncOutcome | null };
 type Waiter = (outcome: SyncOutcome) => void;
 
-/** One tab's sync effects for one open replica. Stopping does not cancel db.sync(). */
-export class SyncOwner {
+/** One handle's serialized sync effects; the database owns cancellation and storage. */
+export class SyncRunner {
   health: SyncHealth = { state: { kind: "idle" }, outcome: null };
   private flight: Promise<void> | undefined;
   private cleanup: (() => void) | undefined;
@@ -105,7 +105,7 @@ export class SyncOwner {
   }
 
   /** Detach denied effects and retain the in-flight barrier to prevent concurrent resume. */
-  private block(block: Blocked): void {
+  block(block: Blocked): void {
     this.revision++;
     this.cleanup?.();
     this.cleanup = undefined;
@@ -149,7 +149,7 @@ export class SyncOwner {
     if (error instanceof Error && error.name === "SYNC_ENDPOINT_RETIRED") {
       return { kind: "blocked", reason: "endpointRetired", message };
     }
-    return { kind: "retryableFailure", message };
+    return { kind: "retryableFailure", message, error };
   }
 
   /** Ignore stale results, drain verified resumes, and settle callers covered by this run. */

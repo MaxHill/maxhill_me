@@ -1,12 +1,14 @@
 /**
  * Subscribe to server upstream-change wake-ups (SSE) and invoke a callback.
- * Uses fetch + Bearer auth (EventSource cannot set Authorization).
+ * Uses fetch so callers can supply authentication headers.
  */
 
 export type UpstreamSubscribeOptions = {
   /** e.g. http://localhost:3001/subscribe/golf?clientId=… */
   url: string;
-  getToken: () => Promise<string | null>;
+  /** Null waits for credentials; an empty record intentionally subscribes anonymously. */
+  getHeaders: () => Promise<Record<string, string> | null>;
+  /** Wake the sync runner without blocking the stream reader. */
   onUpstreamChange: () => void | Promise<void>;
   /**
    * Called after a stream opens and after it ends (before reconnect).
@@ -23,7 +25,7 @@ export type UpstreamSubscribeOptions = {
   signal: AbortSignal;
   /** Delay before reconnect after a drop (ms). */
   reconnectDelayMs?: number;
-  /** Delay while waiting for an auth token (ms). */
+  /** Delay while waiting for authentication headers (ms). */
   tokenRetryDelayMs?: number;
   /** Delay after HTTP 429 capacity (ms). */
   capacityRetryDelayMs?: number;
@@ -53,7 +55,7 @@ export function subscribeUrlFromSyncUrl(
 
 /**
  * Run until `signal` aborts. Reconnects on stream end / network error.
- * If there is no token yet, waits and retries (login may happen later).
+ * If headers are not available yet, waits and retries (login may happen later).
  */
 export async function runUpstreamSubscription(
   options: UpstreamSubscribeOptions,
@@ -63,20 +65,25 @@ export async function runUpstreamSubscription(
   const capacityRetryDelayMs = options.capacityRetryDelayMs ?? 30_000;
 
   while (!options.signal.aborted) {
-    const token = await options.getToken();
-    if (!token) {
+    let headers: Record<string, string> | null;
+    try {
+      headers = await options.getHeaders();
+    } catch (error) {
+      if (!options.signal.aborted) {
+        console.warn("Upstream subscription credentials failed", error);
+      }
+      return;
+    }
+    if (options.signal.aborted) {
+      return;
+    }
+    if (headers === null) {
       await sleep(tokenRetryDelayMs, options.signal);
       continue;
     }
 
     try {
-      await openUpstreamStream({
-        url: options.url,
-        token,
-        signal: options.signal,
-        onUpstreamChange: options.onUpstreamChange,
-        ...(options.onCatchUp ? { onCatchUp: options.onCatchUp } : {}),
-      });
+      await openUpstreamStream({ ...options, headers });
     } catch (error) {
       if (options.signal.aborted) {
         return;
@@ -93,7 +100,7 @@ export async function runUpstreamSubscription(
           if (!shouldRetry || options.signal.aborted) {
             return;
           }
-          // Retry with the refreshed token after a pause, so a server that
+          // Retry with refreshed credentials after a pause, so a server that
           // keeps rejecting it is not hit in a tight loop. No catch-up until
           // the stream opens.
           await sleep(reconnectDelayMs, options.signal);
@@ -116,13 +123,38 @@ export async function runUpstreamSubscription(
       await catchUp(options);
     }
 
-    if (options.signal.aborted) {
-      return;
-    }
     await sleep(reconnectDelayMs, options.signal);
   }
 }
 
+export type StartUpstreamSubscriptionOptions = Omit<UpstreamSubscribeOptions, "signal"> & {
+  /** Exclusive browser lock name, already scoped to this local database. */
+  lockName: string;
+};
+
+/** Own cancellation and cross-tab leadership until the returned disposer is called. */
+export function startUpstreamSubscription(options: StartUpstreamSubscriptionOptions): () => void {
+  const abort = new AbortController();
+  // Hold leadership for the entire reconnect loop, not just one fetch.
+  const run = () => runUpstreamSubscription({ ...options, signal: abort.signal });
+  // Catch setup and callback failures as well as queued-lock cancellation.
+  const start = async () => {
+    if (typeof navigator !== "undefined" && navigator.locks) {
+      await navigator.locks.request(options.lockName, { signal: abort.signal }, run);
+    } else {
+      await run();
+    }
+  };
+  void start().catch((error) => {
+    if (!abort.signal.aborted) {
+      console.warn("Upstream subscription stopped", error);
+    }
+  });
+  // Aborting also removes a pending lock request and cancels reconnect delays.
+  return () => abort.abort();
+}
+
+/** Keep a failed catch-up from terminating reconnect attempts. */
 async function catchUp(options: UpstreamSubscribeOptions): Promise<void> {
   try {
     await options.onCatchUp?.();
@@ -131,9 +163,10 @@ async function catchUp(options: UpstreamSubscribeOptions): Promise<void> {
   }
 }
 
+/** Open an authenticated or anonymous SSE stream and dispatch upstream changes. */
 async function openUpstreamStream(request: {
   url: string;
-  token: string;
+  headers: Record<string, string>;
   signal: AbortSignal;
   onUpstreamChange: () => void | Promise<void>;
   onCatchUp?: () => void | Promise<void>;
@@ -142,7 +175,7 @@ async function openUpstreamStream(request: {
     method: "GET",
     headers: {
       Accept: "text/event-stream",
-      Authorization: `Bearer ${request.token}`,
+      ...request.headers,
     },
     // Avoid Firefox (and intermediaries) caching/buffering the stream oddly.
     cache: "no-store",

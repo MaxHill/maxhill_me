@@ -3,6 +3,7 @@ import "@maxhill/components/register-all";
 import { TenantControls } from "../../shared/tenant-ui";
 import { TenantData, type AppAuth } from "../../shared/tenant-data";
 import { newDatabase, type CRDTDatabase } from "@maxhill/syncdb";
+import { ControlledSync } from "./tenant-sync.fixture";
 
 const originalFetch = globalThis.fetch;
 const originalPath = location.pathname + location.search + location.hash;
@@ -103,6 +104,7 @@ it("offers transfer only for retained pre-login objects, never as a workspace", 
     empty.root.remove();
     await source.table("objects").set("saved", { title: "Before login" });
     const retained = await menuFixture(tenants, `/t/${first}`, source);
+    await waitUntil(() => !!retained.root.querySelector('[aria-controls$="-transfer"]'));
     expect(retained.root.querySelector('[aria-controls$="-transfer"]')?.textContent)
       .to.equal("Add local work…");
     expect(retained.root.querySelector('[data-workspace] [value="local"]')).to.equal(null);
@@ -167,13 +169,14 @@ it("hands route freshness to the renderer and releases obsolete health subscript
   ], `/t/${first}`, undefined,
     // Give each scope real storage and an independently observed owner, without network IO.
     async (name) => {
-      const database = await newDatabase("work").addTable("objects", {})
-        .withLocalDatabaseName(`${crypto.randomUUID()}:${name}`).build().open();
-      // Recovery makes a stale observer visibly erase its old error, failing the assertion.
-      database.sync = async () => {
-        if (unavailable) { throw new Error(`${name} offline`); }
-        return { clientId: database.clientId, lastMutationID: 0 };
-      };
+      const database = newDatabase("work").addTable("objects", {})
+        .withLocalDatabaseName(`${crypto.randomUUID()}:${name}`)
+        .withSyncRemote("https://sync.invalid/v4/sync", { tenantId: name })
+        // Recovery makes a stale observer erase its old error, failing the assertion.
+        .withCustomSync(new ControlledSync(async () => {
+          if (unavailable) { throw new Error(`${name} offline`); }
+          return { clientId: database.clientId, lastMutationID: 0 };
+        })).build();
       return database;
     },
   );
@@ -212,13 +215,14 @@ it("removes a recovered sync error without clearing an unreadable-source notice"
   ], `/t/${first}`, undefined,
     // Keep a real local replica while controlling only its network outcome for this recovery case.
     async (name) => {
-      const database = await newDatabase("work").addTable("objects", {})
-        .withLocalDatabaseName(`${crypto.randomUUID()}:${name}`).build().open();
-      // Fail before recovery and return the matching replica acknowledgement afterwards.
-      database.sync = async () => {
-        if (!recovered) { throw new Error("sync unavailable"); }
-        return { clientId: database.clientId, lastMutationID: 0 };
-      };
+      const database = newDatabase("work").addTable("objects", {})
+        .withLocalDatabaseName(`${crypto.randomUUID()}:${name}`)
+        .withSyncRemote("https://sync.invalid/v4/sync", { tenantId: name })
+        // Fail before recovery and return the matching replica acknowledgement afterwards.
+        .withCustomSync(new ControlledSync(async () => {
+          if (!recovered) { throw new Error("sync unavailable"); }
+          return { clientId: database.clientId, lastMutationID: 0 };
+        })).build();
       return database;
     },
   );
@@ -278,4 +282,22 @@ it("preserves offline explicit-tenant admission and confirmed-denial presentatio
   const denied = await ui.prepare(`/t/${first}/rounds`);
   expect(denied.path).to.equal(null);
   expect(denied.controls.textContent).to.contain("Tenant access denied");
+});
+
+// A held guest read must not hold tenant admission or attach import actions to an obsolete route.
+it("admits before guest inspection and ignores obsolete results", async () => {
+  const { ui, data, root } = await menuFixture([
+    { tenant_id: first, name: "First", role: "owner" },
+  ], `/t/${first}`);
+  let complete!: (value: boolean) => void;
+  // Hold the guest read indefinitely until prepare has already returned an admitted route.
+  data.hasLocalWork = () => new Promise((resolve) => { complete = resolve; });
+  const prepared = await ui.prepare(`/t/${first}/rounds`);
+  expect(prepared.path).to.equal("/rounds");
+  expect(root.querySelector('[aria-controls$="-transfer"]')).to.equal(null);
+  await ui.prepare("/callback");
+  complete(true);
+  await nextFrame();
+  expect(prepared.isCurrent()).to.equal(false);
+  expect(root.querySelector('[aria-controls$="-transfer"]')).to.equal(null);
 });

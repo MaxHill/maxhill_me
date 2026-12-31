@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { newDatabase } from "@maxhill/syncdb";
 import { TenantData, type AppAuth, type Scope } from "../../shared/tenant-data";
+import { ControlledSync } from "./tenant-sync.fixture";
 
 const opened: Array<{ close(): Promise<void> }> = [];
 let change: ((value: boolean) => void) | undefined;
@@ -26,6 +27,8 @@ function deferred<T>() {
 }
 
 // Exercise public data APIs with durable replicas and controllable open, sync and auth effects.
+// Fixture assembly keeps account, transport and storage controls in one place.
+// eslint-disable-next-line max-lines-per-function
 function fixture(options: {
   sync?: (database: TestDatabase, scope: Scope) => Promise<Acknowledgement>;
   opening?: Promise<void>; failGuest?: boolean; failTenant?: boolean;
@@ -43,6 +46,16 @@ function fixture(options: {
   };
   const prefix = crypto.randomUUID();
   const subscriptions: Array<{ scope: Scope; wake: () => void; denied: () => void }> = [];
+  // Hold real stream requests until denial; account retirement aborts them without app callbacks.
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const tenantId = new URL(String(input)).searchParams.get("tenantId")!;
+    return new Promise<Response>((resolve, reject) => {
+      subscriptions.push({ scope: { userId: actor, tenantId },
+        wake: () => window.dispatchEvent(new Event("online")),
+        denied: () => resolve(new Response("denied", { status: 403 })) });
+      init?.signal?.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
+    });
+  });
   // Isolate persisted replicas and retain handles for cleanup even when opening is held.
   const open = async (name: string) => {
     const db = await schema().withLocalDatabaseName(`${prefix}:${name}`).build().open();
@@ -67,24 +80,20 @@ function fixture(options: {
         options.failTenant = false;
         throw new Error("tenant unavailable");
       }
-      const db = await open(name);
+      const db = schema().withLocalDatabaseName(`${prefix}:${name}`)
+        .withSyncRemote("https://sync.invalid/v4/sync", {
+          tenantId: scope.tenantId, upstreamChanges: true,
+        })
+        // Control only transport; SyncDB still builds requests and commits acknowledgements.
+        .withCustomSync(new ControlledSync(async (request) => {
+          if (options.sync) { return options.sync(db, scope); }
+          if (!navigator.onLine) { throw new Error("offline"); }
+          return { clientId: request.clientId,
+            lastMutationID: request.mutations.at(-1)?.id ?? request.clientLastMutationID };
+        })).build();
+      opened.push(db);
       await options.opening;
-      // Control network outcomes without bypassing the real owner's queue or local database writes.
-      vi.spyOn(db, "sync").mockImplementation(async () => {
-        if (options.sync) { return options.sync(db, scope); }
-        if (!navigator.onLine) {
-          throw new Error("offline");
-        }
-        return { clientId: db.clientId, lastMutationID: 0 };
-      });
       return db;
-    },
-    // Expose upstream wake and denial callbacks so tests can interleave them with held uploads.
-    subscribe: (_database, scope, wake, denied) => {
-      const subscription = { scope, wake, denied };
-      subscriptions.push(subscription);
-      // No external connection exists; retained callbacks intentionally simulate late delivery.
-      return () => {};
     },
   });
   return {
@@ -111,13 +120,9 @@ it("keeps local work separate and retries the original unconfirmed snapshot", as
   expect(await target.snapshot(["objects"])).toEqual({ objects: [] });
   vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
   await expect(data.addLocalWork("team")).rejects.toThrow("offline");
-  const latest = await target.table("objects").set("id-1", { title: "newer tenant edit" });
+  await target.table("objects").set("id-1", { title: "newer tenant edit" });
   await guest.table("objects").set("later", { title: "saved after capture" });
   vi.spyOn(navigator, "onLine", "get").mockReturnValue(true);
-  vi.spyOn(target, "sync").mockResolvedValue({
-    clientId: latest.clientId,
-    lastMutationID: latest.mutationID,
-  });
   expect(await data.addLocalWork("team")).toContain("uploaded");
   expect(await target.snapshot(["objects", "metadata"])).toEqual({
     objects: [{ _key: "id-1", title: "newer tenant edit" }],
@@ -201,9 +206,10 @@ it("keeps failures scoped and clears only the recovering scope's sync error", as
   } });
   const a = { userId: "alice", tenantId: "a" };
   const b = { userId: "alice", tenantId: "b" };
-  expect(await data.requestSync("a")).toEqual({ kind: "retryableFailure", message: "a offline" });
+  expect(await data.requestSync("a"))
+    .toMatchObject({ kind: "retryableFailure", message: "a offline" });
   expect((await data.requestSync("b")).kind).toBe("success");
-  expect(data.syncHealth(a)?.outcome).toEqual({ kind: "retryableFailure", message: "a offline" });
+  expect(data.syncHealth(a)).toBeUndefined();
   expect(data.syncHealth(b)?.outcome?.kind).toBe("success");
   const notices: unknown[] = [];
   // Count observable deliveries to ensure unsubscribing prevents later recovery notifications.
@@ -239,7 +245,7 @@ it("keeps denied replicas local and drains an old run before verified resume", a
   const denied = data.syncHealth(scope);
   expect(await data.get("team")).toBe(target);
   data.resumeSync(scope, beforeDenial);
-  expect(data.syncHealth(scope)).toBe(denied);
+  expect(data.syncHealth(scope)).toEqual(denied);
   data.resumeSync(scope, denied);
   oldSubscription.wake();
   window.dispatchEvent(new Event("online"));
@@ -270,12 +276,18 @@ it("keeps terminal errors blocked on acquisition and respects endpoint retiremen
     const blocked = data.syncHealth(scope);
     expect(await data.get("team")).toBe(target);
     window.dispatchEvent(new Event("online"));
-    expect(data.syncHealth(scope)).toBe(blocked);
+    expect(data.syncHealth(scope)).toEqual(blocked);
     expect((await data.requestSync("team")).kind).toBe("blocked");
     if (name === "SYNC_ENDPOINT_RETIRED") {
       data.resumeSync(scope, blocked);
-      expect(data.syncHealth(scope)).toBe(blocked);
+      expect(data.syncHealth(scope)).toEqual(blocked);
     }
+    await data.get("other");
+    const returning = await data.get("team");
+    expect(returning).not.toBe(target);
+    expect(target.status.storage).toBe("closed");
+    expect((await data.requestSync("team")).kind).toBe("blocked");
+    expect(data.syncHealth(scope)?.outcome).toEqual(blocked?.outcome);
     change?.(false);
   }
 });
@@ -284,7 +296,7 @@ it("keeps terminal errors blocked on acquisition and respects endpoint retiremen
 it("closes stale opens without attaching a runner and ignores stale identity reads", async () => {
   const opening = deferred<void>();
   const { data, actor, subscriptions } = fixture({ opening: opening.promise });
-  const stale = expect(data.get("team")).rejects.toThrow("Account changed");
+  const stale = expect(data.get("team")).rejects.toThrow("Database selection changed");
   // Switch accounts after a handle exists but before its opening continuation may activate sync.
   await vi.waitFor(() => expect(opened).toHaveLength(1));
   actor("bob");
@@ -294,7 +306,8 @@ it("closes stale opens without attaching a runner and ignores stale identity rea
   const bob = await data.get("team");
   expect((await bob.snapshot(["objects"])).objects).toEqual([]);
   // Read attached scopes to distinguish a fresh Bob owner from any mistakenly retained Alice owner.
-  expect(subscriptions.map((subscription) => subscription.scope.userId)).toEqual(["bob"]);
+  await vi.waitFor(() => expect(subscriptions.map((subscription) => subscription.scope.userId))
+    .toEqual(["bob"]));
   const oldRead = expect(data.get("other")).rejects.toThrow("Account changed");
   actor("carol");
   await oldRead;
@@ -322,4 +335,46 @@ it("settles transfers on account change without confirming from a late upload", 
     tx.local.get<{ confirmed: boolean }>("attempt:alice:team:work"));
   expect(attempt?.confirmed).toBe(false);
   expect(data.syncHealth({ userId: "alice", tenantId: "team" })).toBeUndefined();
+});
+
+// Importing to another destination must not switch the workspace currently being edited.
+it("imports through a temporary destination while keeping the visible workspace open", async () => {
+  const { data } = fixture();
+  const source = await data.getLocal();
+  await source.table("objects").set("saved", { title: "guest" });
+  const visible = await data.get("visible");
+  await visible.table("objects").set("private", { title: "visible only" });
+  expect(await data.addLocalWork("destination")).toContain("uploaded");
+  expect(await data.get("visible")).toBe(visible);
+  expect(await visible.snapshot(["objects"])).toEqual({
+    objects: [{ _key: "private", title: "visible only" }],
+  });
+  const destination = await data.get("destination");
+  expect(await destination.snapshot(["objects"])).toEqual({
+    objects: [{ _key: "saved", title: "guest" }],
+  });
+  expect(await source.table("objects").get("saved")).toEqual({ _key: "saved", title: "guest" });
+});
+
+// A successful exchange with an insufficient watermark still leaves the immutable import pending.
+it("does not confirm an import until its mutation receipt is acknowledged", async () => {
+  const { data } = fixture({ sync: async (database) => ({
+    clientId: database.clientId, lastMutationID: 0,
+  }) });
+  const source = await data.getLocal();
+  await source.table("objects").set("saved", { title: "captured" });
+  expect(await data.addLocalWork("team")).toContain("waiting for upload confirmation");
+  const attempt = await source.write((tx) =>
+    tx.local.get<{ confirmed: boolean }>("attempt:alice:team:work"));
+  expect(attempt?.confirmed).toBe(false);
+});
+
+// URL selection wins even if older identity reads complete later in the same account.
+it("rejects an older workspace request instead of replacing the newest selection", async () => {
+  const { data } = fixture();
+  const stale = expect(data.get("older")).rejects.toThrow("Workspace changed");
+  const current = await data.get("current");
+  await stale;
+  expect(await data.get("current")).toBe(current);
+  expect(current.status.storage).toBe("ready");
 });

@@ -2,7 +2,6 @@ import { authClient } from "./features/auth/auth-client";
 import { DB_NAME, golfSchema } from "./schema";
 import { TenantData } from "../../shared/tenant-data";
 export { prepareLegacyReplica } from "../../shared/migrate-local";
-import { runUpstreamSubscription, subscribeUrlFromSyncUrl } from "./upstream-subscribe";
 
 const SYNC_URL = (import.meta.env.VITE_SYNC_URL || "http://localhost:3001/v4/sync").replace(
   /\/v3\/sync$/,
@@ -35,36 +34,10 @@ export const tenantData = new TenantData<DBInterface>({
   build: (name, scope, headers) =>
     golfSchema()
       .withLocalDatabaseName(name)
-      .withSyncRemote(SYNC_URL, { tenantId: scope.tenantId })
+      .withSyncRemote(SYNC_URL, { tenantId: scope.tenantId, upstreamChanges: true })
       .withSyncHeaders(headers)
       .withOnUnauthorized(async () => !!(await authClient.getToken({ forceRefresh: true })))
-      .build()
-      .open(),
-  subscribe: (db, scope, sync, denied) => {
-    const abort = new AbortController();
-    const url = new URL(subscribeUrlFromSyncUrl(SYNC_URL, DB_NAME, db.clientId));
-    url.searchParams.set("tenantId", scope.tenantId);
-    const key = `${scope.userId}:${scope.tenantId}:${DB_NAME}:upstream`;
-    void navigator.locks
-      .request(key, { signal: abort.signal }, () =>
-        runUpstreamSubscription({
-          url: url.toString(),
-          signal: abort.signal,
-          getToken: async () => {
-            const token = await authClient.getToken();
-            return (await authClient.getStoredUserID()) === scope.userId ? token : null;
-          },
-          onUpstreamChange: sync,
-          onCatchUp: sync,
-          onDenied: denied,
-          onUnauthorized: async () => !!(await authClient.getToken({ forceRefresh: true })),
-        }),
-      )
-      .catch((error) => {
-        if (!abort.signal.aborted) {console.warn("Subscription stopped", error);}
-      });
-    return () => abort.abort();
-  },
+      .build(),
 });
 
 /** App acquisition resolves the URL once; SDK synced handles always have a tenant. */
