@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, expect, it } from "vitest";
-import { chromium, type Browser, type Locator, type Page } from "playwright";
+import { createHash } from "node:crypto";
+import { chromium, type Browser, type BrowserContext, type Locator, type Page } from "playwright";
 import { createServer, type ViteDevServer } from "vite";
 import type { MInput } from "@maxhill/components/m-input";
 
@@ -1273,10 +1274,31 @@ it("rolls back linked-task creation and safely retries link and load failures", 
   } finally { await context.close(); }
 }, 30_000);
 
+/** Fail the first exchange, then acknowledge the actual uploaded prefix on retry. */
+async function uploadRetry(context: BrowserContext): Promise<() => number> {
+  let uploads = 0;
+  await context.route("**/v4/sync", async (route) => {
+    if (++uploads === 1) { await route.abort(); return; }
+    const request = route.request().postDataJSON();
+    const response = { protocolVersion: 3, wireVersion: 4, tenantId: request.tenantId,
+      clientId: request.clientId, baseServerVersion: request.lastSeenServerVersion,
+      latestServerVersion: request.lastSeenServerVersion,
+      lastMutationID: request.mutations.at(-1)?.id ?? request.clientLastMutationID,
+      operations: [] };
+    const responseHash = createHash("sha256").update(["3", response.clientId,
+      String(response.baseServerVersion), String(response.latestServerVersion),
+      String(response.lastMutationID)].join("|")).digest("hex");
+    const scopeHash = createHash("sha256")
+      .update([response.tenantId, responseHash].join("|")).digest("hex");
+    await route.fulfill({ json: { ...response, responseHash, scopeHash } });
+  });
+  return () => uploads;
+}
+
 it("copies local relationships with both endpoints remapped and retries the captured snapshot",
   async () => {
     const context = await browser.newContext();
-    await context.route("**/v4/sync", (route) => route.abort());
+    const uploads = await uploadRetry(context);
     const page = await context.newPage();
     try {
       await seedOrder(page);
@@ -1301,7 +1323,6 @@ it("copies local relationships with both endpoints remapped and retries the capt
           });
         });
         const target = await tenantData.get("team");
-        target.sync = async () => { throw new Error("offline"); };
         await target.table("tasks").set("invite", { title: "Tenant-owned task",
           description: "tenant text", status: "done", createdAt: "2026-12-01" });
         const key = (id: string) => JSON.stringify([source.clientId, id]);
@@ -1312,7 +1333,6 @@ it("copies local relationships with both endpoints remapped and retries the capt
         ]);
         await target.table("tasks").set(key("invite"), { title: "Edited in tenant" });
         await source.table("fragments").set("follow-up", { text: "Later local edit" });
-        target.sync = async () => ({ clientId: target.clientId, lastMutationID: 1_000_000 });
         const message = await tenantData.addLocalWork("team");
         const retried = await target.snapshot(["tasks", "fragments", "taskFragmentLinks"]);
         const other = await tenantData.get("other-team");
@@ -1322,6 +1342,7 @@ it("copies local relationships with both endpoints remapped and retries the capt
           source: await source.table("fragments").get("follow-up") };
       });
       expect(result.failed).toBe(true);
+      expect(uploads()).toBe(2);
       expect(result.message).toContain("uploaded");
       expect([result.copied.tasks.length, result.retried.tasks.length]).toEqual([5, 5]);
       expect(result.copied.tasks.find((task) => task._key === "invite")?.title)

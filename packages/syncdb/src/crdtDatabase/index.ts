@@ -23,7 +23,7 @@ import {
   TableSubscriptions,
 } from "../tableSubscriptions.ts";
 import { SyncRunner, type SyncHealth, type SyncOutcome } from "./syncRunner.ts";
-import { startUpstreamSubscription, subscribeUrlFromSyncUrl } from "./upstreamSubscription.ts";
+import { joinReplica, type ReplicaSync, type SyncMember } from "./replicaSync.ts";
 
 export type DatabaseStatus = {
   storage: "opening" | "ready" | "failed" | "closed";
@@ -58,7 +58,9 @@ export class CRDTDatabase<
   private closeReason: string | undefined;
   private readonly statusListeners = new Set<(status: DatabaseStatus) => void>();
   private runner: SyncRunner | undefined;
-  private managed = false;
+  private replica: ReplicaSync | undefined;
+  private member: SyncMember | undefined;
+  private readonly leases = new Set<() => void>();
 
   // Preserve the existing positional public API for callers.
   // eslint-disable-next-line max-params
@@ -73,6 +75,7 @@ export class CRDTDatabase<
     private models: Map<string, TableModel> = new Map(),
     private readonly tenantId?: string,
     private readonly managedOptions: ManagedSyncOptions = {},
+    private readonly worker = false,
   ) {
     assertValidDbName(dbName);
     this.tables = tables;
@@ -106,6 +109,12 @@ export class CRDTDatabase<
       this.syncAbort.signal.throwIfAborted();
       this.tableSubscriptions.open();
       this.storage = "ready";
+      if (this.tenantId && !this.worker) {
+        this.member = { transport: this.syncManager, ...this.managedOptions,
+          changed: () => this.publishStatus(), worker: () => this.createSyncWorker() };
+        this.replica = joinReplica({ localName: this.localDatabaseName, remote: this.syncRemote,
+          tenantId: this.tenantId, dbName: this.dbName, clientId: this.clientId }, this.member);
+      }
       this.publishStatus();
       return this;
     } catch (error) {
@@ -119,7 +128,7 @@ export class CRDTDatabase<
 
   /** Report local availability independently of the last network outcome. */
   get status(): DatabaseStatus {
-    return { storage: this.storage, sync: this.runner?.health,
+    return { storage: this.storage, sync: this.replica?.runner.health ?? this.runner?.health,
       ...(this.closeReason ? { reason: this.closeReason } : {}) };
   }
 
@@ -138,66 +147,57 @@ export class CRDTDatabase<
     }
   }
 
-  /** Start managed effects once, optionally restoring a retained terminal block. @internal */
-  startSync(blocked?: Extract<SyncOutcome, { kind: "blocked" }>): void {
-    if (!this.tenantId || this.managed) { return; }
+  /** Lease background sync without owning storage or cancelling separately pending flushes. */
+  keepSynced(): () => void {
     this.syncAbort.signal.throwIfAborted();
-    this.managed = true;
+    const release = this.replica?.keepSynced() ?? (() => {});
+    // Handle close releases only this handle's demand, leaving other callers unaffected.
+    const stop = () => { release(); this.leases.delete(stop); };
+    this.leases.add(stop);
+    return stop;
+  }
+
+  /** Restore a client's retained denial after a browser-driven handle replacement. @internal */
+  restoreSyncBlock(blocked: Extract<SyncOutcome, { kind: "blocked" }>): void {
     const runner = this.syncRunner();
-    if (blocked) { runner.block(blocked); }
-    else { runner.start(); }
+    // Another live handle may already have verified access and advanced shared health.
+    if (!runner.health.outcome) { runner.block(blocked); }
   }
 
   /** Resume only the denial the app verified, never a newer block or retired endpoint. */
   resumeSync(observed: SyncHealth | undefined): void {
     if (observed?.outcome?.kind === "blocked" &&
-        this.runner?.health.outcome === observed.outcome) { this.runner.resume(); }
+        this.syncRunner().health.outcome === observed.outcome) { this.syncRunner().resume(); }
   }
 
   /** All production sync callers share this runner, including explicit uploads and wake-ups. */
   private syncRunner(): SyncRunner {
+    if (this.replica) { return this.replica.runner; }
     return this.runner ??= new SyncRunner({
       // Keep the transport below the scheduling boundary so direct sync cannot recurse.
       sync: () => this.syncOnce(),
-      // Manual-only handles own no timers; a managed client enables these same-handle effects.
-      connect: (wake, denied) => this.managed ? this.connect(wake, denied) : () => {},
+      connect: () => () => {},
       // Publish only this handle's health; a client projects it onto the selected identity.
       changed: () => this.publishStatus(),
     });
   }
 
-  /** Pair every local/timer/online/stream wake-up with the handle's teardown. */
-  private connect(wake: () => void, denied: () => void): () => void {
-    const unsubscribe = this.subscribe(wake, "local");
-    const timer = setInterval(wake, 60_000);
-    globalThis.addEventListener?.("online", wake);
-    let stopStream: (() => void) | undefined;
-    // Dispose partial setup too, so an unavailable optional transport never leaks a poller.
-    const cleanup = () => {
-      unsubscribe();
-      clearInterval(timer);
-      globalThis.removeEventListener?.("online", wake);
-      stopStream?.();
+  /** Give exchanges their own storage connection so closing a UI handle cannot strand uploads. */
+  private createSyncWorker() {
+    const indexes = [...this.tables].flatMap(([table, definitions]) =>
+      [...definitions].map(([name, keys]) => ({ table, name, keys })));
+    const worker = new CRDTDatabase(this.dbName, this.tables, this.syncRemote, this.syncManager,
+      new Lifecycle(indexes), this.clientId, this.localDatabaseName, this.models,
+      this.tenantId, {}, true);
+    return {
+      // Select transport at exchange time, rather than retaining a closed caller's credentials.
+      exchange: async (transport: Sync) => {
+        await worker.open();
+        worker.syncManager = transport;
+        return worker.syncOnce();
+      },
+      close: () => worker.close(),
     };
-    try {
-      if (this.managedOptions.upstreamChanges) {
-        const url = new URL(subscribeUrlFromSyncUrl(this.syncRemote, this.dbName, this.clientId));
-        url.searchParams.set("tenantId", this.tenantId!);
-        stopStream = startUpstreamSubscription({
-          url: url.toString(), lockName: `${this.localDatabaseName}:upstream`,
-          // Retired credentials must not attach a stream after another selection took over.
-          getHeaders: async () => {
-            const headers = await this.managedOptions.headers?.() ?? {};
-            this.syncAbort.signal.throwIfAborted();
-            return headers;
-          },
-          onUpstreamChange: wake, onCatchUp: wake, onDenied: denied,
-          ...(this.managedOptions.onUnauthorized
-            ? { onUnauthorized: this.managedOptions.onUnauthorized } : {}),
-        });
-      }
-      return cleanup;
-    } catch (error) { cleanup(); throw error; }
   }
 
   flush(): Promise<SyncOutcome>;
@@ -205,7 +205,14 @@ export class CRDTDatabase<
   /** Await a covering upload without confusing a pre-copy acknowledgement with confirmation. */
   async flush(receipt?: MutationReceipt): Promise<SyncOutcome | { kind: "pending" }> {
     if (this.syncAbort.signal.aborted) { return { kind: "stopped" }; }
-    const outcome = await this.syncRunner().request();
+    let cancel!: () => void;
+    // Closing this caller releases its waiter without cancelling another caller's exchange.
+    const stopped = new Promise<SyncOutcome>((resolve) => {
+      cancel = () => resolve({ kind: "stopped" });
+      this.syncAbort.signal.addEventListener("abort", cancel, { once: true });
+    });
+    const outcome = await Promise.race([this.syncRunner().request(), stopped]);
+    this.syncAbort.signal.removeEventListener("abort", cancel);
     if (outcome.kind === "success" && receipt &&
         (outcome.acknowledgement.clientId !== receipt.clientId ||
          outcome.acknowledgement.lastMutationID < receipt.mutationID)) {
@@ -400,6 +407,8 @@ export class CRDTDatabase<
     this.storage = "closed";
     this.closeReason = reason;
     this.syncAbort.abort();
+    for (const stop of this.leases) { stop(); }
+    if (this.member) { this.replica?.leave(this.member); }
     this.runner?.stop();
     this.tableSubscriptions.close();
     this.lifecycle.close();

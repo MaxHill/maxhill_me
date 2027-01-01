@@ -108,10 +108,8 @@ export class TenantData<D extends Database> {
   private client = new DatabaseClient<D>();
   private readonly source = new DatabaseClient<D>();
   private generation = 0;
-  private requestedTenant: string | undefined;
-  private selectionVersion = 0;
 
-  /** Translate app policy into library-owned selections; guest work stays separate. */
+  /** Bind library-owned storage to an account lifetime; guest work stays separate. */
   constructor(
     private readonly options: {
       auth: AppAuth;
@@ -130,8 +128,6 @@ export class TenantData<D extends Database> {
     // Invalidate pending account work before stopping effects; keep the separate guest copy intact.
     options.auth.onAuthChange(() => {
       this.generation++;
-      this.selectionVersion++;
-      this.requestedTenant = undefined;
       this.client.close();
       this.client = new DatabaseClient<D>();
     });
@@ -139,7 +135,7 @@ export class TenantData<D extends Database> {
 
   /** Share the guest open attempt, evicting failures so unavailable storage can recover. */
   getLocal(): Promise<D> {
-    return this.source.select("guest", this.options.guest);
+    return this.source.open("guest", this.options.guest);
   }
 
   async hasLocalWork(): Promise<boolean> {
@@ -151,25 +147,15 @@ export class TenantData<D extends Database> {
     return Object.values(snapshot).some((objects) => objects.length > 0);
   }
 
-  /** Resolve the URL-selected replica without treating the guest copy as a signed-in workspace. */
+  /** Open storage without changing navigation, other handles or background sync demand. */
   async get(tenantId = tenantInPath()): Promise<D> {
-    const changed = tenantId !== this.requestedTenant;
-    if (changed) {
-      this.requestedTenant = tenantId;
-      this.selectionVersion++;
-    }
-    const version = this.selectionVersion;
     const generation = this.generation;
-    if (changed) { await this.client.select(null); }
-    this.assertCurrent(generation);
-    if (version !== this.selectionVersion) { throw new Error("Workspace changed"); }
     if (!tenantId) {
       return this.getLocal();
     } // App URL selection, never an SDK default.
     const { client, key, build } = await this.selection(tenantId);
     this.assertCurrent(generation);
-    if (version !== this.selectionVersion) { throw new Error("Workspace changed"); }
-    return client.select(key, build);
+    return client.open(key, build);
   }
 
   /** Bind credentials and persisted naming to the account that requested this destination. */
@@ -183,7 +169,7 @@ export class TenantData<D extends Database> {
     }
     const scope = { userId, tenantId };
     const key = this.key(scope);
-    // The library aborts this binding on replacement, even if credential acquisition finishes late.
+    // Account shutdown invalidates credentials even if token acquisition finishes late.
     const build = (signal: AbortSignal) => this.options.build(key, scope, async () => {
       const token = await this.options.auth.getToken();
       const currentUser = await this.options.auth.getStoredUserID();
@@ -268,38 +254,36 @@ export class TenantData<D extends Database> {
     }
     this.assertCurrent(generation);
     const { snapshotId } = attempt;
-    const { client, key: destinationKey, build } = await this.selection(tenantId);
-    // A different import destination is temporary and never replaces the workspace on screen.
-    return client.withDatabase(destinationKey, build, async (destination) => {
-      const through = await this.copySnapshot(destination, source.clientId, attempt, generation);
-      // Confirm this attempt only; account changes and newer attempts must not inherit it.
-      const confirm = () => source.write(
-        // Recheck freshness before committing the source-local confirmation marker.
-        async (tx) => {
-          this.assertCurrent(generation);
-          const current = await tx.local.get<typeof attempt>(attemptKey);
-          if (current?.snapshotId !== snapshotId) { throw new Error("Transfer changed; retry"); }
-          await tx.local.set(attemptKey, { ...current, confirmed: true });
-          this.assertCurrent(generation);
-        },
-      );
-      if (!through) {
-        await confirm();
+    // Imports use ordinary storage and explicit flush, without a route or a background lease.
+    const destination = await this.get(tenantId);
+    const through = await this.copySnapshot(destination, source.clientId, attempt, generation);
+    // Confirm this attempt only; account changes and newer attempts must not inherit it.
+    const confirm = () => source.write(
+      // Recheck freshness before committing the source-local confirmation marker.
+      async (tx) => {
         this.assertCurrent(generation);
-        return "No local work to add. The local copy is unchanged.";
-      }
-      const outcome = await destination.flush(through);
-      this.assertCurrent(generation);
-      if (outcome.kind === "pending") {
-        return "Added on this device; waiting for upload confirmation. Local work is retained.";
-      }
-      if (outcome.kind !== "success") {
-        throw new Error(outcome.kind === "stopped" ? "Account changed" : outcome.message);
-      }
+        const current = await tx.local.get<typeof attempt>(attemptKey);
+        if (current?.snapshotId !== snapshotId) { throw new Error("Transfer changed; retry"); }
+        await tx.local.set(attemptKey, { ...current, confirmed: true });
+        this.assertCurrent(generation);
+      },
+    );
+    if (!through) {
       await confirm();
       this.assertCurrent(generation);
-      return "Local work uploaded. The original local copy is retained.";
-    });
+      return "No local work to add. The local copy is unchanged.";
+    }
+    const outcome = await destination.flush(through);
+    this.assertCurrent(generation);
+    if (outcome.kind === "pending") {
+      return "Added on this device; waiting for upload confirmation. Local work is retained.";
+    }
+    if (outcome.kind !== "success") {
+      throw new Error(outcome.kind === "stopped" ? "Account changed" : outcome.message);
+    }
+    await confirm();
+    this.assertCurrent(generation);
+    return "Local work uploaded. The original local copy is retained.";
   }
 
   /** Commit objects and their receipt together so a retry cannot overwrite later tenant edits. */
