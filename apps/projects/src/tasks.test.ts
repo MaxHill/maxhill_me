@@ -187,6 +187,51 @@ it("persists filtered touch moves and preserves archived fragments and search", 
   } finally { await context.close(); }
 }, 30_000);
 
+it("holds checked tasks until two seconds after the latest completion", async () => {
+  const page = await browser.newPage();
+  page.setDefaultTimeout(5000);
+  try {
+    await page.clock.install({ time: new Date("2027-01-01T08:00:00Z") });
+    await seedOrder(page);
+    await page.clock.pauseAt(new Date("2027-01-01T10:00:00Z"));
+    const active = page.locator('.task-group[aria-labelledby="group-todo"]');
+    const mark = (title: string, state: string) => page.getByRole("button", {
+      name: `Mark ${title} ${state}`, exact: true,
+    });
+    await mark("Book a room", "done").click();
+    await mark("Book a room", "todo").waitFor();
+    expect(await active.locator('[data-key="book"] .task-title').evaluate((node) =>
+      getComputedStyle(node).textDecorationLine)).toBe("line-through");
+    expect(await page.evaluate(async () => {
+      const { getDB } = await (new Function("return import('/src/db.ts')")() as
+        Promise<typeof import("./db")>);
+      return (await (await getDB()).table("tasks").get("book"))?.status;
+    })).toBe("done");
+    await page.clock.runFor(1100);
+    await mark("Write interview brief", "done").click();
+    await mark("Write interview brief", "todo").waitFor();
+    await page.clock.runFor(1100);
+    // The first deadline has passed, but the second check restarted it for both.
+    expect(await active.locator('[data-status="done"]').count()).toBe(2);
+    await page.clock.runFor(899);
+    expect(await active.locator('[data-status="done"]').count()).toBe(2);
+    await page.clock.runFor(1);
+    await expect.poll(() => active.locator('[data-status="done"]').count()).toBe(0);
+    await page.getByRole("button", { name: "Undo", exact: true }).click();
+    await mark("Write interview brief", "done").waitFor();
+    await mark("Invite participants", "done").click();
+    await mark("Invite participants", "todo").waitFor();
+    await page.getByRole("button", { name: "Undo", exact: true }).click();
+    await mark("Invite participants", "done").waitFor();
+    await page.clock.runFor(2200);
+    expect(await mark("Invite participants", "done").count()).toBe(1);
+    await page.clock.resume();
+    await page.reload();
+    await mark("Invite participants", "done").waitFor();
+    expect(await active.locator('[data-status="done"]').count()).toBe(0);
+  } finally { await page.close(); }
+}, 20_000);
+
 it("keeps keyboard focus in the list and undoes only the changed field", async () => {
   const page = await browser.newPage();
   page.setDefaultTimeout(5000);
@@ -702,11 +747,21 @@ it("preserves separate quick-add drafts and allows a standalone destination", as
     await add(page).click();
     const title = page.getByLabel("New task title");
     const capture = page.getByRole("form", { name: "Quick add" });
-    expect(await page.getByRole("dialog").count()).toBe(0);
-    expect(await title.evaluate((input) => input.matches(":focus"))).toBe(true);
     await title.fill("Quick global");
     await title.press("Enter");
     await page.getByRole("link", { name: "Quick global", exact: true }).waitFor();
+    await expect.poll(() => title.inputValue()).toBe("");
+    expect(await capture.getByText("This field is required", { exact: true }).isVisible())
+      .toBe(false);
+    await page.keyboard.type("Quick follow-up");
+    await page.keyboard.press("Enter");
+    await page.getByRole("link", { name: "Quick follow-up", exact: true }).waitFor();
+    await expect.poll(() => title.inputValue()).toBe("");
+    expect(await title.evaluate((input) => input.matches(":focus"))).toBe(true);
+    await title.press("Escape");
+    await capture.waitFor({ state: "hidden" });
+    expect(await inlineAdd(page).evaluate((button) => button === document.activeElement))
+      .toBe(true);
     await workspace(page, "Projects").click();
     await page.getByLabel("Project title (required)").fill("Next release");
     await page.getByRole("button", { name: "Create project" }).click();
@@ -742,6 +797,8 @@ it("preserves separate quick-add drafts and allows a standalone destination", as
     expect(await description.inputValue()).toBe("First line\nSecond line");
     expect(await selectedProject()).toBe("No project");
     await description.press("Control+Enter");
+    await expect.poll(() => description.inputValue()).toBe("");
+    await title.press("Escape");
     await page.getByRole("button", { name: "Resume fragment" }).click();
     expect(await capture.getByLabel("Fragment text").inputValue()).toBe("Fragment draft");
     expect(await selectedProject()).toBe("Next release");
@@ -814,14 +871,50 @@ it("fits Quick add above the keyboard and stacks the pickers when needed", async
     await largeText.evaluate((style) => style.parentNode?.removeChild(style));
     await expect.poll(fits).toBe(true);
     await page.setViewportSize({ width: 390, height: 250 });
-    await expect.poll(() => capture.evaluate((node) => node.scrollHeight > node.clientHeight))
-      .toBe(true);
+    await expect.poll(() => capture.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
     await capture.getByLabel("New task title").fill("Still reachable when stacked or scrolling");
     await capture.getByRole("button", { name: "Add task", exact: true }).tap();
+    await capture.getByRole("button", { name: "Close ×", exact: true }).tap();
     await page.getByRole("link", { name: "View", exact: true }).tap();
     await page.getByRole("link", { name: "Still reachable when stacked or scrolling" }).waitFor();
   } finally { await context.close(); }
 }, 30_000);
+
+it("keeps capture controls clear of labels and entry fields", async () => {
+  const context = await browser.newContext({ hasTouch: true, isMobile: true });
+  const page = await context.newPage();
+  page.setDefaultTimeout(5_000);
+  try {
+    await page.goto(url);
+    await inlineAdd(page).tap();
+    const capture = page.getByRole("form", { name: "Quick add" });
+    for (const kind of ["Task", "Fragment"]) {
+      await pick(combo(capture, "Type"), kind);
+      for (const width of [320, 390, 1000]) {
+        await page.setViewportSize({ width, height: 844 });
+        await expect.poll(() => capture.evaluate((form) => {
+          const field = form.querySelector("[data-entry]")!;
+          const label = field.shadowRoot!.querySelector("label")!;
+          const input = field.shadowRoot!.querySelector("input,textarea")!
+            .getBoundingClientRect();
+          const text = new Range();
+          text.selectNodeContents(label);
+          const caption = text.getBoundingClientRect();
+          const controls = [...form.querySelectorAll<HTMLButtonElement>(".capture-entry > button")]
+            .map((button) => button.getBoundingClientRect());
+          return controls.every((button) => button.bottom <= input.top &&
+            button.left >= caption.right && button.width >= 44 && button.height >= 44);
+        })).toBe(true);
+      }
+    }
+    await capture.getByRole("button", { name: "What’s a fragment?" }).tap();
+    await page.getByRole("dialog", { name: "What’s a fragment?" }).waitFor();
+    await page.getByRole("button", { name: "Close explanation" }).tap();
+    await capture.getByRole("button", { name: "Minimise capture" }).tap();
+    await page.getByRole("button", { name: "What have you noticed?", exact: true }).tap();
+    await capture.getByLabel("Fragment text").waitFor();
+  } finally { await context.close(); }
+});
 
 it("creates a task and a fragment through the pickers in a keyboard-sized viewport", async () => {
   const context = await browser.newContext({ viewport: { width: 390, height: 430 },
@@ -841,8 +934,8 @@ it("creates a task and a fragment through the pickers in a keyboard-sized viewpo
     const task = page.getByRole("link", { name: "Keep this reachable", exact: true });
     await page.locator(".task-row").filter({ has: task }).getByText("Studio", { exact: true })
       .waitFor();
-
-    await inlineAdd(page).tap();
+    await expect.poll(() => capture.getByLabel("New task title").inputValue()).toBe("");
+    expect(await selection(capture, "Project")).toBe("Studio");
     await type.locator("input").tap();
     await type.getByRole("option", { name: "Fragment", exact: true }).tap();
     await project.locator("input").tap();
@@ -855,9 +948,19 @@ it("creates a task and a fragment through the pickers in a keyboard-sized viewpo
     await page.getByRole("button", { name: /Resume fragment/ }).tap();
     expect(await text.inputValue()).toBe('Short viewport fragment\n"yes" &amp;');
     await capture.getByRole("button", { name: "Add fragment", exact: true }).tap();
+    await expect.poll(() => text.inputValue()).toBe("");
+    expect(await text.evaluate((input) => input.matches(":focus"))).toBe(true);
+    expect(await capture.getByText("This field is required", { exact: true }).isVisible())
+      .toBe(false);
+    expect(await selection(capture, "Type")).toBe("Fragment");
+    expect(await selection(capture, "Project")).toBe("Field study");
+    await page.keyboard.type("Second fragment");
+    await page.keyboard.press("Control+Enter");
+    await expect.poll(() => text.inputValue()).toBe("");
     await page.getByRole("link", { name: "View", exact: true }).tap();
     await page.waitForURL("**/projects/field/fragments");
     await fragment(page, "Short viewport fragment").waitFor();
+    await fragment(page, "Second fragment").waitFor();
   } finally { await context.close(); }
 }, 30_000);
 

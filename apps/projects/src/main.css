@@ -96,7 +96,8 @@ select:focus-visible, summary:focus-visible { outline: var(--outline); outline-o
   padding-block: var(--size-1); font: var(--p); }
 .task-row {
   border-bottom: var(--border); border-inline-start: var(--border-width) solid transparent;
-  &[data-status="done"] .task-title { color: var(--color-text-softer); }
+  &[data-status="done"] .task-title { color: var(--color-text-softer);
+    text-decoration: line-through; }
   &[data-status="done"] .task-status { color: var(--color-constructive-text-colorful); }
   &:hover, &:focus-within { background: var(--color-primary-fill-softer); }
   &:has(a[aria-current]) { background: var(--color-primary-fill-softer);
@@ -211,9 +212,10 @@ a.task-project:hover { color: var(--color-text-link); text-decoration: underline
 .capture-preview small { flex: none; margin-left: auto; color: var(--color-text-link); font: var(--p2); }
 .capture-entry .icon-button { flex: none; width: var(--size-8); height: var(--size-8); }
 .capture-form .capture-entry { display: grid; grid-template-columns: 1fr auto auto;
-  align-items: center; }
+  align-items: start; }
 .capture-form .capture-entry .field { grid-area: 1 / 1 / 3 / -1; }
 .capture-form .capture-entry .field::part(label) {
+  display: flex; align-items: center; min-height: var(--size-8);
   padding-inline-end: calc(2 * var(--size-8) + var(--size-2)); }
 .capture-form .capture-entry > :not(.field) { grid-row: 1; z-index: 1; }
 .capture-form .capture-entry > .fragment-info { grid-column: 2; }

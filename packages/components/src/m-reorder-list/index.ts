@@ -1,5 +1,6 @@
 import { MElement } from "@maxhill/web-component-utils";
 import { startDrag } from "./drag";
+import { transition } from "./motion";
 import styles from "./index.css?inline";
 
 /**
@@ -15,6 +16,14 @@ import styles from "./index.css?inline";
  */
 export class MReorderList extends MElement {
   static tagName = "m-reorder-list";
+
+  /**
+   * Render saved membership changes with motion="crt" or motion="blink".
+   * Give rows stable data-key values, unique within root, and pass only keys
+   * changed by this action. Initial loads, filters and sync renders should call
+   * their renderer directly. Removed rows become inert visuals, never delayed data.
+   */
+  static transition = transition;
 
   connectedCallback() {
     if (!document.head.querySelector("style[data-m-reorder-list]")) {

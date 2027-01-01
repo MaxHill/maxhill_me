@@ -1,4 +1,6 @@
 import { MElement } from "@maxhill/web-component-utils";
+import { MReorderList } from "@maxhill/components/m-reorder-list";
+import { pixelBurst } from "@maxhill/web-component-utils/pixel-burst";
 import { html, svg, render } from "lit-html";
 import { repeat } from "lit-html/directives/repeat.js";
 import { getDB, type DB, type Task, type Project } from "../db";
@@ -24,13 +26,15 @@ export class MTasksPage extends MElement {
   private failed = false;
   private showCompleted = false;
   private loadVersion = 0;
+  private completing = new Set<string>();
+  private completionTimer?: number;
 
   async connectedCallback() {
     this.render();
     try {
       this.db = await getDB();
       if (!this.isConnected) { return; }
-      this.unsubscribe = this.db.subscribe(() => void this.load());
+      this.unsubscribe = this.db.subscribe((event) => void this.load(event.source === "local"));
       await this.load();
     } catch (error) {
       this.failed = true;
@@ -42,9 +46,10 @@ export class MTasksPage extends MElement {
   disconnectedCallback() {
     this.unsubscribe?.();
     this.commands.clear();
+    clearTimeout(this.completionTimer);
   }
 
-  private async load() {
+  private async load(local = false) {
     const version = ++this.loadVersion;
     const projectId = this.getAttribute("project-key");
     const tasks: Task[] = [];
@@ -56,25 +61,58 @@ export class MTasksPage extends MElement {
       projects.push(project);
     }
     if (!this.isConnected || version !== this.loadVersion) { return; }
+    const previous = new Map(this.tasks.map((task) => [task._key, task]));
+    const current = new Map(tasks.map((task) => [task._key, task]));
+    const changed = local && this.loaded ? [...new Set([...previous.keys(), ...current.keys()])]
+      .filter((key) => previous.get(key)?.status !== current.get(key)?.status) : [];
+    const completed = changed.filter((key) => previous.get(key)?.status === "todo"
+      && current.get(key)?.status === "done");
+    for (const key of completed) { this.completing.add(key); }
+    for (const key of this.completing) {
+      if (current.get(key)?.status !== "done") { this.completing.delete(key); }
+    }
+    if (completed.length) {
+      clearTimeout(this.completionTimer);
+      this.completionTimer = window.setTimeout(() => {
+        const keys = [...this.completing];
+        this.completing.clear();
+        this.renderChange(keys);
+      }, 2000);
+    }
     this.projects = projects;
     this.tasks = ordered(tasks, "tasks", projectId);
     this.loaded = true;
+    this.renderChange(changed);
+  }
+
+  private renderChange(keys: string[]) {
     const focused = this.querySelector(".task-status:focus");
     const row = focused?.closest("li");
-    const neighbor = row?.nextElementSibling ?? row?.previousElementSibling;
-    this.render();
-    if (focused && !focused.isConnected) {
-      const next = neighbor?.isConnected && neighbor.querySelector<HTMLElement>(".task-status");
+    const siblings = row?.parentElement ? [...row.parentElement.children] : [];
+    const index = row ? siblings.indexOf(row) : -1;
+    const neighbors = [...siblings.slice(index + 1), ...siblings.slice(0, index).reverse()];
+    MReorderList.transition(this, () => this.render(), keys);
+    if (focused && (!focused.isConnected || (row && keys.includes(row.dataset["key"]!)
+      && focused.getAttribute("aria-pressed") === "true"))) {
+      const next = neighbors.filter((neighbor) => neighbor.isConnected)
+        .map((neighbor) => neighbor.querySelector<HTMLElement>(
+          '.task-status[aria-pressed="false"]'))
+        .find(Boolean);
       (next || this.querySelector<HTMLElement>(".completed-tasks > button")
-        || this.querySelector<HTMLElement>(".task-status"))?.focus();
+        || this.querySelector<HTMLElement>('.task-status[aria-pressed="false"]'))?.focus();
     }
   }
 
   private toggle = async (task: Task) => {
+    const origin = this.querySelector(`[data-key="${CSS.escape(task._key)}"] .task-status`)
+      ?.getBoundingClientRect();
     try {
       const status = task.status === "todo" ? "done" : "todo";
       await this.db.table("tasks").set(task._key, { status });
-      if (task.status === "todo") { playCompletionReward(); }
+      if (task.status === "todo") {
+        playCompletionReward();
+        if (origin && this.isConnected) { pixelBurst(origin); }
+      }
       this.message = "";
       offerUndo(this, this.db, { ...task, status });
     } catch (error) {
@@ -84,19 +122,20 @@ export class MTasksPage extends MElement {
   };
 
   private group(status: Task["status"]) {
-    const tasks = this.tasks.filter((task) => task.status === status);
+    const tasks = this.tasks.filter((task) =>
+      (this.completing.has(task._key) ? "todo" : task.status) === status);
     const label = status === "todo" ? "To do" : "Completed";
     return html`<section class="task-group" aria-labelledby=${`group-${status}`}>
       ${listHeading(status, label, tasks.length)}
-      ${tasks.length ? html`<m-reorder-list><ul class="task-list">
+      ${tasks.length ? html`<m-reorder-list motion="crt"><ul class="task-list">
         ${repeat(tasks, (task) => task._key, (task) => html`
-          <li class="task-row" data-status=${status}>
+          <li class="task-row" data-key=${task._key} data-status=${task.status}>
             <button type="button" class="icon-button task-status"
-              aria-label=${`Mark ${task.title} ${status === "todo" ? "done" : "todo"}`}
-              aria-pressed=${status === "done"} @click=${() => void this.toggle(task)}>
+              aria-label=${`Mark ${task.title} ${task.status === "todo" ? "done" : "todo"}`}
+              aria-pressed=${task.status === "done"} @click=${() => void this.toggle(task)}>
               ${svg`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
                 stroke-width="1.5" aria-hidden="true">
-                ${status === "done" ? svg`<path d="m5 12 4 4L19 6"/>`
+                ${task.status === "done" ? svg`<path d="m5 12 4 4L19 6"/>`
                   : svg`<circle cx="12" cy="12" r="9"/>`}
               </svg>`}
             </button>
@@ -125,7 +164,10 @@ export class MTasksPage extends MElement {
   }
 
   private render() {
-    const visibleTasks = this.tasks.filter((task) => this.showCompleted || task.status !== "done");
+    const visibleTasks = this.tasks.filter((task) => this.showCompleted || task.status !== "done"
+      || this.completing.has(task._key));
+    const completed = this.tasks.filter((task) => task.status === "done"
+      && !this.completing.has(task._key));
     this.commands.set(this.loaded ? visibleTasks.flatMap((task) => [
         { id: `open-${task._key}`, label: `Open ${task.title}`, group: "Tasks",
           keywords: "edit description",
@@ -142,13 +184,12 @@ export class MTasksPage extends MElement {
           <button type="button" class="button" data-variant="secondary"
             @click=${() => location.reload()}>Reload tasks</button>`
           : !this.loaded ? html`<p role="status">Opening tasks…</p>` : this.tasks.length
-          ? html`${this.group("todo")}${this.tasks.some((task) => task.status === "done")
+          ? html`${this.group("todo")}${completed.length
               ? html`<div class="completed-tasks">
                   <button type="button" class="quiet-action" aria-expanded=${this.showCompleted}
                     @click=${() => { this.showCompleted = !this.showCompleted; this.render(); }}>
                     ${this.showCompleted ? "Hide" : "Show"} completed
-                    <span class="count">${this.tasks.filter((task) => task.status === "done")
-                      .length}</span></button>
+                    <span class="count">${completed.length}</span></button>
                   ${this.showCompleted ? this.group("done") : ""}</div>` : ""}`
           : html`<p class="empty-copy">No tasks yet.</p>
             ${tenantInPath() ? "" : html`<p class="empty-copy">Saved in this browser only.</p>`}`}`;

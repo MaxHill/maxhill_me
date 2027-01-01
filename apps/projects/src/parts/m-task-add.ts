@@ -143,7 +143,7 @@ export class MTaskAdd extends MElement {
     this.dialog?.close();
     this.expanded = false;
     this.render();
-    this.inline?.querySelector<HTMLElement>(".capture-preview")?.focus();
+    this.inline?.querySelector<HTMLElement>(".capture-preview")?.focus({ preventScroll: true });
   };
 
   private create = async (event: SubmitEvent) => {
@@ -152,7 +152,10 @@ export class MTaskAdd extends MElement {
     const draft = this.draft;
     const draftKey = this.draftKey;
     const kind = this.kind;
-    const text = draft.text.trim();
+    const locationAtSubmit = location.href;
+    const entry = draft.text;
+    const description = draft.description;
+    const text = entry.trim();
     const input = form.querySelector<MInput | MTextarea>("[data-entry]")!;
     const field = kind === "task" ? "a task title" : "fragment text";
     input.setCustomValidity(text ? "" : `Enter ${field}.`);
@@ -164,22 +167,23 @@ export class MTaskAdd extends MElement {
     this.busy = true;
     draft.error = "";
     this.render();
+    let saved = false;
     try {
       const key = crypto.randomUUID();
       const fields = { projectId: draft.projectId, createdAt: new Date().toISOString() };
       if (kind === "task") {
         await this.db.table("tasks").set(key, { ...fields, title: text,
-          description: draft.description, status: "todo" });
+          description, status: "todo" });
       } else {
         await this.db.table("fragments").set(key, { ...fields, text, archived: false });
       }
-      if (!this.isConnected) { return; }
-      this.drafts.delete(draftKey);
-      if (draftKey === this.draftKey) {
-        this.dialog?.close();
-        this.kind = this.defaultKind;
-        this.expanded = false;
+      if (draft.text === entry) {
+        draft.text = "";
+        input.formResetCallback();
       }
+      if (draft.description === description) { draft.description = ""; }
+      saved = true;
+      if (!this.isConnected) { return; }
       const name = this.projects.find((project) => project._key === draft.projectId)?.title;
       const message = `${kind === "task" ? "Task" : "Fragment"} added${name ? ` to ${name}` : ""}.`;
       const scope = draft.projectId ? `/projects/${encodeURIComponent(draft.projectId)}` : "";
@@ -188,7 +192,17 @@ export class MTaskAdd extends MElement {
     } catch (error) {
       draft.error = `Could not add ${kind}: ${String(error)}. Your draft is kept. Try again.`;
     }
-    finally { this.busy = false; if (this.isConnected) { this.render(); } }
+    finally {
+      this.busy = false;
+      if (this.isConnected) {
+        this.render();
+        if (saved && form.isConnected && this.expanded && draftKey === this.draftKey
+          && location.href === locationAtSubmit && (document.activeElement === document.body
+            || form.contains(document.activeElement))) {
+          input.focus({ preventScroll: true });
+        }
+      }
+    }
   };
 
   private form() {
@@ -199,8 +213,15 @@ export class MTaskAdd extends MElement {
       input.setCustomValidity("");
     };
     return html`<form class="stack capture-form" data-gap="2" aria-label="Quick add"
+      aria-busy=${this.busy}
+      @focusout=${(event: FocusEvent) => {
+        const input = event.target as MInput | MTextarea;
+        if (input.hasAttribute("data-entry") && !input.value && !input.validity.customError) {
+          input.formResetCallback();
+        }
+      }}
       @submit=${this.create}>
-        <fieldset ?inert=${this.busy} class="capture-fields stack" data-gap="3">
+        <fieldset class="capture-fields stack" data-gap="3">
           <div class="capture-entry">
             ${this.kind === "task" ? html`<m-input class="field" label="New task title"
               name="title" data-entry required autocomplete="off" placeholder="Add a task…"
@@ -222,7 +243,7 @@ export class MTaskAdd extends MElement {
               @input=${(event: Event) => {
                 draft.description = String((event.target as MTextarea).value ?? "");
               }}></m-textarea></details>` : nothing}
-          <div class="capture-pickers stack" data-gap="3">
+          <div class="capture-pickers stack" data-gap="3" ?inert=${this.busy}>
             ${picker({ label: "Type", value: this.kind,
               choices: [{ value: "task", label: "Task" }, { value: "fragment", label: "Fragment" }],
               onPick: (value) => { if (value === "task" || value === "fragment") {

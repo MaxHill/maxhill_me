@@ -1,4 +1,5 @@
 import { MElement } from "@maxhill/web-component-utils";
+import { MReorderList } from "@maxhill/components/m-reorder-list";
 import type { MTextarea } from "@maxhill/components/m-textarea";
 import { html, render } from "lit-html";
 import { repeat } from "lit-html/directives/repeat.js";
@@ -47,7 +48,7 @@ export class MFragmentsPage extends MElement {
       this.edits = editsByDB.get(this.db) ?? new Map();
       editsByDB.set(this.db, this.edits);
       this.restoreEdits();
-      this.unsubscribe = this.db.subscribe(() => void this.load());
+      this.unsubscribe = this.db.subscribe((event) => void this.load(event.source === "local"));
       await this.load();
     } catch (error) {
       this.failed = true;
@@ -68,7 +69,7 @@ export class MFragmentsPage extends MElement {
     if (!edit.error) { void this.save(key, edit); }
   }
 
-  private async load() {
+  private async load(local = false) {
     const version = ++this.version;
     const fragments: Fragment[] = [];
     const projects: Project[] = [];
@@ -79,10 +80,15 @@ export class MFragmentsPage extends MElement {
       projects.push(project);
     }
     if (!this.isConnected || version !== this.version) { return; }
+    const previous = new Map(this.fragments.map((fragment) => [fragment._key, fragment]));
+    const current = new Map(fragments.map((fragment) => [fragment._key, fragment]));
+    const changed = local && this.loaded ? [...new Set([...previous.keys(), ...current.keys()])]
+      .filter((key) => previous.get(key)?.archived !== current.get(key)?.archived
+        || previous.get(key)?.projectId !== current.get(key)?.projectId) : [];
     this.fragments = fragments;
     this.projects = projects.sort((a, b) => a.title.localeCompare(b.title));
     this.loaded = true;
-    this.render();
+    MReorderList.transition(this, () => this.render(), changed);
   }
 
   private editStatus(key: string, edit: FragmentEdit) {
@@ -221,9 +227,9 @@ export class MFragmentsPage extends MElement {
     const archived = fragments[0]?.archived;
     return html`${listHeading(archived ? "archived" : "active",
       archived ? "Archived" : "Active", fragments.length)}
-      <m-reorder-list><ul class="fragment-list">
+      <m-reorder-list motion="crt"><ul class="fragment-list">
       ${repeat(fragments, (fragment) => fragment._key,
-      (fragment) => html`<li class="fragment-row">
+      (fragment) => html`<li class="fragment-row" data-key=${fragment._key}>
       ${signal}
       <a data-item class="fragment-link"
         href=${itemPath("fragments", fragment._key, from)}>

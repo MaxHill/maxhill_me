@@ -1,4 +1,5 @@
 import { MElement } from "@maxhill/web-component-utils";
+import { pixelBurst } from "@maxhill/web-component-utils/pixel-burst";
 import { html, render } from "lit-html";
 import { getDB, type DB, type Task, type Project } from "../db";
 import { page, pathKey } from "../parts/page";
@@ -126,13 +127,18 @@ export class MTaskPage extends MElement {
   private status = async (status: Task["status"]) => {
     if (!this.task || this.task.status === status) { return; }
     const completed = this.task.status !== "done" && status === "done";
+    const origin = this.querySelector('[role="combobox"][aria-label="Status"]')
+      ?.getBoundingClientRect();
     const task = this.task;
     const previous = task.status;
     task.status = status;
     this.render();
     try {
       await this.db.table("tasks").set(task._key, { status });
-      if (completed) { playCompletionReward(); }
+      if (completed) {
+        playCompletionReward();
+        if (origin && this.isConnected) { pixelBurst(origin); }
+      }
       offerUndo(this, this.db, { ...task, status });
       this.setMessage("Saved on this device. Changes sync when connected.");
     } catch (error) {

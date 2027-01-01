@@ -53,7 +53,4 @@ export const KNOWN: Record<string, Record<string, string>> = {
 		"packages/components/src/m-copy-button/index.css:transition:all 0.1s ease": "Copy feedback.",
 		"packages/css/src/layouts.css:transition:left .2s ease": "Sidebar slide.",
 	},
-	"css-radius": {
-		"apps/streaks/src/main.css:border-radius:1px": "Celebration spark particles.",
-	},
 };
