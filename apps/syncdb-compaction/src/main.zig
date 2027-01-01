@@ -5,7 +5,7 @@ const http = std.http;
 const syncdb_compaction = @import("syncdb_compaction");
 const DB = syncdb_compaction.db;
 const cli_auth = @import("./cli/auth.zig");
-const cli_database = @import("./cli/database.zig");
+const cli_syncdb = @import("./cli/syncdb.zig");
 
 const KiB = stdx.KiB;
 
@@ -33,11 +33,11 @@ const CLIArgs = union(enum) {
             \\
         ;
     },
-    database: struct {
-        server_url: []const u8 = syncdb_compaction.databases.default_server_url,
+    syncdb: struct {
+        server_url: []const u8 = syncdb_compaction.SyncDBHttpClient.default_server_url,
 
         pub const help =
-            \\Usage: syncdb-compaction database [--server-url=<url>]
+            \\Usage: syncdb-compaction syncdb [--server-url=<url>]
             \\
             \\List the logged-in user's databases from syncdb-server.
             \\
@@ -45,8 +45,8 @@ const CLIArgs = union(enum) {
             \\  --server-url=<url>  Base URL for syncdb-server (default: http://localhost:3001).
             \\
             \\Examples:
-            \\  syncdb-compaction database
-            \\  syncdb-compaction database --server-url=http://localhost:3001
+            \\  syncdb-compaction syncdb
+            \\  syncdb-compaction syncdb --server-url=http://localhost:3001
             \\
         ;
     },
@@ -57,11 +57,11 @@ const CLIArgs = union(enum) {
         \\
         \\Commands:
         \\  auth       Sign in or check your saved credentials.
-        \\  database   List the logged-in user's databases from syncdb-server.
+        \\  syncdb     List the logged-in user's databases from syncdb-server.
         \\  help       Show this help.
         \\
         \\Run 'syncdb-compaction auth --help' for authentication commands.
-        \\Run 'syncdb-compaction database --help' for database options.
+        \\Run 'syncdb-compaction syncdb --help' for database options.
         \\
     ;
 };
@@ -77,10 +77,15 @@ pub fn main(init: std.process.Init) !void {
     const cli_args = flags.parse(CLIArgs, init.minimal.args);
     switch (cli_args) {
         .version => std.debug.print("0.0.0", .{}),
-        .database => |database_args| try cli_database.list(io, arena, init.environ_map, database_args.server_url),
+        .syncdb => |syncdb_args| try cli_syncdb.list(io, arena, init.environ_map, syncdb_args.server_url),
         .auth => |auth_args| switch (auth_args) {
             .status => try cli_auth.status(io, arena, init.environ_map),
             .login => try cli_auth.login(io, arena, init.environ_map),
         },
     }
+}
+
+test {
+    _ = cli_auth;
+    _ = cli_syncdb;
 }

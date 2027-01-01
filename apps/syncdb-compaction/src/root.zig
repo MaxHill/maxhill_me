@@ -8,7 +8,7 @@ pub const crdt_pools = @import("crdt_pools.zig");
 pub const lint = @import("lint.zig");
 pub const o_auth = @import("o-auth/o-auth.zig");
 pub const auth_callback_server = @import("o-auth/auth-callback-server.zig");
-pub const databases = @import("databases.zig");
+pub const SyncDBHttpClient = @import("syncdb-http-client.zig");
 pub const db = @import("db.zig");
 
 test {
@@ -18,6 +18,6 @@ test {
     _ = crdt_pools;
     _ = o_auth;
     _ = auth_callback_server;
-    _ = databases;
+    _ = SyncDBHttpClient;
     _ = db;
 }
