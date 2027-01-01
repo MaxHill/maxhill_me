@@ -15,42 +15,43 @@ export type SyncState =
 export type SyncHealth = { state: SyncState; outcome: SyncOutcome | null };
 type Waiter = (outcome: SyncOutcome) => void;
 
-/** One handle's serialized sync effects; the database owns cancellation and storage. */
+/** One replica's serialized exchanges, independent of its background wake-up demand. */
 export class SyncRunner {
   health: SyncHealth = { state: { kind: "idle" }, outcome: null };
   private flight: Promise<void> | undefined;
   private cleanup: (() => void) | undefined;
   private revision = 0;
+  private effectsRevision = 0;
   private queued: Waiter[] = [];
   private active: Waiter[] = [];
 
   /** Inject replica effects to control scheduling without owning storage or transport. */
   constructor(private readonly options: {
     sync: () => Promise<Acknowledgement>;
-    connect: (wake: () => void, denied: () => void) => () => void;
+    connect: (wake: () => void, denied: () => void) => (() => void) | undefined;
     changed: () => void;
   }) {}
 
   /** Attach one generation of wake-ups and start catch-up; discard callbacks from older effects. */
   start(): void {
-    const revision = ++this.revision;
-    this.health = { ...this.health, state: { kind: "idle" } };
+    if (this.cleanup) { return; }
+    const revision = ++this.effectsRevision;
+    if (this.health.state.kind === "stopped") { return; }
     const cleanup = this.options.connect(
       // Ignore a detached subscription's late wake-up so it cannot restart blocked sync.
-      () => { if (revision === this.revision) { this.wake(); } },
+      () => { if (revision === this.effectsRevision) { this.wake(); } },
       // Stop this generation on confirmed exclusion while retaining the open local replica.
       () => {
-        if (revision === this.revision) {
+        if (revision === this.effectsRevision) {
           this.block({ kind: "blocked", reason: "accessDenied",
             message: "Tenant access denied; local data is retained" });
         }
       },
     );
-    if (revision === this.revision) {
+    if (revision === this.effectsRevision) {
       this.cleanup = cleanup;
-      this.wake();
     } else {
-      cleanup();
+      cleanup?.();
     }
   }
 
@@ -76,6 +77,7 @@ export class SyncRunner {
     if (state.kind === "quiescing" && state.block.reason === "accessDenied") {
       this.publish({ ...state, resume: true });
     } else if (state.kind === "blocked" && state.reason === "accessDenied") {
+      this.publish({ kind: "idle" });
       this.start();
     }
   }
@@ -83,10 +85,16 @@ export class SyncRunner {
   /** Detach effects and release callers immediately; invalidate the uncancellable run's result. */
   stop(): void {
     this.revision++;
-    this.cleanup?.();
-    this.cleanup = undefined;
+    this.disconnect();
     this.settle({ kind: "stopped" });
     this.publish({ kind: "stopped" });
+  }
+
+  /** Release background wake-ups without cancelling an exchange or its explicit waiters. */
+  disconnect(): void {
+    this.effectsRevision++;
+    this.cleanup?.();
+    this.cleanup = undefined;
   }
 
   /** Replace the health snapshot before notifying observers so every reader sees the same state. */
@@ -107,8 +115,7 @@ export class SyncRunner {
   /** Detach denied effects and retain the in-flight barrier to prevent concurrent resume. */
   block(block: Blocked): void {
     this.revision++;
-    this.cleanup?.();
-    this.cleanup = undefined;
+    this.disconnect();
     this.settle(block);
     this.publish(this.flight ? { kind: "quiescing", block, resume: false } : block, block);
   }
@@ -158,7 +165,7 @@ export class SyncRunner {
     const { state } = this.health;
     if (revision !== this.revision) {
       if (state.kind === "quiescing") {
-        if (state.resume) { this.start(); }
+        if (state.resume) { this.publish({ kind: "idle" }); this.start(); }
         else { this.publish(state.block); }
       }
       return;

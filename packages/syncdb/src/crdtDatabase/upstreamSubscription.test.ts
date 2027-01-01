@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   parseSseEventName,
   runUpstreamSubscription,
-  startUpstreamSubscription,
   SubscribeHttpError,
   subscribeUrlFromSyncUrl,
 } from "./upstreamSubscription.ts";
@@ -365,131 +364,6 @@ describe("upstream headers and reconnects", () => {
       headers: { Accept: "text/event-stream", Authorization: "Bearer fresh" },
     }));
     expect(onCatchUp).toHaveBeenCalledTimes(1);
-  });
-});
-
-// Suite registration keeps leadership and cancellation cases together.
-// oxlint-disable-next-line max-lines-per-function
-describe("startUpstreamSubscription", () => {
-  let stop: (() => void) | undefined;
-
-  afterEach(() => {
-    stop?.();
-    stop = undefined;
-    vi.unstubAllGlobals();
-    vi.restoreAllMocks();
-    vi.useRealTimers();
-  });
-
-  it.each([{}, undefined])("falls back without locks (%s) and aborts fetch", async (navigator) => {
-    vi.useFakeTimers();
-    vi.stubGlobal("navigator", navigator);
-    let signal: AbortSignal | undefined;
-    // Keep the GET active until the disposer cancels it like the browser would.
-    const fetch = vi.fn((_url: string, init: RequestInit) => new Promise((_resolve, reject) => {
-      signal = init.signal ?? undefined;
-      signal?.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
-    }));
-    vi.stubGlobal("fetch", fetch);
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    stop = startUpstreamSubscription({
-      url: "https://example.test/subscribe/db",
-      lockName: "user:tenant:db:upstream",
-      getHeaders: async () => ({}),
-      onUpstreamChange: () => {},
-    });
-
-    await vi.advanceTimersByTimeAsync(0);
-    expect(fetch).toHaveBeenCalledTimes(1);
-    expect(signal?.aborted).toBe(false);
-    stop();
-    stop();
-    await vi.advanceTimersByTimeAsync(30_000);
-    expect(signal?.aborted).toBe(true);
-    expect(fetch).toHaveBeenCalledTimes(1);
-    expect(warn).not.toHaveBeenCalled();
-  });
-
-  it("holds the exact supplied lock until the subscription stops", async () => {
-    vi.useFakeTimers();
-    let released = false;
-    // The lock request settles only after its entire subscription callback settles.
-    const request = vi.fn(async (_key: string, _opts: LockOptions, run: () => Promise<void>) => {
-      await run();
-      released = true;
-    });
-    vi.stubGlobal("navigator", { locks: { request } });
-    const getHeaders = vi.fn(async () => null);
-    stop = startUpstreamSubscription({
-      url: "https://example.test/subscribe/db",
-      lockName: "user:tenant:db:upstream",
-      getHeaders,
-      onUpstreamChange: () => {},
-    });
-
-    await vi.advanceTimersByTimeAsync(0);
-    expect(request).toHaveBeenCalledExactlyOnceWith(
-      "user:tenant:db:upstream",
-      { signal: expect.any(AbortSignal) },
-      expect.any(Function),
-    );
-    expect(released).toBe(false);
-    stop();
-    await vi.advanceTimersByTimeAsync(30_000);
-    expect(released).toBe(true);
-    expect(getHeaders).toHaveBeenCalledTimes(1);
-  });
-
-  it("cancels queued leadership without starting a subscription or leaking rejection", async () => {
-    vi.useFakeTimers();
-    // A queued lock never calls the transport and rejects when its signal aborts.
-    const request = vi.fn((_name: string, options: LockOptions, _run: () => Promise<void>) =>
-      new Promise((_resolve, reject) => {
-        options.signal?.addEventListener("abort", () => reject(new Error("aborted")), {
-          once: true,
-        });
-      }));
-    vi.stubGlobal("navigator", { locks: { request } });
-    const getHeaders = vi.fn(async () => ({}));
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    stop = startUpstreamSubscription({
-      url: "https://example.test/subscribe/db",
-      lockName: "user:tenant:db:upstream",
-      getHeaders,
-      onUpstreamChange: () => {},
-    });
-
-    stop();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(request).toHaveBeenCalledTimes(1);
-    expect(getHeaders).not.toHaveBeenCalled();
-    expect(warn).not.toHaveBeenCalled();
-  });
-
-  it("releases leadership cleanly when headers reject", async () => {
-    vi.useFakeTimers();
-    let released = false;
-    // Observe lock release when the credential provider fails before any fetch.
-    const request = vi.fn(async (_key: string, _opts: LockOptions, run: () => Promise<void>) => {
-      await run();
-      released = true;
-    });
-    vi.stubGlobal("navigator", { locks: { request } });
-    const fetch = vi.fn();
-    vi.stubGlobal("fetch", fetch);
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    stop = startUpstreamSubscription({
-      url: "https://example.test/subscribe/db",
-      lockName: "user:tenant:db:upstream",
-      // A rejected provider must not become an unhandled background promise.
-      getHeaders: async () => { throw new Error("credentials unavailable"); },
-      onUpstreamChange: () => {},
-    });
-
-    await vi.advanceTimersByTimeAsync(0);
-    expect(released).toBe(true);
-    expect(fetch).not.toHaveBeenCalled();
-    expect(warn).toHaveBeenCalledTimes(1);
   });
 });
 

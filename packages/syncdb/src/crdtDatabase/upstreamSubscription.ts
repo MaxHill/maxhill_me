@@ -127,33 +127,6 @@ export async function runUpstreamSubscription(
   }
 }
 
-export type StartUpstreamSubscriptionOptions = Omit<UpstreamSubscribeOptions, "signal"> & {
-  /** Exclusive browser lock name, already scoped to this local database. */
-  lockName: string;
-};
-
-/** Own cancellation and cross-tab leadership until the returned disposer is called. */
-export function startUpstreamSubscription(options: StartUpstreamSubscriptionOptions): () => void {
-  const abort = new AbortController();
-  // Hold leadership for the entire reconnect loop, not just one fetch.
-  const run = () => runUpstreamSubscription({ ...options, signal: abort.signal });
-  // Catch setup and callback failures as well as queued-lock cancellation.
-  const start = async () => {
-    if (typeof navigator !== "undefined" && navigator.locks) {
-      await navigator.locks.request(options.lockName, { signal: abort.signal }, run);
-    } else {
-      await run();
-    }
-  };
-  void start().catch((error) => {
-    if (!abort.signal.aborted) {
-      console.warn("Upstream subscription stopped", error);
-    }
-  });
-  // Aborting also removes a pending lock request and cancels reconnect delays.
-  return () => abort.abort();
-}
-
 /** Keep a failed catch-up from terminating reconnect attempts. */
 async function catchUp(options: UpstreamSubscribeOptions): Promise<void> {
   try {

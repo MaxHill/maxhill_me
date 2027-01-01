@@ -172,6 +172,7 @@ it("coalesces transfer and wake-ups behind an upload that began before the copy"
   const source = await data.getLocal();
   await source.table("objects").set("saved", { title: "local" });
   const target = await data.get("team");
+  target.keepSynced();
   // Begin the transfer only after the initial run has read the still-empty destination.
   await vi.waitFor(() => expect(uploads).toEqual([[]]));
   let transferred = false;
@@ -209,7 +210,7 @@ it("keeps failures scoped and clears only the recovering scope's sync error", as
   expect(await data.requestSync("a"))
     .toMatchObject({ kind: "retryableFailure", message: "a offline" });
   expect((await data.requestSync("b")).kind).toBe("success");
-  expect(data.syncHealth(a)).toBeUndefined();
+  expect(data.syncHealth(a)?.outcome).toMatchObject({ kind: "retryableFailure" });
   expect(data.syncHealth(b)?.outcome?.kind).toBe("success");
   const notices: unknown[] = [];
   // Count observable deliveries to ensure unsubscribing prevents later recovery notifications.
@@ -234,6 +235,8 @@ it("keeps denied replicas local and drains an old run before verified resume", a
   } });
   const scope = { userId: "alice", tenantId: "team" };
   const target = await data.get("team");
+  target.keepSynced();
+  await vi.waitFor(() => expect(uploads).toBe(1));
   const pending = data.requestSync("team");
   // Wait for the caller to queue behind the held run before simulating subscription denial.
   await vi.waitFor(() => expect(data.syncHealth(scope)?.state)
@@ -271,6 +274,7 @@ it("keeps terminal errors blocked on acquisition and respects endpoint retiremen
     } });
     const scope = { userId: "alice", tenantId: "team" };
     const target = await data.get("team");
+    target.keepSynced();
     // Ensure terminal classification has finished before probing automatic restart sources.
     await vi.waitFor(() => expect(data.syncHealth(scope)?.state.kind).toBe("blocked"));
     const blocked = data.syncHealth(scope);
@@ -284,19 +288,40 @@ it("keeps terminal errors blocked on acquisition and respects endpoint retiremen
     }
     await data.get("other");
     const returning = await data.get("team");
-    expect(returning).not.toBe(target);
-    expect(target.status.storage).toBe("closed");
+    expect(returning).toBe(target);
+    expect(target.status.storage).toBe("ready");
     expect((await data.requestSync("team")).kind).toBe("blocked");
     expect(data.syncHealth(scope)?.outcome).toEqual(blocked?.outcome);
     change?.(false);
   }
 });
 
+// Verifying access changes permission only; it must not invent background demand for an import.
+it("can resume a manual denial before a route later acquires background demand", async () => {
+  let allowed = false, uploads = 0;
+  const { data } = fixture({ sync: async (database) => {
+    uploads++;
+    if (!allowed) {
+      throw Object.assign(new Error("denied"), { name: "TENANT_ACCESS_DENIED" });
+    }
+    return { clientId: database.clientId, lastMutationID: 0 };
+  } });
+  const scope = { userId: "alice", tenantId: "team" };
+  expect((await data.requestSync("team")).kind).toBe("blocked");
+  allowed = true;
+  data.resumeSync(scope, data.syncHealth(scope));
+  expect(data.syncHealth(scope)?.state.kind).toBe("idle");
+  expect(uploads).toBe(1);
+  (await data.get("team")).keepSynced();
+  await vi.waitFor(() => expect(data.syncHealth(scope)?.outcome?.kind).toBe("success"));
+  expect(uploads).toBe(2);
+});
+
 // Late opens and identity reads must fail instead of attaching old-account effects to the cache.
 it("closes stale opens without attaching a runner and ignores stale identity reads", async () => {
   const opening = deferred<void>();
   const { data, actor, subscriptions } = fixture({ opening: opening.promise });
-  const stale = expect(data.get("team")).rejects.toThrow("Database selection changed");
+  const stale = expect(data.get("team")).rejects.toThrow("Database client closed");
   // Switch accounts after a handle exists but before its opening continuation may activate sync.
   await vi.waitFor(() => expect(opened).toHaveLength(1));
   actor("bob");
@@ -305,6 +330,7 @@ it("closes stale opens without attaching a runner and ignores stale identity rea
   expect(subscriptions).toHaveLength(0);
   const bob = await data.get("team");
   expect((await bob.snapshot(["objects"])).objects).toEqual([]);
+  bob.keepSynced();
   // Read attached scopes to distinguish a fresh Bob owner from any mistakenly retained Alice owner.
   await vi.waitFor(() => expect(subscriptions.map((subscription) => subscription.scope.userId))
     .toEqual(["bob"]));
@@ -338,7 +364,7 @@ it("settles transfers on account change without confirming from a late upload", 
 });
 
 // Importing to another destination must not switch the workspace currently being edited.
-it("imports through a temporary destination while keeping the visible workspace open", async () => {
+it("imports through independent storage while keeping the visible workspace open", async () => {
   const { data } = fixture();
   const source = await data.getLocal();
   await source.table("objects").set("saved", { title: "guest" });
@@ -369,12 +395,14 @@ it("does not confirm an import until its mutation receipt is acknowledged", asyn
   expect(attempt?.confirmed).toBe(false);
 });
 
-// URL selection wins even if older identity reads complete later in the same account.
-it("rejects an older workspace request instead of replacing the newest selection", async () => {
+// Storage requests have independent lifetimes; route freshness belongs to the route owner.
+it("keeps concurrent workspace requests independently usable", async () => {
   const { data } = fixture();
-  const stale = expect(data.get("older")).rejects.toThrow("Workspace changed");
+  const opening = data.get("older");
   const current = await data.get("current");
-  await stale;
+  const older = await opening;
+  expect(older.status.storage).toBe("ready");
+  expect(older).not.toBe(current);
   expect(await data.get("current")).toBe(current);
   expect(current.status.storage).toBe("ready");
 });

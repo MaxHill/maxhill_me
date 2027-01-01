@@ -399,15 +399,15 @@ network access. HTTP transport v4 wraps the existing v3 CRDT packet with
 The server rejects retired `/sync`, `/v2/sync`, and `/v3/sync` clients explicitly.
 Identity JWTs are unchanged; authorization uses online tenant membership checks.
 
-For manual handles built with `.build().open()`, call `sync()` explicitly.
-For an app with a selected workspace, let `DatabaseClient` own startup and sync:
+Storage and sync have independent lifetimes. Open storage with `DatabaseClient`,
+then lease automatic sync only where the app needs it:
 
 ```ts
 import { DatabaseClient, newDatabase } from "@maxhill/syncdb";
 
 const scope = { userId: selectedUserId, tenantId: selectedTenantId };
 const key = `${scope.userId}:${scope.tenantId}:golf`;
-// Bind this handle's credentials to its selected lifetime.
+// Bind this handle's credentials to its account lifetime.
 const build = (signal: AbortSignal) => newDatabase("golf")
   .addTable("clubs", { byName: ["name"] })
   .withLocalDatabaseName(key)
@@ -424,33 +424,44 @@ const build = (signal: AbortSignal) => newDatabase("golf")
   .withOnUnauthorized(async () => (await refreshAccessToken()) !== null)
   .build();
 const client = new DatabaseClient<ReturnType<typeof build>>();
-const db = await client.select(key, build);
-// Local storage is ready. First catch-up may still be running or offline.
+const db = await client.open(key, build); // Storage only; no network work.
+const stopSync = db.keepSynced();         // Route owns this background demand.
+// Local storage is ready. Catch-up may still be running or offline.
+stopSync();                              // Storage and explicit flushes stay usable.
 ```
 
-Keep one client per account lifetime. Selecting another key immediately retires
-the previous handle and its effects. Concurrent selections of the same key share
-readiness. Failed opens can be retried. `select(null)` releases the selection;
-`client.close()` also ends temporary operations and observers. After an account
-change, close the old client and create a new one before selecting its workspace.
-The selection key is an app identity, not a substitute for configuring the
-persisted database name and tenant on the builder.
+Keep one client per account lifetime. Opening another key leaves previous handles
+usable. Same-key opens share readiness; failed or browser-closed handles can be
+opened again. `client.close()` ends all its handles, leases and observers without
+deleting data. After an account change, close the old client and create a new one.
+The key is an app identity, not a substitute for configuring the persisted
+database name and tenant on the builder. Handles built directly with
+`.build().open()` support the same `keepSynced()` and `flush()` operations.
 
-The library owns initial catch-up, serialized uploads, local-change wake-ups,
-the 60-second safety timer, online hints, optional upstream SSE and its browser
-lock, cancellation, and cleanup. Setting `upstreamChanges` is optional; otherwise
-local writes, online hints, and polling still work. Apps must not add another
-scheduler around a managed handle. Closing aborts network work and suppresses
-late results; it cannot undo a request the server already committed.
+The library shares one coordinator per persisted replica in a tab. Each
+`keepSynced()` call returns an idempotent disposer. The last disposer stops
+background demand, leaving storage and pending explicit uploads alive. The
+coordinator owns a separate storage connection so closing one caller cannot
+strand another caller's upload. The final handle closing cancels its coordinator.
+Cancellation cannot undo a request the server already committed.
+
+With Web Locks, one tab owns initial catch-up, local-change wake-ups, the 60-second
+timer, online hints and optional upstream SSE. A separate lock covers the entire
+request-read/network/response-commit exchange, including explicit flushes by
+nonleader tabs. No leader RPC is needed. Without Web Locks, each tab can run
+background effects; exchanges remain serialized within a tab, with existing
+protocol validation across tabs, but cross-tab exclusivity is not guaranteed.
+Setting `upstreamChanges` is optional. Apps must not add another scheduler.
 
 `db.status` and `db.observeStatus(listener)` separate local storage availability
 from sync health. Storage reports `opening`, `ready`, `failed`, or `closed`;
 browser closure also reports a reason. `status.sync?.outcome === null` means no
 sync outcome yet, not an empty remote database. `client.observeSync(key, listener)`
-observes health across selections of one identity. Ordinary network failures are
+observes health for one opened identity. Ordinary network failures are
 retryable; access denial and endpoint retirement stop automatic effects without
-deleting local data. The client retains terminal blocks across switches, not
-inactive handles or transient failures. Apps may resume only the exact observed
+deleting local data. Open handles retain scoped health even when no route requests
+sync. The client also retains terminal blocks across browser-driven handle
+replacement. Apps may resume only the exact observed
 access denial after verifying membership with `client.resumeSync(key, observed)`.
 Membership verification cannot resume a retired endpoint.
 
@@ -460,16 +471,14 @@ Membership verification cannot resume a retired endpoint.
 not cover that client's mutation watermark. `db.sync()` shares the same queue,
 returning an acknowledgement or throwing on failure.
 
-`client.withDatabase(key, build, operation)` borrows the selected destination, or
-opens and closes a temporary destination around an explicit operation without
-selecting it on screen. Account close retires these temporary handles too. This
-does not implement import eligibility, source retention, snapshots or retry
-policy; those remain app decisions.
+Import destinations use ordinary `client.open()` and `db.flush(receipt)`, with no
+background lease, temporary client or visible workspace change. Import
+eligibility, source retention, snapshots and retry policy remain app decisions.
 
 Typical app pattern:
 
 1. Write locally any time (offline is fine).
-2. Select one workspace with `DatabaseClient`; let the library schedule sync.
+2. Open storage as needed; let the visible route lease background sync.
 3. UI handlers with `source: "remote"` refresh lists after pull.
 
 Auth headers are optional. Without them the server rejects protected routes.

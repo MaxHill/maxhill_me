@@ -207,6 +207,42 @@ it("hands route freshness to the renderer and releases obsolete health subscript
   expect(callback.isCurrent()).to.equal(false);
 });
 
+// A delayed storage open belongs to its account, but sync demand belongs only to the live route.
+it("retains late storage without starting background sync for an obsolete route", async () => {
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  const uploads: string[] = [];
+  let opening = false;
+  const { ui, data } = await menuFixture([
+    { tenant_id: first, name: "First", role: "owner" },
+    { tenant_id: second, name: "Second", role: "member" },
+  ], "/callback", undefined, async (name) => {
+    const database = newDatabase("work").addTable("objects", {})
+      .withLocalDatabaseName(`${crypto.randomUUID()}:${name}`)
+      .withSyncRemote("https://sync.invalid/v4/sync", { tenantId: name })
+      .withCustomSync(new ControlledSync(async (request) => {
+        uploads.push(name);
+        return { clientId: request.clientId, lastMutationID: request.clientLastMutationID };
+      })).build();
+    if (name.includes(first)) { opening = true; await held; }
+    return database;
+  });
+  try {
+    const old = await ui.prepare(`/t/${first}`);
+    await waitUntil(() => opening);
+    const current = await ui.prepare(`/t/${second}`);
+    await waitUntil(() => uploads.some((name) => name.includes(second)));
+    release();
+    const late = await data.get(first);
+    await nextFrame();
+    expect(old.isCurrent()).to.equal(false);
+    expect(current.isCurrent()).to.equal(true);
+    expect(late.status.storage).to.equal("ready");
+    expect(uploads.some((name) => name.includes(first))).to.equal(false);
+    expect((await data.get(second)).status.storage).to.equal("ready");
+  } finally { release(); }
+});
+
 // A successful upload fixes sync health, but does not make unreadable guest storage safe to ignore.
 it("removes a recovered sync error without clearing an unreadable-source notice", async () => {
   let recovered = false;

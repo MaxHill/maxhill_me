@@ -13,6 +13,7 @@ import {
 export class TenantControls {
   private version = 0;
   private unsubscribeStatus: (() => void) | undefined;
+  private stopSync: (() => void) | undefined;
   private readonly unsubscribeAuth: () => void;
 
   /** Tie route freshness to auth so pending menu work cannot survive an account change. */
@@ -28,6 +29,8 @@ export class TenantControls {
     this.version++;
     this.unsubscribeStatus?.();
     this.unsubscribeStatus = undefined;
+    this.stopSync?.();
+    this.stopSync = undefined;
   }
 
   /** Release route and auth listeners when this owner is removed, including in test fixtures. */
@@ -342,8 +345,20 @@ export class TenantControls {
     const controls = this.updateMenu({
       tenants, signedIn: !!signedIn, tenantId, scope, isCurrent,
     });
-    return { controls, isCurrent,
-      path: this.admit(path, controls, { tenantId, signedIn, tenants, error }) };
+    const admitted = this.admit(path, controls, { tenantId, signedIn, tenants, error });
+    if (admitted !== null && scope) {
+      // Storage readiness is independent; a stale route must never acquire background demand.
+      void this.options.data.get(scope.tenantId).then((database) => {
+        if (isCurrent()) { this.stopSync = database.keepSynced(); }
+      }).catch((failure) => {
+        if (!isCurrent()) { return; }
+        const notice = document.createElement("p");
+        notice.textContent = String(failure);
+        controls.append(notice);
+        controls.hidden = false;
+      });
+    }
+    return { controls, isCurrent, path: admitted };
   }
 
   /** Preserve workspace selection, offline admission and denial messages after preparation. */
