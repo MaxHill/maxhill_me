@@ -1,8 +1,9 @@
 :host {
   display: flex;
   flex-direction: column;
-  height: calc(100dvh - var(--menu-height));
+  height: calc(100dvh - var(--menu-height) - var(--app-bottom-bar-space, 0px));
   overflow: hidden;
+  container-type: inline-size;
 }
 
 .base-layout,
@@ -371,7 +372,7 @@ m-option[aria-selected="true"] .score-name {
   color: var(--color-destructive-text-colorful);
 }
 
-@media (width >= 900px) {
+@container (width >= 900px) {
   .base-layout-content {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 20rem;

@@ -45,8 +45,7 @@ m-app-menu {
   }
 
   .workspace-picker,
-  .menu-action,
-  .menu-nav a {
+  .menu-action {
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -129,16 +128,13 @@ m-app-menu {
     color: var(--color-text-weak);
     overflow-wrap: anywhere;
   }
-  .menu-nav {
-    display: grid;
-  }
 
   :is(button, a, m-listbox):focus-visible {
     outline: var(--outline);
     outline-offset: 2px;
   }
   @media (hover: hover) {
-    :is(.app-menu-trigger, .workspace-picker, .menu-action, .menu-nav a):hover {
+    :is(.app-menu-trigger, .workspace-picker, .menu-action):hover {
       background: var(--color-primary-fill-softer);
     }
   }

@@ -1,13 +1,11 @@
 @import "@maxhill/css";
+@import "../../shared/app-navigation.css";
 
-#app {
-  display: contents;
-}
+html { scroll-padding-block-start: var(--menu-height); }
 body {
   padding-top: var(--menu-height);
 }
 
-/* App-specific navigation stays in Golf; settings live in the shared menu. */
 .main-menu {
   display: flex;
   align-items: center;
@@ -26,32 +24,13 @@ body {
     flex-basis: 0;
   }
 
-  > nav {
-    display: flex;
-    align-items: center;
-    gap: var(--size-1);
+  > .app-home {
     margin-inline-end: auto;
-    min-inline-size: 0;
-    a {
-      color: var(--color-text-mid);
-      text-decoration: none;
-    }
-    a:first-child {
-      color: var(--color-text);
-    }
-    a:hover {
-      color: var(--color-text-link);
-    }
-  }
+    color: var(--color-text);
+    text-decoration: none;
 
-  @media (width <= 960px) {
-    > nav a:not(:first-child) {
-      display: none;
-    }
-  }
-  @media (width > 960px) {
-    m-app-menu [data-menu-nav] {
-      display: none;
+    &:hover {
+      color: var(--color-text-link);
     }
   }
 }

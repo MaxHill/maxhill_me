@@ -13,7 +13,7 @@
         }
       })();
     </script>
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-visual">
     <meta name="theme-color" content="#fbf3e9">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-title" content="golf">
@@ -24,14 +24,8 @@
 
   </head>
   <body>
-    <div class="main-menu">
-      <!-- Desktop navigation -->
-      <nav class="desktop-nav">
-        <a href="/">maxhill.me</a>
-        <a href="/rounds">/rounds</a>
-        <a href="/bag">/bag</a>
-        <a href="/lag-putting">/lag-putting</a>
-      </nav>
+    <header class="main-menu">
+      <a class="app-home" href="/">maxhill.me</a>
 
       <m-notifications></m-notifications>
 
@@ -46,14 +40,6 @@
       </div>
 
       <m-app-menu id="app-menu">
-        <template data-menu-navigation>
-          <nav class="menu-nav">
-            <a href="/">maxhill.me</a>
-            <a href="/rounds">/rounds</a>
-            <a href="/bag">/bag</a>
-            <a href="/lag-putting">/lag-putting</a>
-          </nav>
-        </template>
         <template data-menu-extra>
           <div class="menu-section">
             <h3 class="menu-title">CRT</h3>
@@ -61,7 +47,7 @@
           </div>
         </template>
       </m-app-menu>
-    </div>
+    </header>
 
     <!-- One palette, opened with Cmd+K / Ctrl+K or the search button. -->
     <m-command-palette id="command-palette" placeholder="Search actions, pages, and settings…"></m-command-palette>

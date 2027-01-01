@@ -1,8 +1,8 @@
 @import "@maxhill/css";
+@import "../../shared/app-navigation.css";
 @import "../../shared/page-submenu.css";
 
 :root { --projects-width: calc(var(--size-content-3) + var(--size-12));
-  --rail-width: clamp(var(--size-13), 22vw, var(--size-14));
   --page-gutter: var(--size-6); }
 html { scroll-padding-top: var(--menu-height); }
 body { padding-top: var(--menu-height); }
@@ -32,7 +32,6 @@ body { padding-top: var(--menu-height); }
 }
 button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visible,
 select:focus-visible, summary:focus-visible { outline: var(--outline); outline-offset: 2px; }
-#app { padding-left: var(--rail-width); }
 .workspace-content { min-width: 0; }
 .workspace-content[data-inspecting] { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 42%);
   align-items: start; }
@@ -59,7 +58,7 @@ select:focus-visible, summary:focus-visible { outline: var(--outline); outline-o
 .workspace-detail h1 { font: var(--h2); font-family: var(--ff-display); }
 .project-tabs { display: flex; align-items: center; flex-wrap: wrap; border-bottom: var(--border); }
 .project-tabs a { flex: 1; justify-content: center; }
-.project-tabs small, .workspace-rail small { font: var(--p2); color: var(--color-text-softer); }
+.project-tabs small, .app-navigation small { font: var(--p2); color: var(--color-text-softer); }
 .project-tabs small { margin-left: var(--size-1); }
 .fragment-info, .fragment-help button { width: var(--size-8); height: var(--size-8); }
 .fragment-info { color: var(--color-text-link); }
@@ -282,32 +281,15 @@ body:has(.inline-capture form, m-projects-page:not([project-key])) [data-quick-a
 .project-progress progress { width: 100%; height: var(--size-1);
   accent-color: var(--color-primary-text-colorful); }
 .project-details h2 { font: var(--h2); margin: 0; }
-m-workspace-nav { position: fixed; inset: var(--menu-height) auto 0 0;
-  width: var(--rail-width); background: var(--color-surface); border-right: var(--border);
-  z-index: 8; overflow-y: auto; }
-.workspace-rail { display: flex; flex-direction: column; gap: var(--size-8);
-  padding: var(--size-6) var(--size-3); min-height: 100%; box-sizing: border-box; }
 .rail-label { padding: var(--size-2) var(--size-3); font: var(--p2);
   font-family: var(--ff-display); text-transform: uppercase; letter-spacing: .05em;
   color: var(--color-text-weak); margin: 0; border-top: var(--border); }
-.workspace-tabs, .rail-project-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--size-1); }
-.workspace-tabs svg { width: var(--size-4); height: var(--size-4); stroke: currentColor;
-  fill: none; stroke-width: 1.75; stroke-linejoin: round; stroke-linecap: round; flex: none; }
-.workspace-rail small { margin-left: auto; }
-.workspace-rail .rail-project-list a { align-items: baseline; }
-.workspace-rail a { display: flex; align-items: center; gap: var(--size-2);
-  padding: var(--size-2) var(--size-3); min-height: var(--size-7); box-sizing: border-box;
-  color: var(--color-text); text-decoration: none; font: var(--p2); }
+.rail-project-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--size-1); }
+.app-navigation small { margin-inline-start: auto; }
+.app-navigation .rail-project-list a { align-items: baseline; }
 .rail-project-list span { overflow-wrap: anywhere; }
-.workspace-rail a:hover { background: var(--color-primary-fill-softer); }
-.workspace-rail a:is([aria-current="page"], [aria-current="location"]) {
-  background: var(--color-primary-fill-soft);
-  color: var(--color-text-link); }
 @media (width < 56rem) {
   :root { --page-gutter: var(--size-3); }
-  html { scroll-padding-bottom: calc(var(--size-9) + env(safe-area-inset-bottom)); }
-  #app { padding-left: 0; }
-  #app:has(m-workspace-nav) { padding-bottom: calc(var(--size-9) + env(safe-area-inset-bottom)); }
   /* Inline linking needs the keyboard's visible area, without tabs over its controls. */
   html:has(m-item-links .link-picker, m-item-links form) {
     scroll-padding-bottom: calc(var(--keyboard-inset, 0px) + var(--size-3)); }
@@ -317,25 +299,13 @@ m-workspace-nav { position: fixed; inset: var(--menu-height) auto 0 0;
   }
   .link-choices { max-height: min(var(--size-14), calc(var(--viewport-height, 100dvh) / 2)); }
   .main-menu nav > a:first-of-type { display: none; }
-  .toolbar-add, .search-link span, .rail-projects, .command-palette-button, .workspace-tabs small { display: none; }
+  .toolbar-add, .search-link span, .rail-projects, .command-palette-button, .app-navigation-tabs small { display: none; }
   .workspace-content[data-inspecting] { display: block; }
   .workspace-content[data-inspecting] .workspace-list { display: none; }
   .workspace-detail { position: static; min-height: 0; max-height: none; overflow: visible;
     border: none; background: var(--color-background); }
   .workspace-detail .back-label { display: inline; }
   .workspace-detail .close-label { display: none; }
-  m-workspace-nav { inset: auto 0 0; width: auto; border: none; border-top: var(--border);
-    background: var(--color-surface-raised); overflow: visible; }
-  .workspace-rail { padding: 0 env(safe-area-inset-right)
-    max(var(--size-1), env(safe-area-inset-bottom)) env(safe-area-inset-left); }
-  .workspace-tabs { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; }
-  .workspace-rail a { flex-direction: column; justify-content: center; min-height: var(--size-8);
-    gap: var(--size-1); padding: var(--size-1); white-space: nowrap;
-    border-top: var(--size-1) solid transparent; }
-  .workspace-rail a:hover, .workspace-rail a:active { background: var(--color-surface); }
-  .workspace-rail a:is([aria-current="page"], .parent-location) {
-    background: transparent; border-top-color: var(--color-text-link);
-    color: var(--color-text); font-weight: 600; }
   .quick-add {
     --quick-add-top: max(env(safe-area-inset-top), var(--capture-top, 0px));
     --quick-add-bottom: max(env(safe-area-inset-bottom),
@@ -376,5 +346,4 @@ m-workspace-nav { position: fixed; inset: var(--menu-height) auto 0 0;
 }
 @media (width < 23rem) {
   .capture-preview { font: var(--p2); padding-inline: var(--size-2); }
-  .workspace-rail a { padding-inline: 0; }
 }

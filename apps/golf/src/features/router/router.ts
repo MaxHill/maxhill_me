@@ -2,7 +2,7 @@ import UniversalRouter, { type RouteContext } from "universal-router";
 import "../pratice-games/lag-putting/m-lag-putting-scorecard-page";
 import "../pratice-games/lag-putting/m-lag-putting-rules-page";
 import "../landing/m-landing-page";
-import { html, render, type TemplateResult } from "lit-html";
+import { html, nothing, render, type TemplateResult } from "lit-html";
 import { authClient } from "../auth/auth-client";
 import { tenantData } from "../../db";
 import { TenantControls } from "../../../../shared/tenant-ui";
@@ -17,6 +17,17 @@ import { baseLayout, baseLayoutStyleSheet } from "../shared/templates/base-layou
 type RouteResult = TemplateResult;
 
 document.adoptedStyleSheets = [...document.adoptedStyleSheets, baseLayoutStyleSheet];
+
+const destinations = [
+  { href: "/", label: "Home", icon: "m3 10 9-7 9 7M5 9v12h14V9M10 21v-6h4v6" },
+  { href: "/rounds", label: "Rounds", icon: "M5 21h14M8 21V3l12 4-12 4" },
+  { href: "/bag", label: "Bag", icon: "M6 8h12l2 13H4L6 8ZM9 8V6a3 3 0 0 1 6 0v2" },
+  {
+    href: "/lag-putting",
+    label: "Lag putting",
+    icon: "M12 5v10m-5-8 5-2 5 2M8 12c-4 1-5 4-1 6 3 2 9 2 12-1 2-2 0-4-3-5",
+  },
+];
 
 const routes = [
   {
@@ -203,7 +214,22 @@ async function resolve(path?: string) {
     render(html``, app);
   }
   previousScope = scope;
-  render(html`${prepared.controls}${template ?? html``}`, app);
+  document.querySelector<HTMLAnchorElement>(".app-home")?.setAttribute("href", scopedPath("/"));
+  const page = prepared.path;
+  render(html`
+    ${page === null || page === "/callback" ? nothing : html`
+      <nav class="app-navigation" aria-label="Golf sections">
+        <div class="app-navigation-tabs">
+          ${destinations.map(({ href, label, icon }) => html`
+            <a href=${scopedPath(href)} aria-current=${page === href || page === `${href}/`
+              ? "page" : page.startsWith(`${href}/`) ? "location" : nothing}>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d=${icon}></path></svg>
+              ${label}
+            </a>`)}
+        </div>
+      </nav>`}
+    ${prepared.controls}${template}
+  `, app);
 }
 
 document.addEventListener("click", (e) => {
@@ -229,10 +255,17 @@ document.addEventListener("click", (e) => {
     elementWithHref instanceof HTMLAnchorElement &&
     elementWithHref.origin === window.location.origin
   ) {
+    const navigation = elementWithHref.closest(".app-navigation");
+    if (navigation && (
+      e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey
+    )) {
+      return;
+    }
     e.preventDefault();
     const url = new URL(elementWithHref.href);
     const destination = scopedPath(url.pathname);
     window.history.pushState({}, "", destination);
+    if (navigation) { window.scrollTo(0, 0); }
     void resolve(destination);
     return;
   }

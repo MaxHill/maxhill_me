@@ -8,9 +8,6 @@ export class AppMenu extends HTMLElement {
     if (this.querySelector("[data-menu-trigger]")) {
       return;
     }
-    const navigation = this.querySelector<HTMLTemplateElement>(
-      "template[data-menu-navigation]",
-    );
     const extra = this.querySelector<HTMLTemplateElement>("template[data-menu-extra]");
     this.id ||= `app-menu-${crypto.randomUUID()}`;
     this.innerHTML = `
@@ -22,9 +19,6 @@ export class AppMenu extends HTMLElement {
         role="dialog" aria-label="App menu">
         <div class="menu-section" data-workspace></div>
         <div class="menu-section" data-local-work></div>
-        <div class="menu-section" data-menu-nav hidden>
-          <h3 class="menu-title">Navigation</h3>
-        </div>
         <div class="menu-section">
           <h3 class="menu-title">Account</h3><div class="auth-status"></div>
         </div>
@@ -48,11 +42,6 @@ export class AppMenu extends HTMLElement {
     const style = document.createElement("style");
     style.textContent = styles;
     this.prepend(style);
-    if (navigation) {
-      const section = this.querySelector<HTMLElement>("[data-menu-nav]")!;
-      section.hidden = false;
-      section.append(navigation.content.cloneNode(true));
-    }
     if (extra) {
       this.panel.append(extra.content.cloneNode(true));
     }

@@ -36,8 +36,8 @@ export class MWorkspaceNav extends MElement {
     const path = this.getAttribute("path") ?? "/";
     const key = this.getAttribute("project-key");
     const summary = this.summary;
-    render(html`<nav class="workspace-rail" aria-label="Workspace">
-      <div class="workspace-tabs">
+    render(html`<nav class="app-navigation" aria-label="Workspace">
+      <div class="app-navigation-tabs">
         <a href="/" aria-current=${path === "/" ? "page" : "false"}>
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="M3 6l2 2 4-5M12 6h9M3 16l2 2 4-5M12 16h9"/></svg>
